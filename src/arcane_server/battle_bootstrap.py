@@ -81,9 +81,14 @@ def unit_stats(gd: Gamedata, udef: dict[str, Any], level: int, rarity: int, gear
     return {key: float(getattr(unit, field)) for key, field in STAT_FIELDS.items()}
 
 
-def power_rating(stats: dict[str, float], level: int) -> int:
-    """Rough estimate for content minions (display only; heroes use unit_stats.UnitRules.power_rating)."""
-    return int(level * 4 + stats.get("offense", 0) * 0.2 + stats.get("defense", 0) * 0.5 + stats.get("health", 0) * 0.02)
+def template_power_rating(gd: Gamedata, u: B.Unit) -> int:
+    """A built battle unit's power rating by the client's formula (unit_stats.UnitRules.template_power_rating: its
+    level, rarity, gear tier and ability levels; a unit without a gamedata row has 6 pieces per completed gear tier)."""
+    udef = gd.by_id("unit").get(int(u.definition_id))
+    slots = [len(t.get("slot") or []) for t in (udef.get("gearTiers") or [])] if udef else None
+    return rules_for(gd).template_power_rating(int(u.level), int(u.rarity), int(u.gear_tier),
+                                               [int(a.level) for a in u.abilities],
+                                               sum(1 for e in u.gear_slot_equipped if e), slots)
 
 
 # --- abilities ----------------------------------------------------------------------------------------------
@@ -235,7 +240,7 @@ def player_unit(gd: Gamedata, owned: pb.Unit) -> B.Unit:
                        ability_levels=levels, skin_item_id=int(owned.skin_item_id))
     u.gear_slot_equipped.extend(owned.gear_slot_equipped)
     u.sorcerer_stone_id = owned.sorcerer_stone_id
-    u.power_rating = int(owned.power_rating) or power_rating(stats, owned.level)
+    u.power_rating = int(owned.power_rating) or rules_for(gd).power_rating(owned)
     return u
 
 
@@ -412,10 +417,15 @@ def script_aligned(src: str, u: B.Unit) -> B.Unit:
     class has no slot of that type for never runs; a few content bootstraps predate the v28 script. A content
     ability on a slot of its type keeps its id; any other takes the next free slot of its type (the Stone Troll's
     special 1 -> 2) or is dropped when none is left (the Syndrome Security's second special, the Kakamora v2's two
-    specials). A unit the script has no class for is left as it is."""
+    specials). A unit the script has no class for is left as it is.
+    A basic or special whose target flags contradict what its class does to its target (raid_kits.ability_target)
+    is aimed as the class acts: an attack at enemies only, a class that only helps away from enemies. The content
+    Sea Turtle's basic is self-only, from an older client, but the class strikes its target, so every basic attack hit
+    the turtle itself; every attacking basic and special of the gamedata heroes targets enemies only."""
     from arcane_server import raid_kits
 
-    slots = {i: _SCRIPT_KIND[s.kind] for i, s in raid_kits.ability_slots(src, u.definition_id).items()}
+    script_slots = raid_kits.ability_slots(src, u.definition_id)
+    slots = {i: _SCRIPT_KIND[s.kind] for i, s in script_slots.items()}
     if not slots:
         return u
     taken: set[int] = set()
@@ -435,6 +445,12 @@ def script_aligned(src: str, u: B.Unit) -> B.Unit:
             b.CopyFrom(a)
             if not ok:
                 b.id = free[a.ability_type].pop(0)
+            cls = script_slots[b.id].cls if b.ability_type in (1, 3) else ""
+            kind = raid_kits.ability_target(src, cls) if cls else None
+            if kind == "enemy" and (b.target_ally or b.target_self or not b.target_enemy):
+                b.target_enemy, b.target_ally, b.target_self = True, False, False
+            elif kind == "ally" and b.target_enemy:
+                b.target_enemy, b.target_ally, b.target_self = False, True, True
     return out
 
 
@@ -506,79 +522,12 @@ def environments() -> tuple[B.Environment, ...]:
     return tuple(seen.values())
 
 
-def _multiple_error(v: float, s: float) -> float | None:
-    """How far `v` is from a multiple of stat `s` in 1/80 steps (relative), None if it is not one (or too small to be a
-    stat-derived value)."""
-    if s <= 0 or v < 5:
-        return None
-    q = v / s * 80
-    err = abs(q - round(q))
-    return err / max(1.0, q) if err < 1e-3 * max(1.0, q) else None
-
-
 def _close_multiple(v: float, s: float) -> bool:
-    return _multiple_error(v, s) is not None
-
-
-def _units(bs: B, human: bool) -> list[B.Unit]:
-    return [u for p in bs.players if p.is_human == human for sq in p.squads for u in sq.units]
-
-
-def threat(bs: B) -> float:
-    """How hard a battle is for the squad the player brings: enemy offense x health over squad offense x health, every
-    wave summed (the stats both sides start with; spells and summons left out)."""
-    en, hu = _units(bs, False), _units(bs, True)
-    squad = sum(u.offense for u in hu) * sum(u.health for u in hu)
-    return sum(u.offense for u in en) * sum(u.health for u in en) / squad if squad > 0 else 0.0
-
-
-def hit_factor(bs: B, share: float) -> float:
-    """The smallest enemy offense factor at which the enemies' hits on the squad still do `share` of their damage
-    (battleScript: max(1, floor(raw - defense)) for a plain hit; every enemy once, on the squad's mean defense).
-    Defense is subtracted whole, so halving offense takes far more than half of a hit off: against a tank it
-    leaves 1."""
-    en, hu = _units(bs, False), _units(bs, True)
-    if not en or not hu:
-        return 0.0
-    defense = sum(u.defense for u in hu) / len(hu)
-
-    def damage(f: float) -> int:
-        return sum(max(1, math.floor(u.offense * f - defense)) for u in en)
-
-    want = share * damage(1.0)
-    lo, hi = 0.0, 1.0
-    for _ in range(40):
-        mid = (lo + hi) / 2
-        lo, hi = (lo, mid) if damage(mid) >= want else (mid, hi)
-    return hi
-
-
-_OFFENSE_STATS = ("offense",)
-_HEALTH_STATS = ("health", "recovery")
-
-
-def weaken_enemies(bs: B, offense: float, health: float) -> None:
-    """Scale every enemy's offense by `offense` and its health and recovery by `health`, and the ability balance vars
-    derived from them (damage values are multiples of the caster's offense; heal, shield and summoned-unit health
-    values multiples of its health or recovery), so the enemies hit `offense` and last `health` as much
-    (tutorial.easy_factors). A var counts as derived from the stat it is the closest multiple of (Davy Jones' Dead
-    Man's Chest 187.5 = health 375 x 1/2, not offense 67 x 2.8). Power ratings scale by the geometric mean."""
-    factors = {**dict.fromkeys(_OFFENSE_STATS, offense), **dict.fromkeys(_HEALTH_STATS, health)}
-    for u in _units(bs, False):
-        old = {k: float(getattr(u, k)) for k in factors}
-
-        def scaled(v: float, old: dict[str, float] = old) -> float:
-            fits = [(e, k) for k, s in old.items() if (e := _multiple_error(v, s)) is not None]
-            return v * factors[min(fits)[1]] if fits else v
-
-        for a in u.abilities:
-            vars_ = [scaled(v) for v in a.balance_vars]
-            del a.balance_vars[:]
-            a.balance_vars.extend(vars_)
-        u.offense = max(1, round(old["offense"] * offense))
-        u.health = max(1, round(old["health"] * health))
-        u.recovery = max(0, round(old["recovery"] * health))
-        u.power_rating = max(1, round(u.power_rating * (offense * health) ** 0.5))
+    """`v` is a multiple of stat `s` in 1/80 steps (not too small to be a stat-derived value)."""
+    if s <= 0 or v < 5:
+        return False
+    q = v / s * 80
+    return abs(q - round(q)) < 1e-3 * max(1.0, q)
 
 
 # Minions follow the stat curve of the gamedata minion units (the SPAWNED_ADD Jolly Roger Crew, Frollo's Soldier, ...:
@@ -643,7 +592,7 @@ def scaled_minion(gd: Gamedata, t: MinionTemplate, level: int, rarity: int, gear
         ratio = new[key] / old[key] if old[key] > 0 else 1.0
         setattr(u, key, max(1, round(getattr(src, key) * ratio)))
         # vars derived from a stat stay the same multiple of the moved (rounded) stat, as every content minion's
-        # vars are exact multiples of its own stats (weaken_enemies recognizes them by that); recovery (0-6 on
+        # vars are exact multiples of its own stats; recovery (0-6 on
         # minions, too small to round) follows health's curve
         ratios[key] = getattr(u, key) / getattr(src, key) if getattr(src, key) > 0 else ratio
     ratios["recovery"] = new["health"] / old["health"] if old["health"] > 0 else 1.0
@@ -668,7 +617,7 @@ def scaled_minion(gd: Gamedata, t: MinionTemplate, level: int, rarity: int, gear
     del u.gear_slot_equipped[:]
     u.health_percent = 1.0
     u.affects_star_rating = True
-    u.power_rating = power_rating({"offense": u.offense, "defense": u.defense, "health": u.health}, level)
+    u.power_rating = template_power_rating(gd, u)
     return u
 
 

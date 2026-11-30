@@ -191,6 +191,7 @@ VIEWS.player = async (view, pid) => {
           ["VIP 到期", [fmtTime(p.vip_expire), p.vip_forced ? h("span", { class: "muted" }, "（伺服器設定：全員 VIP）") : ""]],
           ["建立", fmtTime(p.created)], ["最後存檔", `${fmtTime(p.last_save)}（${ago(p.last_save)}）`],
           ["時區 / 語言", `${p.timezone} / ${p.language}`],
+          ["Email", p.email_verified ? "已驗證（地址不保存）" : h("span", { class: "muted" }, "（未驗證）")],
           ["裝置", [claimedChip(p.claimed), " ", h("span", { class: "mono" }, p.anon_id)]]]),
         p.online ? h("p", { class: "note" }, "玩家在線：直接修改道具會立即生效，但客戶端要重開遊戲才會顯示。要讓玩家馬上看到，請改用信箱發送。") : null),
       h("div", { class: "card" }, h("h2", {}, "操作"),

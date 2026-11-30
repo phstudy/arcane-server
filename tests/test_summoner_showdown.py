@@ -294,11 +294,12 @@ async def test_season_rank_rewards_by_inbox(client, monkeypatch):
 
 
 def test_battle_server_counts_survivors_per_team():
+    """The engine's unit results name units by persistent id (not bootstrap_unique_id)."""
     bs = pb.BattleLib_Bootstrap()
     for team, ids in ((0, (1, 2, 3)), (1, (4, 5, 6))):
         sq = bs.players.add(player_id=team, team_id=team).squads.add()
         for i in ids:
-            sq.units.add(bootstrap_unique_id=i)
+            sq.units.add(bootstrap_unique_id=7 - i, persistent_id=i)
     ended = pb.BattleLib_UpdateResult.BattleEnded(winning_team=0)
     for pid, alive in ((1, True), (2, True), (3, False), (4, False), (5, True), (6, False), (40, True)):
         ended.unit_results.add(persistent_id=pid, is_alive=alive)
@@ -504,3 +505,16 @@ async def test_browser_battle_without_a_battle_server_is_refused(client):
     units, spells = squad(client, r)
     res, body = await client.web_start_raw("limited_time_arena_battle_start", start_req(r, units, spells))
     assert res.response_code == pb.ERROR and body["battle_id"] == ""
+
+
+async def test_a_summoner_showdown_result_shows_the_pvp_takeovers_pack(client, monkeypatch):
+    from live_fixture import TAKEOVER, fill
+
+    fill(monkeypatch, takeovers=[TAKEOVER])
+    r = ready(client)
+    units, spells = squad(client, r)
+    await join(client, r)
+    started = await start(client, r, units, spells)
+    res = await client.call("limited_time_arena_battle_result", pb.LimitedTimeArenaBattleResultRequest(
+        battle_id=started.battle_id), pb.LimitedTimeArenaBattleResultResponse)
+    assert res.pvp_takeover_response.pvp_pack_asset == "test_takeover/pack"

@@ -10,7 +10,7 @@ import uuid
 import pytest
 import time_machine
 
-from conftest import GameClient, fielded_squad
+from conftest import GameClient, client_text, fielded_squad
 
 from arcane_server import battle_bootstrap as bb
 from arcane_server import energy
@@ -477,6 +477,43 @@ def test_hard_maps_open_with_their_normal_map():
     assert [c.ident_of(cp.campaign_identifier) for cp in g.unlock_campaign_battles(gd, p)] == [(HERO_HARD, 0, 1, 0)]
 
 
+VILLAIN_HARD = 2288124075589037
+
+
+def test_elite_maps_after_the_first_open_at_their_player_level():
+    """The client's locked texts: elite map 1 'Requires Stage 1 (Normal) Completion', the others 'Player Level N'
+    (Heroes 15/25/38/48/57/60, Villains 20/30/42/50/57/60); a level map needs no normal map won."""
+    gd = _gd()
+    for hard, normal, levels in ((HERO_HARD, HERO, (15, 25, 38, 48, 57, 60)),
+                                 (VILLAIN_HARD, VILLAIN, (20, 30, 42, 50, 57, 60))):
+        for mi, lv in enumerate(levels, start=1):
+            for level, opens in ((lv - 1, False), (lv, True)):
+                p = pb.Player(level=level)
+                _complete(gd, p, GRAND, maps=range(0, 2))  # the heroes campaign is open
+                for u in gd.table("unit"):  # the villains campaign is open
+                    if g.VILLAIN_CATEGORY in u.get("categories", []) and u.get("obtainable"):
+                        p.unit_inventory.append(g.new_unit(gd, u))
+                keys = g.unlocked_campaign_battles(gd, p)
+                assert ((hard, mi, 0, 0) in keys) is opens, (hard, mi, level)
+                assert (hard, 0, 0, 0) not in keys  # map 1 still needs its normal map
+        p = pb.Player(level=1)
+        _complete(gd, p, GRAND, maps=range(0, 2))
+        for u in gd.table("unit"):
+            if g.VILLAIN_CATEGORY in u.get("categories", []) and u.get("obtainable"):
+                p.unit_inventory.append(g.new_unit(gd, u))
+        _complete(gd, p, normal)  # every normal map won, level 1: only elite map 1
+        assert {k[1] for k in g.unlocked_campaign_battles(gd, p) if k[0] == hard} == {0}
+
+
+def test_elite_map_rules_match_the_locked_texts():
+    from arcane_server.handlers.raids import _localization
+
+    gd = _gd()
+    loc = _localization(str(load_settings().localization_dir / "Loc_English.txt"))
+    assert g.hard_map_problems(gd, loc) == []
+    assert g.hard_map_problems(gd, {**loc, "VILLAINCAMPAIGN_HARD_M07_LOCKEDTEXT_KEY": "Player Level 61"})
+
+
 # --- seed account (a level 70 account with grand maps 1-3 3-starred) ----------------------------------------------
 
 
@@ -655,7 +692,62 @@ async def test_campaign_wins_progress_the_daily_quests(client):
     assert _daily(client, "campaign_battle") == 3  # PLAYER_ACTIVITY_BATTLE_5: any campaign battle
     await start(client, ident(GRAND, 1, 0, 0))
     await win(client, 3)
-    assert _daily(client, "grand_campaign_battle") == 1 and _daily(client, "campaign_battle") == 4
+    assert _daily(client, "campaign_battle") == 4
+
+
+def _quest_value(client, kind: str) -> int:
+    from arcane_server.handlers import inbox_store
+
+    q = next(q for q in inbox_store.DAILY_QUESTS + inbox_store.OPTIONAL_QUESTS if q.kind == kind)
+    return next((a.current_value for a in player(client).activities
+                 if a.definition_id == q.id and a.type == q.type), 0)
+
+
+async def test_spend_energy_quests_count_the_energy_spent(client):
+    """"Spend Grand Energy" / "(Optional) Spend Ascension / Inferno Energy" count energy when it is spent, in any
+    campaign (official 2021-10: "Grand Energy Spend instead (side campaigns count!)"), not battles won."""
+    from arcane_server.handlers import inbox_store
+    from arcane_server.rpc import Session
+
+    gd = game(client).gamedata
+    ci = ident(GRAND, 1, 0, 0)
+    cost = int(c.battle_def(gd, c.ident_of(ci))["entryCostCount"])
+    await start(client, ci)
+    assert _quest_value(client, "grand_energy") == cost  # counted at the start
+    await win(client, 3)
+    assert _quest_value(client, "grand_energy") == cost  # the win adds nothing
+    await client.call("instant_battle", pb.InstantBattleRequest(campaign_identifier=ci, num_battles=2),
+                      pb.InstantBattleResponse)
+    assert _quest_value(client, "grand_energy") == 3 * cost
+    # every energy with a quest, wherever it is spent; other energies count for none of them
+    session = Session(client.public_id, game(client))
+    ids = energy.energy_ids(gd)
+    assert set(inbox_store.ENERGY_QUEST_KIND) <= set(ids)
+    for name, kind in inbox_store.ENERGY_QUEST_KIND.items():
+        before = {k: _quest_value(client, k) for k in inbox_store.ENERGY_QUEST_KIND.values()}
+        inbox_store.energy_spent(session, ids[name], 7)
+        after = {k: _quest_value(client, k) for k in inbox_store.ENERGY_QUEST_KIND.values()}
+        assert {k: after[k] - before[k] for k in after} == {k: 7 if k == kind else 0 for k in after}, name
+    before = {k: _quest_value(client, k) for k in inbox_store.ENERGY_QUEST_KIND.values()}
+    inbox_store.energy_spent(session, PVE_ENERGY, 12)
+    assert {k: _quest_value(client, k) for k in before} == before
+    # each energy quest's text names its energy; every "Spend ... Energy" quest is one of them
+    words = {"grand_energy": "Spend Grand Energy", "ascension_energy": "Spend Ascension Energy",
+             "inferno_energy": "Spend Inferno Energy"}
+    for q in inbox_store.DAILY_QUESTS + inbox_store.OPTIONAL_QUESTS:
+        text = client_text(game(client), q.desc_key)
+        assert ((q.kind in words) == ("Spend" in text and "Energy" in text)), q.kind
+        if q.kind in words:
+            assert words[q.kind] in text and q.required == inbox_store.ENERGY_QUEST_REQUIRED[q.kind]
+
+
+def test_campaign_battle_spends_only_known_energies():
+    """Every campaign battle that costs energy costs one of constants.energyIds (energy_spent maps those)."""
+    gd = Gamedata(load_settings().gamedata_json)
+    ids = set(energy.energy_ids(gd).values())
+    costs = {int(b["entryCostId"]) for camp in gd.table("campaign") for m in camp.get("maps") or ()
+             for n in m.get("nodes") or () for b in n.get("battles") or () if int(b.get("entryCostId", 0))}
+    assert {x for x in costs if energy.is_energy(gd, x)} <= ids
 
 
 def test_enemy_stats_reproduce_the_official_enemies():
@@ -888,3 +980,46 @@ async def test_official_minions_carry_the_ability_ids_their_script_class_runs(cl
            for u in sq.units}
     assert [a.id for a in bb.script_aligned(src, raw[3053795370654951]).abilities] == [0, 1]  # Syndrome Security
     assert [a.id for a in bb.script_aligned(src, raw[6637607033365366]).abilities] == [0]  # Kakamora v2
+
+
+# --- chance drops -----------------------------------------------------------------------------------------------
+
+
+def test_chance_drop_rates_follow_the_community_figures(client):
+    """Non-guaranteed battle loot (c.drop_chance): gear T1-T6 36%, T7 30%; character tokens 33% on PvE (yellow)
+    energy nodes, 30% on grand campaign (purple) ones; the rest 25% (community estimates)."""
+    gd = game(client).gamedata
+    items = gd.by_id("inventoryItem")
+    by_tier: dict[int, int] = {}
+    for item_id, it in items.items():
+        if it.get("type") == "UNIT_GEAR" and it.get("icon", "").endswith(tuple(f"_t{t}" for t in range(1, 10))):
+            by_tier.setdefault(int(it["icon"].rsplit("_t", 1)[1]), item_id)
+    assert {t: c.drop_chance(gd, by_tier[t]) for t in (1, 6, 7, 8, 9)} == {1: 0.36, 6: 0.36, 7: 0.30, 8: 0.25, 9: 0.25}
+    token = next(i for i, it in items.items() if it.get("type") == "UNIT_PROMOTION_MATERIAL")
+    assert c.drop_chance(gd, token, PVE_ENERGY) == 0.33
+    assert c.drop_chance(gd, token, GRAND_ENERGY) == 0.30
+    assert c.drop_chance(gd, token) == c.drop_chance(gd, token, 6821013986026800) == 0.25  # event ticket, tower energy
+    assert c.drop_chance(gd, GEMS, PVE_ENERGY) == 0.25
+
+
+@pytest.mark.parametrize("roll, dropped", [(0.329, True), (0.331, False)])
+async def test_elite_node_token_drops_a_third_of_the_time(client, monkeypatch, roll, dropped):
+    """An elite (PvE energy) node's chance token drops when the roll is under 33%."""
+    p = player(client)
+    for it in p.item_inventory:
+        if it.id == PVE_ENERGY:
+            it.count = 900
+    hard = ident(HERO_HARD)
+    gd = game(client).gamedata
+    token = next(r.item_id for r in c.node_loot(gd, c.ident_of(hard)) if not r.guaranteed)
+    await start(client, hard)
+    await win(client, 3)
+
+    class Fixed(random.Random):
+        def random(self) -> float:
+            return roll
+
+    monkeypatch.setattr(c.random, "Random", Fixed)
+    res = await client.call("instant_battle", pb.InstantBattleRequest(campaign_identifier=hard, num_battles=1),
+                            pb.InstantBattleResponse)
+    assert (token in delta_map(res.inventory_delta)) is dropped

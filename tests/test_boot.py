@@ -22,3 +22,20 @@ async def test_server_pings_the_client(server, client, monkeypatch):
     msg = await asyncio.wait_for(ws.receive(), timeout=5)
     assert msg.type == WSMsgType.PING
     await ws.close()
+
+
+async def test_players_online_are_told_of_maintenance_when_the_server_stops(server):
+    """A stopping server pushes SERVER_MAINTENANCE_MODE to every connected player: the client shows its maintenance
+    dialog (with RETRY, which restarts the game) instead of a lost connection."""
+    import uuid
+
+    from conftest import GameClient
+
+    c = await GameClient(server, "test-" + uuid.uuid4().hex).login()
+    try:
+        await server.app.on_shutdown.send(server.app)
+        dm = await c.next_push()
+        assert dm.type == pb.SERVER_MAINTENANCE_MODE_DYNAMIC_MESSAGE
+        assert pb.ServerMaintenanceModeDynamicMessage.FromString(dm.payload).under_maintenance
+    finally:
+        await c.ws.close()

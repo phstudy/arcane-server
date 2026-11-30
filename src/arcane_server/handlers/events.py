@@ -59,17 +59,18 @@ from typing import TYPE_CHECKING, Any
 from google.protobuf import json_format
 
 from arcane_server import battle_bootstrap as bb
-from arcane_server import content_data, clock, energy, remote_pve, tutorial, video_waves
+from arcane_server import content_data, clock, energy, live_content, remote_pve, tutorial, video_waves
 from arcane_server.battle_restrictions import restriction_problem
 from arcane_server.clock import current_timezone, day_end, zone
 from arcane_server.gamedata import Gamedata
 from arcane_server.handlers import club_quests, leaderboards, passport, raid_milestones
-from arcane_server.handlers.campaign import Delta, grant_rewards, make_easy, roll_loot
+from arcane_server.handlers.campaign import Delta, grant_rewards, roll_loot
 from arcane_server.inventory import consume_item, item_count
 from arcane_server.pending_battles import PendingBattles
 from arcane_server.event_rosters import EVENT_ROSTERS  # noqa: F401  (re-exported: content_enemies, tests)
 from arcane_server.event_rosters import Roster, content_group_id, event_mutators, event_roster
 from arcane_server.script_minions import HERO_VARIANTS
+from arcane_server.handlers import clubs
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import RpcError, Session, rpc
 
@@ -607,9 +608,8 @@ def _loot(rewards: list[dict]) -> tuple[list[pb.ItemCount], list[pb.ItemCountRan
     return items, ranges
 
 
-def _content_tower(gd: Gamedata, spec: dict, te: pb.TowerEvent) -> tuple[pb.Tower, pb.EventMilestoneRewardTable,
-                                                                         pb.Shipment, dict[int, int]]:
-    """Tower definition, milestone table and exchange of a reconstructed tower event (`te`: its TowerEvent)."""
+def _content_tower(gd: Gamedata, spec: dict, te: pb.TowerEvent) -> tuple[pb.Tower, pb.EventMilestoneRewardTable]:
+    """Tower definition and milestone table of a reconstructed tower event (`te`: its TowerEvent)."""
     tid = te.content_id
     tower = pb.Tower(def_id=tid)
     event_maps = {em.id.map_id: em for em in te.maps}
@@ -643,6 +643,12 @@ def _content_tower(gd: Gamedata, spec: dict, te: pb.TowerEvent) -> tuple[pb.Towe
         table.personal_rewards.add(id=i, required_value=ms["points"], background_image=ms["background_image"],
                                    items=_loot(ms["rewards"])[1])
 
+    return tower, table
+
+
+def _content_exchange(gd: Gamedata, spec: dict, te: pb.TowerEvent) -> tuple[pb.Shipment, dict[int, int]]:
+    """The exchange of a tower event (`te`: its TowerEvent, which names the shipment): content/towers/<name>.json
+    "exchange" and "exchange_lock_key"; slot index -> tier (map id) that unlocks it."""
     cur = gd.by_id("inventoryItem")[te.hud_currency]
     # Every shipment in the content carries refresh_cost, the non-refreshable VIP one too (gems 50, allow_refresh
     # unset): the client reads it whenever a tab is selected and crashed on a tower exchange
@@ -656,7 +662,7 @@ def _content_tower(gd: Gamedata, spec: dict, te: pb.TowerEvent) -> tuple[pb.Towe
         if o.get("requires_tier"):
             locks[i] = _TIERS[o["requires_tier"]]
             slot.locked_key = spec["exchange_lock_key"].format(tier=o["requires_tier"])
-    return tower, table, ship, locks
+    return ship, locks
 
 
 # --- reconstructed story events (content/events/<name>.json) -----------------------------------------------
@@ -840,10 +846,22 @@ def _build_catalog(gd: Gamedata, bundles: set[str], loc: dict[str, str]) -> Cata
     cat.tower_defs[STANDARD_TOWER_ID] = _standard_tower(loc)  # Towers of Endurance (no event, always on)
     for name in content_data.TOWERS:
         spec = content_data.doc(f"towers/{name}.json")
+        if "exchange" in spec:
+            ship, locks = _content_exchange(gd, spec, towers[int(spec.get("tower_id") or spec["tower_event"]["content_id"])])
+            problem = next((f"unknown exchange item {x}" for it in ship.items for x in (it.item.item_id, it.cost.item_id)
+                            if x not in chk.items), None)
+            problem = problem or next((f"unknown localization key {it.locked_key}" for it in ship.items
+                                       if it.locked_key and it.locked_key not in loc), None)
+            cat.content_keys.add(f"exchange:{ship.def_id}")
+            if problem:
+                cat.rejected[f"exchange:{ship.def_id}"] = problem
+            else:
+                cat.exchanges[ship.def_id] = ship
+                cat.exchange_locks[ship.def_id] = locks
         if "maps" not in spec:
             continue
         te = towers[spec["tower_id"]]
-        tower, table, ship, locks = _content_tower(gd, spec, te)
+        tower, table = _content_tower(gd, spec, te)
         cat.tower_defs[tower.def_id] = tower
         if env := spec.get("battle_environment"):
             if problem := chk.assets(env):
@@ -853,16 +871,6 @@ def _build_catalog(gd: Gamedata, bundles: set[str], loc: dict[str, str]) -> Cata
             if chk.assets(r.background_image):
                 r.background_image = ""
         cat.milestones[table.id] = table
-        problem = next((f"unknown exchange item {x}" for it in ship.items for x in (it.item.item_id, it.cost.item_id)
-                        if x not in chk.items), None)
-        problem = problem or next((f"unknown localization key {it.locked_key}" for it in ship.items
-                                   if it.locked_key and it.locked_key not in loc), None)
-        cat.content_keys.add(f"exchange:{ship.def_id}")
-        if problem:
-            cat.rejected[f"exchange:{ship.def_id}"] = problem
-        else:
-            cat.exchanges[ship.def_id] = ship
-            cat.exchange_locks[ship.def_id] = locks
     for name in content_data.TOWERS:
         if (ms := content_data.doc(f"towers/{name}.json").get("milestone_table")) is None:
             continue
@@ -948,6 +956,9 @@ def served(cat: Catalog, now: int) -> Served:
         out = pb.Event()
         out.CopyFrom(e)
         out.begin_timestamp, out.end_timestamp = w.begin, w.end
+        for t in out.tiers:  # the client reads a chest's state from the progress of the tier it names
+            if t.HasField("reward_chest"):
+                t.reward_chest.tier_id.CopyFrom(t.id)
         events.append(out)
     towers = []
     for t in cat.tower_events.values():
@@ -1229,9 +1240,9 @@ def _check_tier_unlocked(player: pb.Player, e: pb.Event, tier_index: int) -> Non
         raise RpcError(pb.BAD_REQUEST, f"event {e.content_id} tier {tier_index} is locked")
 
 
-def _event_loot(e: pb.Event, tier: pb.EventTier, st: pb.EventStatus, rng: random.Random, first_time: bool) -> list[tuple[int, int]]:
+def _event_loot(gd: Gamedata, e: pb.Event, tier: pb.EventTier, st: pb.EventStatus, rng: random.Random, first_time: bool) -> list[tuple[int, int]]:
     ranges = list(tier.battle_node.possible_reward_ranges)
-    items = roll_loot(ranges, rng, first_time)
+    items = roll_loot(gd, ranges, rng, first_time)
     counters = {(p.item_id, p.tier_index): p for p in st.persistent_rewards}
     for r in ranges:
         if r.loot_tag != pb.PERSISTENT_LOOT:
@@ -1498,9 +1509,7 @@ def event_bootstrap(gd: Gamedata, player: pb.Player, plan: EnemyPlan, ruleset: i
             for sq in p.squads:
                 for u in sq.units:
                     if (f := scale.get(u.definition_id)) is not None:
-                        u.health = max(1, round(u.health * f))
-                        u.power_rating = bb.power_rating(
-                            {"offense": u.offense, "defense": u.defense, "health": u.health}, u.level)
+                        u.health = max(1, round(u.health * f))  # (power rating: not from stats)
     bs.battle_id = 0
     bs.ClearField("game_mode")
     return bs
@@ -1566,6 +1575,7 @@ def _with_activation(session: Session, groups: list[pb.EventGroup], windows: lis
     for g in groups:
         stored = _load(session, f"grp:{g.content_id}")
         g.has_player_activated = stored is not None and stored[0] == begins.get(g.content_id)
+        g.store_deep_link_tab_id = live_content.event_store_tab(g.content_id) or g.store_deep_link_tab_id
     return groups
 
 
@@ -1597,7 +1607,7 @@ def resolve_expired_milestones(session: Session, cat: Catalog, s: Served, now: i
             continue
         delta = Delta()
         for r in due:
-            grant_rewards(gd, player, roll_loot(list(r.items), random.Random(), True), delta, now)
+            grant_rewards(gd, player, roll_loot(gd, list(r.items), random.Random(), True), delta, now)
         _store(session, f"ms:{table.id}", run[0], json.dumps(sorted(claimed | {r.id for r in due})).encode())
         out.table_ids.append(table.id)
         out.rewards.append(delta.to_proto())
@@ -1626,7 +1636,8 @@ def scheduled_events_response(session: Session, now: int, deliver_resolved: bool
     expired = resolve_expired_milestones(session, cat, s, now)
     _sync_all(session, s)
     unlock_served(session, s.events + daily_events(now), now)
-    res = pb.GetScheduledEventsResponse(scheduled_events=s.events, tower_events=s.tower_events)
+    res = pb.GetScheduledEventsResponse(scheduled_events=s.events, tower_events=s.tower_events,
+                                        info_events=live_content.info_events(now))
     if deliver_resolved and expired.table_ids:
         res.expired_milestone_rewards.CopyFrom(expired)
         for d in expired.rewards:
@@ -1700,8 +1711,6 @@ async def event_battle_start(session: Session, req: pb.EventBattleStartRequest) 
     plan = event_enemy_plan(gd, cat, e, tier)
     bs = event_bootstrap(gd, player, plan, tier.ruleset, units, spells, req.leader_unit, seed=cid * 131 + tier_index,
                          mutators=event_mutators(cid, tier_index))
-    if tutorial.easy_battle(session.game, session.public_id, player, ("event", cid, tier_index)):
-        make_easy(gd, bs)
     if env := cat.event_battle_envs.get(cid, {}) | cat.tier_battle_envs.get((cid, tier_index), {}):
         apply_battle_env(bs, env)
     passport.add_battle_trackers(session, bs)
@@ -1727,7 +1736,7 @@ def _won_battles(session: Session, e: pb.Event, tier: pb.EventTier, st: pb.Event
     rng = random.Random()
     items: list[tuple[int, int]] = []
     for i in range(n):
-        items += _event_loot(e, tier, st, rng, first_time and i == 0)
+        items += _event_loot(gd, e, tier, st, rng, first_time and i == 0)
     delta = Delta()
     grant_rewards(gd, player, items, delta, now)
     st.battles_remaining = max(0, st.battles_remaining - n)
@@ -1844,6 +1853,7 @@ async def refresh_battle_limit(session: Session, req: pb.RefreshEventBattleLimit
     st = _status(player, e, now)
     res = pb.RefreshEventBattleLimitResponse()
     if req.use_free_club_support:
+        clubs.claim_support(session, pb.CLUB_SUPPORT_REQUEST_SCHEDULED_EVENT_ATTEMPT)
         st.battles_remaining += 1
     else:
         costs = list(e.battle_limit_refresh_cost)
@@ -1875,7 +1885,7 @@ async def claim_event_reward_chest(session: Session, req: pb.ClaimEventRewardChe
     if prog.reward_chest_claimed:
         raise RpcError(pb.BAD_REQUEST, f"event {cid} tier {tier_index} chest already claimed")
     delta = Delta()
-    grant_rewards(gd, player, roll_loot(list(tier.reward_chest.possible_rewards), random.Random(), True), delta, now)
+    grant_rewards(gd, player, roll_loot(gd, list(tier.reward_chest.possible_rewards), random.Random(), True), delta, now)
     prog.reward_chest_claimed = True
     session.save()
     return pb.ClaimEventRewardChestResponse(inventory_delta=delta.to_proto())
@@ -1991,7 +2001,7 @@ async def claim_event_milestone_reward(
     if points < reward.required_value:
         raise RpcError(pb.BAD_REQUEST, f"milestone reward {req.reward_id} needs {reward.required_value} points, have {points}")
     delta = Delta()
-    grant_rewards(gd, player, roll_loot(list(reward.items), random.Random(), True), delta, now)
+    grant_rewards(gd, player, roll_loot(gd, list(reward.items), random.Random(), True), delta, now)
     claimed.add(reward.id)
     _store(session, f"ms:{req.reward_table_id}", run_key(t.begin_timestamp), json.dumps(sorted(claimed)).encode())
     session.save()
@@ -2004,6 +2014,8 @@ async def get_event_milestone_contributions(
 ) -> pb.GetEventMilestoneContributionsResponse:
     if raid_milestones.owns_table(req.reward_table_id):
         return raid_milestones.contributions(session, req.reward_table_id, _now())
+    if leaderboards.is_milestone_table(req.reward_table_id):  # a contest club board's club row
+        return leaderboards.contributions(session, req.reward_table_id, req.club_id)
     from arcane_server.handlers import expeditions  # its club milestone tables (own area)
 
     if expeditions.owns_table(session.game, req.reward_table_id, _now()):
@@ -2233,12 +2245,29 @@ def home_tower_status(session: Session) -> pb.HomeTowerStatusResponse:
     return res
 
 
+# A tower exchange restocks this many times a run, evenly over the tower's window: the community's figure of at most
+# 84 of the tower's own hero tokens a run (2020-09) = 12 stocks of the exchange's 7. How often the original restocked
+# is not known; 12 over the 2-day window is every 4 hours (community estimate).
+TOWER_EXCHANGE_RESTOCKS = 12
+
+
 @dataclass
 class TowerExchange:
     template: pb.Shipment
     begin: int  # the tower event's window: purchases reset when it rotates back in
     end: int
     locked: set[int]  # slot indexes still locked (their tier not cleared in this window)
+
+    @property
+    def restock_s(self) -> int:
+        """Game seconds between restocks (TOWER_EXCHANGE_RESTOCKS a window)."""
+        return max(1, (self.end + 1 - self.begin) // TOWER_EXCHANGE_RESTOCKS)
+
+    def stock(self, now: int) -> tuple[int, int]:
+        """(begin, end exclusive) of the stock on sale at game time `now`; the last one runs to the window's end."""
+        i = min(max(0, (now - self.begin) // self.restock_s), TOWER_EXCHANGE_RESTOCKS - 1)
+        start = self.begin + i * self.restock_s
+        return start, (self.end + 1 if i == TOWER_EXCHANGE_RESTOCKS - 1 else start + self.restock_s)
 
 
 def tower_exchanges(session: Session, now: int) -> list[TowerExchange]:
@@ -2481,7 +2510,7 @@ def _tower_battle_end(session: Session, req: Any) -> pb.InventoryDelta:
         else:
             st.unit_states.extend(_enemy_states(gd, m, st.current_node))
         delta = Delta()
-        loot = roll_loot(list(m.nodes[node_index].battle_data.possible_reward_ranges), random.Random(), first_time)
+        loot = roll_loot(gd, list(m.nodes[node_index].battle_data.possible_reward_ranges), random.Random(), first_time)
         grant_rewards(gd, player, loot, delta, now)
         out = delta.to_proto()
     out.MergeFrom(lc_delta)
@@ -2544,7 +2573,7 @@ async def tower_auto_win(session: Session, req: pb.TowerAutoWinRequest) -> pb.To
     delta = Delta()
     rng = random.Random()
     for node in m.nodes[:n]:
-        grant_rewards(gd, player, roll_loot(list(node.battle_data.possible_reward_ranges), rng, False), delta, now)
+        grant_rewards(gd, player, roll_loot(gd, list(node.battle_data.possible_reward_ranges), rng, False), delta, now)
     del st.unit_states[:]
     st.current_node = n
     st.auto_win_used = True
@@ -2593,7 +2622,7 @@ async def instant_battle_tower_event(
     rng = random.Random()
     items: list[tuple[int, int]] = []
     for _ in range(n):
-        items += roll_loot(list(node.possible_reward_ranges), rng, False)
+        items += roll_loot(gd, list(node.possible_reward_ranges), rng, False)
     delta = Delta()
     grant_rewards(gd, player, items, delta, now)
     if cost_id and cost:
@@ -2624,7 +2653,7 @@ async def tower_event_auto_win(session: Session, req: pb.TowerEventAutoWinReques
     delta = Delta()
     rng = random.Random()
     for node in m.nodes:
-        grant_rewards(gd, player, roll_loot(list(node.battle_data.possible_reward_ranges), rng, False), delta, now)
+        grant_rewards(gd, player, roll_loot(gd, list(node.battle_data.possible_reward_ranges), rng, False), delta, now)
     delta.add(int(m.auto_complete_cost_id), -int(m.auto_complete_cost_count))
     del st.unit_states[:]
     st.current_node = len(m.nodes)
@@ -2650,7 +2679,7 @@ async def claim_tower_progression_loot(
     if st.times_completed < max(m.required_completion_count, 1):
         raise RpcError(pb.BAD_REQUEST, "tower map not completed")
     delta = Delta()
-    grant_rewards(gd, player, roll_loot(list(m.progression_rewards), random.Random(), True), delta, now)
+    grant_rewards(gd, player, roll_loot(gd, list(m.progression_rewards), random.Random(), True), delta, now)
     st.claimed_progression_loot = True
     _save_tower_status(session, run, st)
     session.save()

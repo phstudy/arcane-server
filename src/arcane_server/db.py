@@ -101,6 +101,11 @@ class Database:
         row = self._conn.execute("SELECT timezone FROM account WHERE public_id=?", (public_id,)).fetchone()
         return row[0] if row else None
 
+    def account_language(self, public_id: str) -> str | None:
+        """The client language (GameLanguage name, e.g. English) the account last logged in with."""
+        row = self._conn.execute("SELECT language FROM account WHERE public_id=?", (public_id,)).fetchone()
+        return row[0] if row else None
+
     def create_account(self, anon_id: str, public_id: str | None = None) -> Account:
         while True:
             pid = public_id or secrets.token_hex(4).upper()

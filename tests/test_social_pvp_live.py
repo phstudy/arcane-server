@@ -149,3 +149,44 @@ async def test_offline_friend_is_unavailable(pair):
     res = await a.call_raw("modify_social_pvp_invite", pb.ModifySocialPvpInviteRequest(
         opponent_id=b.public_id, action=pb.CHALLENGE_INVITE))
     assert res.response_code == pb.OPPONENT_NOT_AVAILABLE_ERROR
+
+
+async def test_missed_invites_are_counted_and_reset(pair, monkeypatch):
+    """A friend's invite that ends unanswered (it expires, or the inviter withdraws it or sends another before the
+    answer) counts as missed for the invited player: the badge on the friend's brawl row and the home battle button
+    (the sum of social_pvp_stats.invites_missed over the friends).
+    reset_missed_social_pvp_invites (sent when the brawl list shows a row with missed invites) clears it.
+    An answered invite (accepted or rejected) is not missed."""
+    a, b, _ = pair
+    t0 = social_pvp._now()
+
+    async def invite() -> str:
+        inv = await a.call("modify_social_pvp_invite", pb.ModifySocialPvpInviteRequest(
+            opponent_id=b.public_id, action=pb.CHALLENGE_INVITE), pb.ModifySocialPvpInviteResponse)
+        await b.next_push()
+        return inv.challenge_id
+
+    await invite()  # b doesn't answer; it expires
+    monkeypatch.setattr(social_pvp, "_now", lambda: t0 + social_pvp.HUMAN_INVITE_TTL_S + 1)
+    seen = await stats(b, a.public_id)
+    assert (seen.invites_missed, seen.active_invite_received) == (1, "")
+    assert (await stats(a, b.public_id)).invites_missed == 0  # the inviter missed nothing
+
+    cid = await invite()  # withdrawn before b answers
+    await a.call("modify_social_pvp_invite", pb.ModifySocialPvpInviteRequest(
+        challenge_id=cid, action=pb.CHALLENGE_CANCELED), pb.ModifySocialPvpInviteResponse)
+    await b.next_push()
+    await invite()  # replaced by another invite before b answers
+    cid = await invite()
+    assert (await stats(b, a.public_id)).invites_missed == 3
+
+    await b.call("modify_social_pvp_invite", pb.ModifySocialPvpInviteRequest(  # answered: not missed
+        challenge_id=cid, action=pb.CHALLENGE_REJECTED), pb.ModifySocialPvpInviteResponse)
+    await a.next_push()
+    assert (await stats(b, a.public_id)).invites_missed == 3
+    listed = await b.call("friends_list", pb.FriendsListRequest(), pb.FriendsListResponse)
+    assert next(f for f in listed.friends if f.profile.id == a.public_id).social_pvp_stats.invites_missed == 3
+
+    await b.call("reset_missed_social_pvp_invites", pb.ResetMissedSocialPvpInvitesRequest(player_ids=[a.public_id]),
+                 pb.ResetMissedSocialPvpInvitesResponse)
+    assert (await stats(b, a.public_id)).invites_missed == 0

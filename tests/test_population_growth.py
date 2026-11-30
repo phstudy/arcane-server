@@ -10,7 +10,7 @@ import uuid
 
 import pytest
 
-from arcane_server import population
+from arcane_server import opponent_needs, population
 from arcane_server import population_growth as pg
 from arcane_server.app import GAME, create_app
 from arcane_server.collection_power import collection_power
@@ -83,15 +83,17 @@ def test_one_day_grows_at_most_the_daily_step(gd):
 
 def test_a_weaker_human_brings_the_population_down_at_once(gd):
     """A new account far weaker than the population: one adjustment puts it in the middle (as far as the floor
-    allows), every player at or under its target, ranks kept."""
+    allows: the heroes the modes need stay, opponent_needs), every player at or under its target, ranks kept."""
     doc = population.generate(gd, 23)
-    human = int(statistics.median(_powers(gd, doc).values()) / 3)
+    human = int(statistics.median(_powers(gd, doc).values()) / 2)
     out = pg.adjust(doc, gd, human, 1, up=False)
     power = _powers(gd, out)
     assert statistics.median(power.values()) / human == pytest.approx(1.0, abs=0.05)
     for e in out["players"]:
         p = population.parse_player(e)
-        floor = p.level == 1 and all(u.level == 1 and u.gear_tier == 1 for u in p.unit_inventory)
+        kept = opponent_needs.kept(gd, p)  # (the heroes the modes need keep their stars and gear tier)
+        floor = p.level == 1 and all(u.level == 1 and u.gear_tier == kept.get(u.definition_id, (1, 1))[1]
+                                     for u in p.unit_inventory)
         assert power[p.id] <= pg.target(e["z"], human) or floor, p.id
         assert len(p.unit_inventory) >= pg.MIN_UNITS
         owned = {u.definition_id for u in p.unit_inventory}

@@ -361,7 +361,7 @@ async def test_titans_solo_leader_start_play_finish_claim(member, server):
     # kill the 4 titans (characters refresh between battles)
     end = await _kill_titans(member, game, 0, s.attempt_id, [0, 1, 2, 3])
     st = end.raid_status
-    assert st.current_state == pb.FINISHED and st.current_health == pytest.approx(0.0)
+    assert st.current_state == pb.UNSTARTED and st.current_health == pytest.approx(0.0)
     assert len(end.pending_rewards) == 1
     # the club's raid leaderboard score: tier 1's 45 victory points (RAID_TITAN_RD_TK_02_TIER_01_CONFIG)
     for raid_id, vp in ((raids.TITANS, 45), (0, 45), (raids.URSULA, 0)):
@@ -398,7 +398,7 @@ async def test_titans_solo_leader_start_play_finish_claim(member, server):
     left = _tickets(game, CLUB_ID, TITAN_TICKET)
     forfeit = await member.call("forfeit_raid", pb.ForfeitRaidRequest(attempt_id=started.attempt_id),
                                 pb.ForfeitRaidResponse)
-    assert forfeit.raid_status.current_state == pb.FINISHED
+    assert forfeit.raid_status.current_state == pb.UNSTARTED
     assert _tickets(game, CLUB_ID, TITAN_TICKET) == left  # standard rules: no tickets back
     # since 2020-11-11 a forfeit triggers no cooldown: the tier can start again at once
     _fund(game, CLUB_ID, raids.TITANS, 1)
@@ -464,11 +464,11 @@ async def test_simulated_members_weaken_ursula_and_the_player_finishes(member, s
     assert status.current_state == pb.IN_PROGRESS
     assert status.current_health == pytest.approx(raids.AI_HEALTH_FLOOR, abs=0.002)
     for _ in range(4):  # the player finishes it (Ursula's bosses in order)
-        if status.current_state == pb.FINISHED:
+        if status.current_state != pb.IN_PROGRESS:
             break
         end = await _battle(member, game, raids.URSULA, 0, s.attempt_id, -1, kill=True, spells=False)
         status = end.raid_status
-    assert status.current_state == pb.FINISHED
+    assert status.current_state == pb.UNSTARTED
     pending = await member.call("get_pending_raid_rewards", pb.GetPendingRewardsRequest(), pb.GetPendingRewardsResponse)
     assert [r.raid_id for r in pending.pending_rewards] == [raids.URSULA]
     assert pending.pending_rewards[0].reward_model == "store_ursula_raid_chest/ursula_raid_chest"
@@ -486,7 +486,7 @@ async def test_player_created_club_raids_solo(client, server):
     s = await _start(client, raids.URSULA, 0)
     assert s.current_state == pb.IN_PROGRESS
     end = await _battle(client, game, raids.URSULA, 0, s.attempt_id, 0, kill=True)
-    assert end.raid_status.current_state == pb.FINISHED and len(end.pending_rewards) == 1
+    assert end.raid_status.current_state == pb.UNSTARTED and len(end.pending_rewards) == 1
     _fund(game, club_id, raids.URSULA, 1)
     s2 = await _start(client, raids.URSULA, 1)
     assert s2.currently_active_tier_index == 1
@@ -831,7 +831,7 @@ async def test_jafar_three_phases_escape_rewards(member, server):
     st = raids.load_state(game, CLUB_ID, raids.JAFAR)
     assert all(e["hp"] == 0 for e in st["enemies"] if e["def"] in PILLARS)
     end = await _jafar_battle(member, game, 0, s.attempt_id, {GENIE_JAFAR})
-    assert end.raid_status.current_state == pb.FINISHED and len(end.pending_rewards) == 1
+    assert end.raid_status.current_state == pb.UNSTARTED and len(end.pending_rewards) == 1
     reward = end.pending_rewards[0]
     assert reward.raid_title_key == "RAID_JAFAR_NAME" and reward.reward_model == "store_jafar_raid_chest/jafar_raid_chest"
     claim = await member.call("claim_pending_raid_reward", pb.ClaimRewardRequest(reward_id=reward.id),
@@ -894,7 +894,7 @@ async def test_only_members_at_raid_start_earn_the_chest(member, server):
     st["members"].remove(USER_ID)  # as if the player had joined after the start
     raids.save_state(game, CLUB_ID, raids.JAFAR, st)
     end = await _jafar_battle(member, game, 0, s.attempt_id, {SORCERER_JAFAR, IAGO, COBRA_JAFAR, GENIE_JAFAR} | PILLARS)
-    assert end.raid_status.current_state == pb.FINISHED and not end.pending_rewards
+    assert end.raid_status.current_state == pb.UNSTARTED and not end.pending_rewards
 
 
 async def test_solo_club_boss_weakens_over_time(client, server):
@@ -952,7 +952,7 @@ async def test_members_at_start_who_meet_the_requirements_earn_the_chest_without
         s = await _start(member, raids.JAFAR, 0)
         end = await _jafar_battle(member, game, 0, s.attempt_id,
                                   {SORCERER_JAFAR, IAGO, COBRA_JAFAR, GENIE_JAFAR} | PILLARS)
-        assert end.raid_status.current_state == pb.FINISHED and len(end.pending_rewards) == 1
+        assert end.raid_status.current_state == pb.UNSTARTED and len(end.pending_rewards) == 1
         assert len(raids._pending_rewards(game, idle.public_id)) == 1  # never fought
         assert raids._pending_rewards(game, weak.public_id) == []  # only 1-star characters
     finally:
@@ -1044,8 +1044,9 @@ def test_battle_script_names_are_found_in_the_target_clients_script():
                                   parse="V$", slot_names=("r$", "IL", "FL", "u$"), passive_slots=("u$", "P0t"),
                                   projectile_base="Y", slot_switch="V5", slot_ability="Nt",
                                   template_of="Xt", battle="vt", templates="Yt", unit_data="zt", template_id="Zt",
-                                  slot_abilities="y3", target="On", damage=("rn", "un"), apply_effect="ri",
-                                  effect_kind="Qu", kinds="Q", harmful="Ju", helpful="Wu", team_of="Wn")
+                                  slot_abilities="y3", target="On", targets="Ln", damage=("rn", "un"), heal=("Mn", "kn"), apply_effect="ri",
+                                  effect_kind="Qu", kinds="Q", harmful="Ju", helpful="Wu", team_of="Wn",
+                                  basic_orders=("B2", "H2", "U2", "y2"))
 
 
 def test_raid_leaderboard_runs_per_pacific_month(monkeypatch, server):
@@ -1179,7 +1180,7 @@ async def test_raid_started_victory_and_expired_mail(client, server):
     raids.save_state(game, club_id, raids.URSULA, st)
     status = (await client.call("get_raid_status", pb.GetRaidStatusRequest(raid_ids=[raids.URSULA]),
                                 pb.GetRaidStatusResponse)).raid_status[0]
-    assert status.current_state == pb.FINISHED
+    assert status.current_state == pb.UNSTARTED
     mail = await _raid_mail(client)
     (expired,) = mail["RAID_INBOXMESSAGE_URSULA_EXPIRED_BODY"]
     assert expired.id == f"raid:{s2.attempt_id}:expired"

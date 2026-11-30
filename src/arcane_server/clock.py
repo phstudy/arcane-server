@@ -60,6 +60,13 @@ class GameClock:
     anchor_real: int
     anchor_game: int
     speed: int = 1
+    #: game time stands still at anchor_game (a pinned run, e.g. the web client's visual parity check, where the same
+    #: screen must show the same countdowns whenever it is taken); the wire still converts as at speed 1
+    frozen: bool = False
+
+    def current(self, real: float) -> int:
+        """The game time now, `real` being the real time now."""
+        return self.anchor_game if self.frozen else self.to_game(real)
 
     def to_game(self, real: int | float) -> int:
         return self.anchor_game + math.floor((real - self.anchor_real) * self.speed)
@@ -72,7 +79,7 @@ class GameClock:
 
     def rebased(self, speed: int, real: int) -> "GameClock":
         """The same calendar from `real` on at another speed: no jump, no rewind."""
-        return GameClock(real, self.to_game(real), speed)
+        return GameClock(real, self.to_game(real), speed, self.frozen)
 
 
 IDENTITY = GameClock(0, 0, 1)
@@ -111,6 +118,12 @@ def load_clock(conn: sqlite3.Connection, speed: int, epoch: int | None, real: in
     return clock
 
 
+def frozen_at(epoch: int) -> GameClock:
+    """A calendar that stays at `epoch` and whose wire time is `epoch` too: a client whose clock is fixed at `epoch`
+    sees every countdown and timestamp the same, whenever it runs."""
+    return GameClock(epoch, epoch, 1, True)
+
+
 def install(clock: GameClock) -> None:
     """Make `clock` the calendar of this process (the game server installs its persisted one at startup)."""
     global _CLOCK
@@ -127,12 +140,12 @@ def real_now() -> int:
 
 
 def game_now() -> int:
-    return _CLOCK.to_game(time.time())
+    return _CLOCK.current(time.time())
 
 
 def now() -> int:
     """The time every handler computes with: the game clock."""
-    return _CLOCK.to_game(time.time())
+    return _CLOCK.current(time.time())
 
 
 def to_game(real: int) -> int:

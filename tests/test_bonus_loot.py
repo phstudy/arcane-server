@@ -38,6 +38,7 @@ def test_rotation_matches_the_official_schedule():
     assert got == [("tokens", 2), ("gear", 2), ("grand_coins", 2), ("gear", 3), ("tokens", 2), ("gear", 2),
                    ("grand_coins", 2), ("gear", 2), ("tokens", 2), ("gear", 2), ("grand_coins", 2)]
     assert REAL_ACTIVE(ts(2024, 2, 19))[0].campaigns == bonus_loot.MAIN_CAMPAIGNS
+    assert {bonus_loot.HERO_ELITE_CAMPAIGN, bonus_loot.VILLAIN_ELITE_CAMPAIGN} <= set(bonus_loot.MAIN_CAMPAIGNS)
     # Inferno on Wednesdays: the dated list, not strict alternation
     wed = {(12, 6): ("gold", 2), (12, 13): None, (12, 27): ("gear", 2), (1, 24): ("gear", 3), (2, 14): ("gear", 2),
            (2, 21): ("gear", 2), (2, 28): ("gold", 3), (3, 6): ("gold", 2), (3, 27): ("gold", 2), (4, 3): None,
@@ -114,7 +115,8 @@ async def test_valentine_monday_campaign_shows_both_bonuses(client, monkeypatch,
     assert [d.title_loc_key for d in res.bonus_loot_data] == ["BONUS_LOOT_2XDROP_202402_VALENTINE_NAME"]
     assert res.bonus_loot_expire_timestamp == ts(2024, 2, 15, 0)
     hero = await client.call("campaign_detail", pb.CampaignDetailRequest(campaign_id=HERO), pb.CampaignDetailResponse)
-    assert [d.title_loc_key for d in hero.bonus_loot_data] == ["BONUS_LOOT_GENERIC_TITLE"]
+    assert sorted(d.title_loc_key for d in hero.bonus_loot_data) == ["BONUS_LOOT_2XDROP_202402_VALENTINE_NAME",
+                                                                      "BONUS_LOOT_GENERIC_TITLE"]
     home = await client.call("home", pb.HomeRequest(home_battle_select=pb.HomeBattleSelectRequest()), pb.HomeResponse)
     assert {HERO, GRAND} <= set(home.home_battle_select.bonus_loot_game_mode_ids)
     assert home.home_battle_select.bonus_loot_expire_timestamp == ts(2024, 2, 13, 0)  # the first to run out
@@ -129,6 +131,9 @@ HERO_ELITE = bonus_loot.HERO_ELITE_CAMPAIGN
 def test_celebration_token_drops_run_on_their_days_every_year():
     want = {
         (1, 22): [("BONUS_LOOT_3XDROP_202401_MINNIE_NAME", 3, "BONUS_LOOT_3XDROPTOKENS_DESC")],
+        (5, 13): [("BONUS_LOOT_2XDROP_202205_MOTHERSDAY", 2, "BONUS_LOOT_2XDROPTOKENS_DESC")],
+        (6, 18): [("BONUS_LOOT_2XDROP_202306_FATHERSDAY", 2, "BONUS_LOOT_2XDROPTOKENS_DESC")],
+        (6, 26): [("BONUS_LOOT_2XDROP_202206_STITCH_DAY", 2, "BONUS_LOOT_2XDROPTOKENS_DESC")],
         (8, 10): [("BONUS_LOOT_2XDROP_202108_CATS_NAME", 2, "BONUS_LOOT_2XDROPTOKENS_DESC")],
         (8, 24): [("BONUS_LOOT_2XDROP_202108_DOGS_NAME", 2, "BONUS_LOOT_2XDROPTOKENS_DESC")],
         (9, 5): [("BONUS_LOOT_2XDROP_202309_PIXARFEST_NAME", 2, "BONUS_LOOT_2XDROPTOKENS_DESC")],
@@ -197,3 +202,41 @@ async def test_polka_dot_day_triples_minnie_tokens_on_the_heroes_elite_maps(clie
         assert tags.count(pb.BONUS_LOOT) == 2 * tags.count(pb.NONE_aa8b) > 0  # 3x
     home = await client.call("home", pb.HomeRequest(home_battle_select=pb.HomeBattleSelectRequest()), pb.HomeResponse)
     assert HERO in home.home_battle_select.bonus_loot_game_mode_ids
+
+
+async def test_stitch_day_doubles_the_lilo_and_stitch_side_campaign_tokens(client, monkeypatch, real_bonus):
+    """6/26 (2023): Gantu, Cobra Bubbles and Stitch tokens drop twice in the Lilo & Stitch side campaign only."""
+    t = ts(2025, 6, 26)
+    monkeypatch.setattr(energy, "now_s", lambda: t)
+    monkeypatch.setattr(home_mod, "_now", lambda: t)
+    gd = client.http.app[GAME].gamedata
+    res = await client.call("campaign_detail", pb.CampaignDetailRequest(campaign_id=bonus_loot.STITCH_CAMPAIGN),
+                            pb.CampaignDetailResponse)
+    assert [d.title_loc_key for d in res.bonus_loot_data] == ["BONUS_LOOT_2XDROP_202206_STITCH_DAY"]
+    boosted = [b for m in res.normal_maps for n in m.nodes for b in n.battles if b.show_bonus_loot_label]
+    assert boosted
+    for b in boosted:
+        extra = [r.item_id for r in b.possible_reward_ranges if r.loot_tag == pb.BONUS_LOOT]
+        assert extra and all(bonus_loot.boosted(gd, bonus_loot.STITCH_DAY, i) for i in extra)
+    home = await client.call("home", pb.HomeRequest(home_battle_select=pb.HomeBattleSelectRequest()), pb.HomeResponse)
+    assert set(home.home_battle_select.bonus_loot_game_mode_ids) == {bonus_loot.STITCH_CAMPAIGN}
+
+
+@pytest.mark.parametrize("kind, day", [("MOTHERS_DAY", (5, 13)), ("FATHERS_DAY", (6, 18))])
+async def test_mothers_and_fathers_day_double_their_characters_tokens(client, monkeypatch, real_bonus, kind, day):
+    """The characters the client's 2x-drop mails name, in the Adventure campaigns that drop their tokens."""
+    k = getattr(bonus_loot, kind)
+    t = ts(2025, *day)
+    monkeypatch.setattr(energy, "now_s", lambda: t)
+    monkeypatch.setattr(home_mod, "_now", lambda: t)
+    gd = client.http.app[GAME].gamedata
+    found = 0
+    for cid in bonus_loot.ADVENTURE_TOKEN_CAMPAIGNS:
+        res = await client.call("campaign_detail", pb.CampaignDetailRequest(campaign_id=cid), pb.CampaignDetailResponse)
+        for m in [*res.normal_maps, *res.hard_maps]:
+            for n in m.nodes:
+                for b in n.battles:
+                    extra = [r.item_id for r in b.possible_reward_ranges if r.loot_tag == pb.BONUS_LOOT]
+                    assert all(bonus_loot.boosted(gd, k, i) for i in extra)
+                    found += bool(extra)
+    assert found

@@ -79,6 +79,7 @@ KINDS: dict[str, Kind] = {
     "passport": Kind("PASSPORT_SEASON", "rewards", "PassportSeason"),
     "festival": Kind("STORE", "rewards", "StoreTab"),
     "flash_gift": Kind("INBOX", "rewards", "Inbox"),
+    "gift_drop": Kind("INBOX", "rewards", "Inbox"),
     "special_offer": Kind("STORE", "rewards", "Store"),
     "mystic_leap": Kind("MAGIC_LEAP", "rewards", "StoreTab"),
     "bonus_loot": Kind("BONUS_LOOT_UI", "rewards", "Campaign"),
@@ -294,6 +295,13 @@ def flash_gift_source(game: "Game", lo: int, hi: int) -> list[Item]:
     return list(out.values())
 
 
+def gift_drop_source(game: "Game", lo: int, hi: int) -> list[Item]:
+    from arcane_server.handlers import gift_drops
+
+    return [Item("gift_drop", f"gift_drop:{r.drop.key}:{r.begin}", r.drop.subject_key, r.begin, r.end,
+                 desc=r.drop.body_key) for r in gift_drops.runs_between(lo, hi)]
+
+
 def special_offer_source(game: "Game", lo: int, hi: int) -> list[Item]:
     from arcane_server.handlers import special_offers
 
@@ -381,6 +389,7 @@ SOURCES: dict[str, Source] = {
     "expedition": expedition_source,
     "festival": festival_source,
     "flash_gift": flash_gift_source,
+    "gift_drop": gift_drop_source,
     "special_offer": special_offer_source,
     "mystic_leap": mystic_leap_source,
     "bonus_loot": bonus_loot_source,

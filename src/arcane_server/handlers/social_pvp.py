@@ -81,7 +81,8 @@ MATCH_WAIT_S = 120.0  # a held social_pvp_match waits this long for the other pl
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS social_pvp_stats (owner TEXT NOT NULL, other TEXT NOT NULL,
-    battles INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(owner, other));
+    battles INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0, missed INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(owner, other));
 CREATE TABLE IF NOT EXISTS social_pvp_post (post_id TEXT PRIMARY KEY, owner TEXT NOT NULL, created INTEGER NOT NULL,
     expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS social_pvp_post_invite (post_id TEXT NOT NULL, inviter TEXT NOT NULL,
@@ -140,14 +141,23 @@ def _conn(game: Game) -> sqlite3.Connection:
     conn = game.db.conn
     if _READY.get(id(conn)) is not conn:
         conn.executescript(_SCHEMA)
+        if "missed" not in {r[1] for r in conn.execute("PRAGMA table_info(social_pvp_stats)")}:  # older database
+            conn.execute("ALTER TABLE social_pvp_stats ADD COLUMN missed INTEGER NOT NULL DEFAULT 0")
         _READY[id(conn)] = conn
     return conn
 
 
 def stats(game: Game, owner: str, other: str) -> pb.SocialPvpStats:
-    """The friend list's SocialPvpStats for `other` as seen by `owner` (battles fought, live invites)."""
-    row = _conn(game).execute("SELECT battles FROM social_pvp_stats WHERE owner=? AND other=?", (owner, other)).fetchone()
-    out = pb.SocialPvpStats(total_battles=row[0] if row else 0)
+    """The friend list's SocialPvpStats for `other` as seen by `owner` (battles fought, live invites, invites from
+    `other` that `owner` missed)."""
+    for inviter, invitee in ((owner, other), (other, owner)):
+        for cid, ch in _CHALLENGES.by_owner(game, inviter):
+            if ch.human and ch.friend_id == invitee and not ch.accepted and ch.invite_expiry <= _now():
+                _CHALLENGES.pop(game, cid)  # expired unanswered
+                _missed(game, invitee, inviter)
+    row = _conn(game).execute("SELECT battles, missed FROM social_pvp_stats WHERE owner=? AND other=?",
+                              (owner, other)).fetchone()
+    out = pb.SocialPvpStats(total_battles=row[0] if row else 0, invites_missed=row[1] if row else 0)
     for inviter, invitee in ((owner, other), (other, owner)):
         for cid, ch in _CHALLENGES.by_owner(game, inviter):
             if not ch.human or ch.friend_id != invitee:
@@ -161,6 +171,14 @@ def stats(game: Game, owner: str, other: str) -> pb.SocialPvpStats:
                 else:
                     out.active_invite_received = cid  # the BRAWLS INVITES list's Accept reads it
     return out
+
+
+def _missed(game: Game, invitee: str, inviter: str) -> None:
+    """`inviter`'s invite ended without `invitee`'s answer (expired, withdrawn, or replaced by another invite)."""
+    _conn(game).execute(
+        "INSERT INTO social_pvp_stats(owner, other, missed) VALUES (?,?,1) ON CONFLICT(owner, other) "
+        "DO UPDATE SET missed=missed+1", (invitee, inviter))
+    log.info("social pvp: %s missed an invite from %s", invitee, inviter)
 
 
 def _record(game: Game, owner: str, other: str, won: bool) -> None:
@@ -310,6 +328,9 @@ async def _invite(session: Session, opp: pb.Player, now: int) -> pb.ModifySocial
         return _accept(session, challenge_id, ch, opp, now)
     if friends.availability(game, opp.id) != pb.PLAYER_AVAILABLE:
         raise RpcError(pb.OPPONENT_NOT_AVAILABLE_ERROR, f"{opp.id} is not available")
+    for _, old in _CHALLENGES.by_owner(game, me):  # replaced below before its friend answered: missed
+        if old.human and not old.accepted and old.invite_expiry > now:
+            _missed(game, old.friend_id, me)
     ch = Challenge(opp.id, now + HUMAN_INVITE_TTL_S, now + HUMAN_INVITE_TTL_S + COUNTDOWN_S, inviter=me, human=True)
     _CHALLENGES.put(game, challenge_id, ch, owner=me)
     await _push(game, opp.id, pb.SOCIAL_PVP_INVITE_STATUS_UPDATE_DYNAMIC_MESSAGE,
@@ -341,6 +362,7 @@ async def modify_social_pvp_invite(session: Session, req: pb.ModifySocialPvpInvi
     if req.action == pb.CHALLENGE_ACCEPTED and me == ch.friend_id and not ch.accepted:
         if ch.invite_expiry < now:
             _CHALLENGES.pop(game, req.challenge_id)
+            _missed(game, me, other)
             raise RpcError(pb.SOCIAL_CHALLENGE_INVITE_EXPIRED_ERROR, "invite expired")
         ch.accepted, ch.battle_start_expiry = True, now + COUNTDOWN_S
         _CHALLENGES.put(game, req.challenge_id, ch, owner=ch.inviter)
@@ -356,6 +378,8 @@ async def modify_social_pvp_invite(session: Session, req: pb.ModifySocialPvpInvi
         return _response(req.challenge_id, ch, status, friends.profile(game, other, now))
     if req.action in (pb.CHALLENGE_CANCELED, pb.CHALLENGE_REJECTED):
         _CHALLENGES.pop(game, req.challenge_id)
+        if me == ch.inviter and not ch.accepted:  # withdrawn before the friend answered
+            _missed(game, ch.friend_id, me)
         _abort_match(req.challenge_id, "the other player left")
         await _push(game, other, pb.SOCIAL_PVP_INVITE_STATUS_UPDATE_DYNAMIC_MESSAGE,
                     _status(req.challenge_id, ch, req.action, friends.profile(game, me, now)))
@@ -398,7 +422,11 @@ async def social_pvp_challenges(session: Session, req: pb.SocialChallengesListRe
 
 @rpc("reset_missed_social_pvp_invites", pb.ResetMissedSocialPvpInvitesRequest)
 async def reset_missed_social_pvp_invites(session: Session, req: pb.ResetMissedSocialPvpInvitesRequest) -> pb.ResetMissedSocialPvpInvitesResponse:
-    return pb.ResetMissedSocialPvpInvitesResponse()  # missed invites are not counted
+    """The brawl list showed these friends' missed invites (its rows with a badge): they are seen now."""
+    conn = _conn(session.game)
+    for pid in req.player_ids:
+        conn.execute("UPDATE social_pvp_stats SET missed=0 WHERE owner=? AND other=?", (session.public_id, pid))
+    return pb.ResetMissedSocialPvpInvitesResponse()
 
 
 def maxed_unit(gd: Gamedata, owned: pb.Unit) -> pb.Unit:

@@ -320,3 +320,71 @@ async def test_tower_event_maps_name_an_auto_complete_cost_item(client, game, ca
         assert m.tower_type == pb.TOWER_EVENT
         assert m.auto_complete_cost_id in items
         assert m.auto_complete_cost_id == m.nodes[0].battle_data.entry_cost_id  # the tower energy
+
+
+@pytest.mark.parametrize("group", LANE)  # every event tower has an exchange (required_parts.PARTS)
+async def test_exchange_restocks_twelve_times_a_run(client, game, cat, monkeypatch, group):
+    """Every tower exchange restocks events.TOWER_EXCHANGE_RESTOCKS (12) times a run, evenly over the tower's window:
+    purchases reset at each restock (community figure, 2020-09: at most 84 Stitch tokens a run = 12 stocks of
+    the exchange's 7)."""
+    from arcane_server.handlers import events as ev
+
+    t = pin_clocks(monkeypatch, tower_time(cat, group))
+    te = next(x for x in ev.served(cat, t).tower_events if x.event_group_id == group)
+    begin, end = te.begin_timestamp, te.end_timestamp
+    step = (end + 1 - begin) // ev.TOWER_EXCHANGE_RESTOCKS
+    player = game.player(client.public_id)
+    seen, resets = set(), []
+    for i in range(ev.TOWER_EXCHANGE_RESTOCKS):
+        pin_clocks(monkeypatch, begin + i * step + 1)
+        res = await client.call("shipments", pb.ShipmentsRequest(), pb.ShipmentsResponse)
+        sh = next(s for s in res.shipments if s.def_id == te.shipment_def_id)
+        free = [it for it in sh.items if not it.is_locked]
+        assert not any(it.purchased for it in sh.items), f"stock {i} starts full"
+        seen.add(free[0].id)
+        resets.append(sh.reset_timestamp)
+        assert sh.occasion_expire_timestamp == end
+        grant_item(player, free[0].cost.item_id, free[0].cost.count)
+        await client.call("buy_shipment_item", pb.BuyShipmentItemRequest(shipment_item_id=free[0].id),
+                          pb.BuyShipmentItemResponse)
+    assert len(seen) == ev.TOWER_EXCHANGE_RESTOCKS
+    assert resets == [begin + (i + 1) * step for i in range(ev.TOWER_EXCHANGE_RESTOCKS - 1)] + [end + 1]
+    if group == STITCH_GROUP:
+        tpl = cat.exchanges[te.shipment_def_id]
+        stitch = cat.tower_defs[te.content_id].maps[0].showcase_items[0]
+        per_stock = sum(s.item.count for s in tpl.items if s.item.item_id == stitch)
+        assert per_stock * ev.TOWER_EXCHANGE_RESTOCKS == 84
+
+
+async def test_rapunzel_exchange_sells_the_wiki_offers(client, game, cat, monkeypatch):
+    """The Rapunzel tower exchange (TOWER_EXCHANGE_RAPUNZEL_NAME) was missing: its 44 offers, for
+    Rapunzel tower coins, the Tier II / III exclusives locked until that tier is cleared in this run."""
+    from arcane_server.handlers import events as ev
+
+    pin_clocks(monkeypatch, tower_time(cat, RAPUNZEL_GROUP))
+    te = next(t for t in cat.tower_events.values() if t.event_group_id == RAPUNZEL_GROUP)
+    res = await client.call("shipments", pb.ShipmentsRequest(), pb.ShipmentsResponse)
+    sh = next(s for s in res.shipments if s.def_id == te.shipment_def_id)
+    assert len(sh.items) == 44 and {it.cost.item_id for it in sh.items} == {te.hud_currency}
+    assert [(i, it.locked_key) for i, it in enumerate(sh.items) if it.is_locked] == [
+        (0, "TOWER_EXCHANGE_RAPUNZELTOWER_II_DESC"), (1, "TOWER_EXCHANGE_RAPUNZELTOWER_II_DESC"),
+        (2, "TOWER_EXCHANGE_RAPUNZELTOWER_III_DESC")]
+    assert all(it.locked_key in cat.loc for it in sh.items if it.locked_key)
+    flynn = sh.items[3]
+    player = game.player(client.public_id)
+    grant_item(player, te.hud_currency, flynn.cost.count)
+    buy = await client.call("buy_shipment_item", pb.BuyShipmentItemRequest(shipment_item_id=flynn.id),
+                            pb.BuyShipmentItemResponse)
+    assert {i.id: i.count for i in buy.inventory_delta.items} == {flynn.item.item_id: 3, te.hud_currency: -3000}
+    assert ev.TOWER_EXCHANGE_RESTOCKS > 1
+
+
+def test_a_tower_without_its_exchange_fails_the_start(game, cat, monkeypatch):
+    """Startup check required_parts: a tower event whose exchange has no content is a gap (the Rapunzel tower once
+    shipped without one)."""
+    from arcane_server import required_parts
+
+    assert required_parts.problems(game) == []
+    te = next(t for t in cat.tower_events.values() if t.event_group_id == RAPUNZEL_GROUP)
+    monkeypatch.delitem(cat.exchanges, te.shipment_def_id)
+    assert [p for p in required_parts.problems(game) if "tower event" in p and str(te.shipment_def_id) in p]

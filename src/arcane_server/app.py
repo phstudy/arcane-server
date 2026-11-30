@@ -14,8 +14,8 @@ from datetime import UTC, datetime
 from aiohttp import WSMsgType, web
 from google.protobuf.internal import api_implementation
 
-from arcane_server import account_picker, admin, clock, handlers, remote_battles, time_basis  # noqa: F401  (handlers registers RPC handlers)
-from arcane_server import join, news, population, population_growth, remote_pve, startup  # noqa: F401  (registers its hook)
+from arcane_server import account_picker, admin, battle_settlement, clock, handlers, remote_battles, time_basis  # noqa: F401  (handlers registers RPC handlers)
+from arcane_server import email_connect, join, news, population, population_growth, remote_pve, startup  # noqa: F401  (registers its hook)
 from arcane_server.config import Settings, settings_problems
 from arcane_server.content import Content, ContentError
 from arcane_server.db import Database
@@ -179,6 +179,12 @@ async def web_remote_battle(request: web.Request) -> web.Response:
                               "player_token": ticket.player_token if ticket else ""})
 
 
+async def web_release(request: web.Request) -> web.Response:
+    """The content pins of the release served (ClientRelease.content_pins): the web client checks the content set the
+    player imported against them, so a rebuilt localization never needs a copy of the pins in the client."""
+    return web.json_response(request.app[GAME].content.release.content_pins(), headers={"Cache-Control": "no-cache"})
+
+
 async def web_client_root(request: web.Request) -> web.Response:
     raise web.HTTPPermanentRedirect("/play/")
 
@@ -339,6 +345,17 @@ async def _stop_population_adjustment(_app: web.Application) -> None:
     population_growth.cancel()  # its result is thrown away: the next start's first login redoes it
 
 
+async def _announce_maintenance(app: web.Application) -> None:
+    """The server is stopping (a restart, an update, docker compose down): every connected player is told
+    SERVER_MAINTENANCE_MODE, so their client shows its maintenance dialog, whose RETRY restarts the game, instead of
+    a lost connection."""
+    game = app[GAME]
+    msg = pb.DynamicMessage(type=pb.SERVER_MAINTENANCE_MODE_DYNAMIC_MESSAGE,
+                            payload=pb.ServerMaintenanceModeDynamicMessage(under_maintenance=True).SerializeToString())
+    for public_id in list(game.connections):
+        await game.push(public_id, [msg])
+
+
 LOOPBACK_BASE = re.compile(r"^http://127\.0\.0\.1:\d{1,5}$")
 
 
@@ -392,19 +409,24 @@ def create_app(settings: Settings, phases: startup.Phases | None = None) -> web.
         raise ContentError("settings are inconsistent:\n  - " + "\n  - ".join(problems))
     if problems := startup.runtime_problems():
         raise ContentError("Python runtime:\n  - " + "\n  - ".join(problems))
-    if problems := registry_problems():
+    if problems := registry_problems() + battle_settlement.problems():
         raise ContentError("RPC handler registry is inconsistent:\n  - " + "\n  - ".join(problems))
     log.info("runtime: Python %s, protobuf %s", sys.version.split()[0], api_implementation.Type())
     content = Content.load(settings)
     phases.done("content set verified")
     db = Database(settings.db_path)
     # the game calendar (clock.py): persisted anchor, rebased when ARCANE_GAME_SPEED changed
-    clock.install(clock.load_clock(db.conn, settings.toggles.game_speed, settings.game_epoch))
+    if settings.game_frozen:
+        clock.install(clock.frozen_at(settings.game_epoch))
+    else:
+        clock.install(clock.load_clock(db.conn, settings.toggles.game_speed, settings.game_epoch))
     if time_basis.migrate(db.conn):  # a database from before game state was kept in game time: converted once
         phases.done("stored times converted to game time")
     game = Game(db, content, settings.seed_player, settings)
     pop = population.install_for(db, game.gamedata, settings.population_seed)  # before the club tables are used
     phases.done(f"population (seed {pop['seed']}: {len(pop['clubs'])} clubs, {len(pop['players'])} players)")
+    if restored := population_growth.restore_needs(db, game.gamedata):
+        phases.done(f"population: {restored} players got back the squads the modes need")
     if moved := raids.migrate_retired_ids(game):
         log.info("raids: moved %d stored records from retired raid ids to the real ones", moved)
     if moved := leaderboards.migrate_retired_ids(game):
@@ -428,15 +450,18 @@ def create_app(settings: Settings, phases: startup.Phases | None = None) -> web.
     app.router.add_post("/internal/multiplayer_battle_end", internal_battle_end)
     app.router.add_get("/", websocket)
     app.router.add_post("/web/remote/{rpc}", web_remote_battle)
+    app.router.add_get("/web/release", web_release)
     app.router.add_get("/play", web_client_root)
     app.router.add_get("/play/{path:.*}", web_client_file)
     app.router.add_post("/{rpc}", http_rpc)  # after every other POST route
     join.setup(app, settings)  # /join: the server's address as a QR code for the Multiplayer app (multiplayer)
+    email_connect.setup(app)  # Settings > EMAIL: the PIN service the client's SDK and the web client call
     news.setup(app)  # the in-game News page (/news/<language>; constants.newsletterUrls point at it)
     admin.setup(app, settings, game)  # /admin/ (only when enabled; fails startup on an unsafe config)
     account_picker.setup(app, settings, game)  # /offline/accounts (offline launcher only)
     app[WARM] = {}
     app.on_startup.append(lambda a: _start_warming(a, phases))
+    app.on_shutdown.append(_announce_maintenance)
     app.on_shutdown.append(_stop_population_adjustment)
     app.on_cleanup.append(lambda _: _close(db))
     c = clock.current()

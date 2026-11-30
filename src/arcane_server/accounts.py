@@ -207,8 +207,6 @@ def prepare(gd: Gamedata, p: pb.Player, now: int, vip_forever: bool = False) -> 
 
 GM_CAMPAIGN, GM_PVP, GM_KOTH, GM_KOTH_DEFENSE = 1, 4, 8, 9  # client GameMode enum
 SQUAD_SIZE, SQUAD_SPELLS = 5, 2
-# An archived account without an avatar gets the Day One talisman: the avatar every new account owns.
-DEFAULT_AVATAR = 2907476833071169  # PIN_DAYONE_NAME, icons_inventory_pin/mickey_hand_one
 
 
 def _campaign_restriction(campaign: dict[str, Any]) -> int:
@@ -264,24 +262,10 @@ def fill_missing_squads(gd: Gamedata, p: pb.Player) -> bool:
     return added
 
 
-def fill_missing_avatar(gd: Gamedata, p: pb.Player) -> bool:
-    """An account without a valid avatar (a talisman, gamedata LIMITED_PIN / ACHIEVEMENT_PIN) gets DEFAULT_AVATAR; the
-    avatar talisman is owned (the client lists owned ones). True if anything changed."""
-    items = gd.by_id("inventoryItem")
-    changed = False
-    if items.get(p.avatar_id, {}).get("type") not in ("LIMITED_PIN", "ACHIEVEMENT_PIN"):
-        p.avatar_id = DEFAULT_AVATAR
-        changed = True
-    if not any(i.id == p.avatar_id and i.count > 0 for i in p.item_inventory):
-        grant_item(p, p.avatar_id, 1)
-        changed = True
-    return changed
-
-
 def complete_archived(gd: Gamedata, p: pb.Player) -> bool:
     """Everything an archived account (imported, or outside the tutorial on load) gets that its source may lack:
     the tutorial marked done, saved squads, an avatar. Never changes what the source states. True if changed."""
-    return skip_tutorial_if_new(gd, p) | fill_missing_squads(gd, p) | fill_missing_avatar(gd, p)
+    return skip_tutorial_if_new(gd, p) | fill_missing_squads(gd, p) | g.fill_missing_avatar(gd, p)
 
 
 def skip_tutorial_if_new(gd: Gamedata, p: pb.Player) -> bool:

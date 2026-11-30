@@ -21,7 +21,7 @@ from typing import Any
 
 from arcane_server import clock, energy, inventory
 from arcane_server.clock import local_day
-from arcane_server.config import Settings, load_settings
+from arcane_server.config import Settings, Toggles, load_settings
 from arcane_server.collection_power import collection_power
 from arcane_server.content import Content
 from arcane_server.db import Account, Database
@@ -226,6 +226,24 @@ def lockable_feature_ids() -> dict[str, int]:
     return {name: i for i, name in enumerate(_LOCKABLE_FEATURES)}
 
 
+def served_legacy_features(toggles: Toggles) -> frozenset[str]:
+    """Lockable features served with their legacy rule (constants.lockableFeaturesLegacy) instead of the release's:
+    the club dungeon (Toggles.club_dungeon), which the last release keeps locked (NeverUnlock) since club expeditions
+    took its place. served_gamedata rewrites the .bin the same way, so the server and its clients agree."""
+    return frozenset({CLUB_DUNGEON_FEATURE}) if toggles.club_dungeon else frozenset()
+
+
+CLUB_DUNGEON_FEATURE = "CLUB_DUNGEON"
+EMAIL_CONNECT_FEATURE = "EMAIL_CONNECT"
+
+
+def withheld_features(toggles: Toggles) -> frozenset[str]:
+    """Lockable features this server does not offer, whatever the player meets: Settings > EMAIL unless
+    Toggles.email_connect (the client hides the EMAIL button while EMAIL_CONNECT is locked, as the original). The
+    server's gamedata never unlocks them and normalize_player takes them off stored players."""
+    return frozenset() if toggles.email_connect else frozenset({EMAIL_CONNECT_FEATURE})
+
+
 # A VIP player has the VIP feature (gamedata: level 12) at any level. The client counts today's VIP bonus in the DAILY
 # LOGIN badge for every VIP but offers it on the calendar only with the feature unlocked, so a VIP below level 12 had
 # a badge with nothing to claim; the HOME VIP button also needs the feature.
@@ -235,9 +253,7 @@ VIP_FEATURE = "VIP"
 def vip_feature_reached(gd: Gamedata, player: pb.Player) -> bool:
     """The player meets the VIP lockable feature's own requirement (level 12 in gamedata), VIP status aside: the store
     sells the VIP cards only from then on."""
-    constants = gd.single("constants")
-    table = gd.by_id("lockableFeatures").get(constants.get("lockableFeaturesRef", 0), {})
-    entries = table.get("lockableFeaturesList") or constants.get("lockableFeaturesLegacy", [])
+    entries = gd.lockable_feature_entries()
     return any(e.get("feature") == VIP_FEATURE and requirement_met(gd, player, e.get("unlockRequirement", ""), True)
                for e in entries)
 
@@ -245,9 +261,7 @@ def vip_feature_reached(gd: Gamedata, player: pb.Player) -> bool:
 def unlocked_features_for(gd: Gamedata, player: pb.Player, onboarded: bool = True, now: int | None = None) -> set[int]:
     """Features whose unlockRequirement the player meets (`onboarded`: the tutorial is complete, see tutorial.py);
     plus the VIP feature while the player is VIP (VIP_FEATURE)."""
-    constants = gd.single("constants")
-    table = gd.by_id("lockableFeatures").get(constants.get("lockableFeaturesRef", 0), {})
-    entries = table.get("lockableFeaturesList") or constants.get("lockableFeaturesLegacy", [])
+    entries = gd.lockable_feature_entries()
     ids = lockable_feature_ids()
     out: set[int] = set()
     for e in entries:
@@ -367,6 +381,49 @@ def campaign_unlocked(gd: Gamedata, player: pb.Player, c: dict[str, Any], stars:
     return True
 
 
+# Elite (HARD) map unlocks, as each map's locked text in the client states them (lockedTextKey: map 1
+# "Requires Stage 1 (Normal) Completion", the others "Player Level N"; the requirement strings are server-side and the
+# client never evaluates them). A level map needs nothing else: the text names no other condition, and accounts of
+# the time had later elite maps open with earlier ones unfinished. content check hard_map_problems holds this table to the gamedata and the texts.
+HARD_MAP_NORMAL = "normal"  # opens when the same-index normal map is fully won
+HARD_MAP_UNLOCK: dict[str, int | str] = {
+    "HeroHardMap_1_Unlock": HARD_MAP_NORMAL, "HeroHardMap_2_Unlock": 15, "HeroHardMap_3_Unlock": 25,
+    "HeroHardMap_4_Unlock": 38, "HeroHardMap_5_Unlock": 48, "HeroHardMap_6_Unlock": 57, "HeroHardMap_7_Unlock": 60,
+    "VillainHardMap_1_Unlock": HARD_MAP_NORMAL, "VillainHardMap_2_Unlock": 20, "VillainHardMap_3_Unlock": 30,
+    "VillainHardMap_4_Unlock": 42, "VillainHardMap_5_Unlock": 50, "VillainHardMap_6_Unlock": 57,
+    "VillainHardMap_7_Unlock": 60,
+}
+_HARD_LEVEL_TEXT = re.compile(r"^Player Level (\d+)$")
+_HARD_NORMAL_TEXT = "Requires Stage 1 (Normal) Completion"
+
+
+def hard_map_open(requirement: str, level: int, normal_map: list[CampaignKey], stars: dict[CampaignKey, int]) -> bool:
+    rule = HARD_MAP_UNLOCK.get(requirement)
+    if rule == HARD_MAP_NORMAL:
+        return bool(normal_map) and all(stars.get(k, 0) >= 1 for k in normal_map)
+    return isinstance(rule, int) and level >= rule
+
+
+def hard_map_problems(gd: Gamedata, loc: dict[str, str]) -> list[str]:
+    """Every elite map's requirement has a rule in HARD_MAP_UNLOCK, and the rule says what its locked text says
+    (the first map has no lockedTextKey; it is the normal-completion one)."""
+    problems = []
+    for c in gd.by_id("campaign").values():
+        if c.get("campaignType") != "HARD":
+            continue
+        for mi, m in enumerate(c.get("maps") or []):
+            req, where = m.get("requirement", ""), f"campaign {c['id']} map {mi}"
+            if req not in HARD_MAP_UNLOCK:
+                problems.append(f"{where}: requirement {req!r} not in game.HARD_MAP_UNLOCK (add it from its locked text)")
+                continue
+            text = loc.get(m["lockedTextKey"], "") if m.get("lockedTextKey") else _HARD_NORMAL_TEXT
+            lv = _HARD_LEVEL_TEXT.match(text)
+            want: int | str | None = int(lv.group(1)) if lv else HARD_MAP_NORMAL if text == _HARD_NORMAL_TEXT else None
+            if want is None or HARD_MAP_UNLOCK[req] != want:
+                problems.append(f"{where}: HARD_MAP_UNLOCK[{req!r}] = {HARD_MAP_UNLOCK[req]!r}, locked text {text!r}")
+    return problems
+
+
 def unlocked_campaign_battles(gd: Gamedata, player: pb.Player) -> list[CampaignKey]:
     """Every battle the player may play under the unlock rules above."""
     stars = _progress_stars(player)
@@ -387,8 +444,9 @@ def unlocked_campaign_battles(gd: Gamedata, player: pb.Player) -> list[CampaignK
             if normal is None or not campaign_unlocked(gd, player, normal, stars, features):
                 continue
             normal_maps = campaign_battle_keys(normal)
-            for mi, keys in enumerate(maps):
-                if mi < len(normal_maps) and normal_maps[mi] and all(stars.get(k, 0) >= 1 for k in normal_maps[mi]):
+            for mi, (m, keys) in enumerate(zip(c.get("maps") or [], maps)):
+                if hard_map_open(m.get("requirement", ""), player.level, normal_maps[mi] if mi < len(normal_maps) else [],
+                                 stars):
                     open_chain(keys)
         elif any(maps) and campaign_unlocked(gd, player, c, stars, features):
             open_chain([k for keys in maps for k in keys])
@@ -419,6 +477,13 @@ def _set_campaign_progress(player: pb.Player, campaign: int, map_i: int, node: i
         star_level=stars)
 
 
+def skip_reward_choice[T](skip_activity: dict[str, Any], choices: list[T]) -> T:
+    """The reward a tutorialSkipInfo skipActivities entry takes: rewardIndex is 1-based like claim_activity's
+    reward_choice (0 = the first)."""
+    pick = max(int(skip_activity.get("rewardIndex", 0)) - 1, 0)
+    return choices[min(pick, len(choices) - 1)]
+
+
 def apply_tutorial_skip(gd: Gamedata, player: pb.Player,
                         store_packs: dict[int, list[tuple[int, int]]] | None = None,
                         activity_rewards: dict[int, list[list[tuple[int, int]]]] | None = None,
@@ -429,7 +494,8 @@ def apply_tutorial_skip(gd: Gamedata, player: pb.Player,
     (tutorial.skip completes them). `store_packs`: pack id -> contents; `activity_rewards`: activity id -> reward
     choices (tutorial.py supplies both; unknown ones are skipped). `keep_roster`: an imported account's heroes and
     spells are what its source states: the unit / spell steps (meant for a new account's starting units, e.g.
-    Ariel's six slots and tier up) are left out."""
+    Ariel's six slots and tier up) are left out. Player XP among the rewards is left to the caller, which grants it
+    through the level table (tutorial.grant_tutorial_xp)."""
     constants = gd.single("constants")
     tb = constants.get("tutorialBattle") or {}
     if tb.get("campaign"):
@@ -439,7 +505,11 @@ def apply_tutorial_skip(gd: Gamedata, player: pb.Player,
     units, spells = gd.by_id("unit"), gd.by_id("spell")
     rules = rules_for(gd)
 
+    xp_item = int((constants.get("xpIds") or {}).get("player", 0))
+
     def give(item_id: int, count: int) -> None:
+        if item_id == xp_item:
+            return
         for it in player.item_inventory:
             if it.id == item_id:
                 it.count += count
@@ -500,8 +570,7 @@ def apply_tutorial_skip(gd: Gamedata, player: pb.Player,
             choices = (activity_rewards or {}).get(aid) or []
             if idx is None or not choices:
                 continue
-            pick = max(int(sa.get("rewardIndex", 0)) - 1, 0)  # 1-based like claim_activity's reward_choice
-            for item_id, count in choices[min(pick, len(choices) - 1)]:
+            for item_id, count in skip_reward_choice(sa, choices):
                 give(item_id, count)
             del player.activities[idx]
     del player.unlocked_contextual_message_group_ids[:]
@@ -531,6 +600,32 @@ def valid_club_avatar(gd: Gamedata, avatar_id: int) -> int:
     if items.get(avatar_id, {}).get("type") in ("LIMITED_PIN", "ACHIEVEMENT_PIN"):
         return avatar_id
     return next(i for i, it in items.items() if it.get("type") == "LIMITED_PIN")
+
+
+# Every account's avatar is a talisman it owns. A new account starts with the Day One talisman, which every account
+# owns. An avatar 0 draws nothing in the client (an empty circle on friend rows, club rosters, opponents). No profile
+# frame (0).
+DEFAULT_AVATAR = 2907476833071169  # PIN_DAYONE_NAME, icons_inventory_pin/mickey_hand_one
+
+
+def fill_missing_avatar(gd: Gamedata, p: pb.Player) -> bool:
+    """An account without a valid avatar (a talisman, gamedata LIMITED_PIN / ACHIEVEMENT_PIN) gets DEFAULT_AVATAR; the
+    avatar talisman is owned (the client lists owned ones). True if anything changed."""
+    items = gd.by_id("inventoryItem")
+    changed = False
+    if items.get(p.avatar_id, {}).get("type") not in ("LIMITED_PIN", "ACHIEVEMENT_PIN"):
+        p.avatar_id = DEFAULT_AVATAR
+        changed = True
+    if not any(i.id == p.avatar_id and i.count > 0 for i in p.item_inventory):
+        inventory.grant_item(p, p.avatar_id, 1)
+        changed = True
+    return changed
+
+
+def shown_avatar(p: pb.Player) -> int:
+    """The avatar a profile shows for `p`: its own, or DEFAULT_AVATAR for a player that states none (an archived
+    player known only from a club roster; accounts have one, fill_missing_avatar)."""
+    return int(p.avatar_id) or DEFAULT_AVATAR
 
 
 def is_vip(player: pb.Player, now: int) -> bool:
@@ -578,6 +673,7 @@ def new_player(gd: Gamedata, public_id: str, now: int, tz: str | None = None, vi
     for ec in energy_constants(gd):
         p.item_inventory.add(id=ec["inventoryItem"], count=energy_cap(ec, p.level))
         p.energy_trackers.add(item_id=ec["inventoryItem"], last_generated_timestamp=now)
+    fill_missing_avatar(gd, p)
     normalize_player(gd, p, now, tz, vip_forever, onboarded=False)
     return p
 
@@ -633,6 +729,12 @@ def normalize_player(gd: Gamedata, p: pb.Player, now: int, tz: str | None = None
             s.power_rating = spell_power_rating(gd, s.level)
     if vip_forever:
         p.vip_expire_timestamp = day_end + VIP_DISPLAY_DAYS * 86400
+    ids = lockable_feature_ids()
+    withheld = {ids[f] for f in gd.locked_features}
+    if withheld & set(p.unlocked_features):  # unlocked before the server stopped offering it (withheld_features)
+        kept = [f for f in p.unlocked_features if f not in withheld]
+        del p.unlocked_features[:]
+        p.unlocked_features.extend(kept)
     have = set(p.unlocked_features)
     p.unlocked_features.extend(sorted(unlocked_features_for(gd, p, onboarded, now) - have))
     unlock_campaign_battles(gd, p)  # handlers that unlock battles push them to the client themselves
@@ -708,7 +810,7 @@ class Game:
         self.db = db
         self.settings = settings if settings is not None else load_settings()
         self.content = content
-        self.gamedata = Gamedata.shared(content.gamedata_json)
+        self._gamedata = Gamedata.shared(content.gamedata_json)
         self._players: dict[str, pb.Player] = {}
         self._timezones: dict[str, str] = {}
         self._seed = load_saved_player(seed_player) if seed_player else None
@@ -723,6 +825,12 @@ class Game:
         self.remotes: dict[str, str] = {}
         # PvP / Summoner Showdown battle starts held until the client is ready for them (matchmaking.py)
         self.matchmaking = Matchmaking()
+
+    @property
+    def gamedata(self) -> Gamedata:
+        """The gamedata as served to this server's clients (lockable features: served_legacy_features)."""
+        toggles = self.settings.toggles
+        return self._gamedata.with_legacy_features(served_legacy_features(toggles), withheld_features(toggles))
 
     # --- pushes ---------------------------------------------------------------------
 
@@ -834,8 +942,14 @@ class Game:
 
     def player(self, public_id: str) -> pb.Player:
         p = self.loaded(public_id)
-        from arcane_server import tutorial
+        from arcane_server import map_chests, tutorial
 
+        # (once: skipped before the skip paid its player XP; chests absent before every chest was defined. Every
+        # load: every map chest present until claimed)
+        if (tutorial.repair_skip_xp(self, public_id, p) | map_chests.repair(self, public_id, p)
+                | map_chests.sync(self.gamedata, p)):
+            self.db.save_player(p)
+            self.db.mark_conformed(public_id, self.conform_key, p.SerializeToString())  # (still conformed)
         normalize_player(self.gamedata, p, clock.now(), self.timezone(public_id), self.settings.toggles.vip_forever,
                          tutorial.onboarded(self, public_id))
         return p
@@ -853,9 +967,9 @@ class Game:
             else:
                 p = pb.Player.FromString(blob)
                 key = self.conform_key
-                if not self.db.is_conformed(public_id, key, blob):  # (opponent pools load every account)
+                if not self.db.is_conformed(public_id, key, blob) or not p.avatar_id:  # (pools load every account)
                     if (conform_to_client(self.gamedata, p) | bool(inventory.convert_excess(self.gamedata, p))
-                            | self._complete_archived(public_id, p)):
+                            | self._complete_archived(public_id, p) | fill_missing_avatar(self.gamedata, p)):
                         # an account stored under another client's gamedata (e.g. v28) is brought to this one's
                         # (conform_to_client); and accounts that got extra tokens before the conversion existed (or
                         # imported ones) are converted like a new grant would, silently (the client loads the

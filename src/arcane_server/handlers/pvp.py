@@ -12,7 +12,8 @@ Battles
   response's `battle_id` if the player won, its `match_id` (= battle_id + LOSS_SUFFIX) if not.
   Optional remote mode: with env ARCANE_BATTLE_SERVER set, the stock client connects to
   `ws(s)://<battle_server>/?battle_id=..&player_token=..` and a battle server reports the winner
-  (`multiplayer_battle_end` / `report_battle_outcome`); without a report the battle counts as lost.
+  (`multiplayer_battle_end` / `report_battle_outcome`); without a report the battle counts as lost. The report
+  settles each human's result at once (battle_settlement.py): it counts even if their client never asks.
 
 KOTH ladder: the opponent pool ordered by the power of their KOTH defense squads (strongest = rank 1) with the
 player inserted at `Player.koth_rank` (new players start at the bottom); beating someone ranked above takes
@@ -43,10 +44,11 @@ from functools import cache
 from typing import Any
 
 from arcane_server import battle_bootstrap as bb
-from arcane_server import content_data, clock, opponents, remote_battles, remote_pve
+from arcane_server import battle_settlement
+from arcane_server import content_data, clock, live_content, opponents, remote_battles, remote_pve
 from arcane_server.clock import day_end
 from arcane_server.config import battle_address
-from arcane_server.game import next_koth_payout
+from arcane_server.game import next_koth_payout, shown_avatar
 from arcane_server.gamedata import Gamedata
 from arcane_server.handlers import club_quests, clubs, leaderboards
 from arcane_server.handlers.inbox_store import record_activity
@@ -239,7 +241,11 @@ def _environment() -> bytes:
 
 
 def pvp_bootstrap(gd: Gamedata, me: pb.Player, mine: Squad, opp: pb.Player, theirs: Squad) -> pb.BattleLib_Bootstrap:
-    """Attacker = player 0 / team 0 (the local player), defender = player 1 / team 1 on auto (as the content has it)."""
+    """Attacker = player 0 / team 0 (the local player), defender = player 1 / team 1 on auto (as the content has it).
+    Every squad unit has a persistent id (= its bootstrap_unique_id, 1..5 attacker, 6..10 defender): the battle
+    engine reports a unit at the battle's end (BattleEnded.unit_results, which the client sends as its result's
+    units and the battle server as its report) only when it has one, as the original raid battles number every
+    squad unit."""
     bs = pb.BattleLib_Bootstrap(ruleset=RULESET_PVP, mutators=PVP_MUTATORS)
     bs.environment.ParseFromString(_environment())
     bs.environments.add().CopyFrom(bs.environment)  # the client's battle reads encounters from environments[0]
@@ -254,7 +260,7 @@ def pvp_bootstrap(gd: Gamedata, me: pb.Player, mine: Squad, opp: pb.Player, thei
         for u in squad.units:
             bu = bb.player_unit(gd, u)
             bu.health_percent, bu.affects_star_rating = 1.0, True
-            bu.bootstrap_unique_id = uid
+            bu.bootstrap_unique_id = bu.persistent_id = uid
             uid += 1
             if u.definition_id == squad.leader:
                 bu.unit_slot_type = bb.LEADER_SLOT
@@ -266,7 +272,7 @@ def pvp_bootstrap(gd: Gamedata, me: pb.Player, mine: Squad, opp: pb.Player, thei
 
 def public_player(p: pb.Player) -> pb.Player:
     """The opponent as the battle start responses show it: profile fields only."""
-    out = pb.Player(id=p.id, level=p.level, username=p.username, avatar_id=p.avatar_id, club_id=p.club_id,
+    out = pb.Player(id=p.id, level=p.level, username=p.username, avatar_id=shown_avatar(p), club_id=p.club_id,
                     club_name=p.club_name, club_avatar_id=p.club_avatar_id, club_role=p.club_role,
                     show_vip_profile_bg=p.show_vip_profile_bg, profile_frame_id=p.profile_frame_id,
                     collection_power=p.collection_power, koth_rank=p.koth_rank)
@@ -276,7 +282,7 @@ def public_player(p: pb.Player) -> pb.Player:
 
 
 def profile_simple(p: pb.Player) -> pb.PlayerProfileSimple:
-    return pb.PlayerProfileSimple(id=p.id, username=p.username, level=p.level, avatar_id=p.avatar_id,
+    return pb.PlayerProfileSimple(id=p.id, username=p.username, level=p.level, avatar_id=shown_avatar(p),
                                   club_id=p.club_id, club_name=p.club_name, club_avatar_id=p.club_avatar_id,
                                   club_role=p.club_role, show_vip_profile_bg=p.show_vip_profile_bg,
                                   collection_power=p.collection_power, frame_id=p.profile_frame_id)
@@ -321,6 +327,7 @@ def new_battle_ids() -> tuple[str, str, str]:
 
 
 def remember_remote(game, battle_id: str, b: PendingBattle) -> None:
+    battle_settlement.check_kind(b.kind)
     # owner: an abandoned earlier battle of the same kind is dropped
     _PENDING.put(game, _key(battle_id, b.team), b, owner=f"{b.public_id}:{b.kind}")
 
@@ -370,8 +377,8 @@ def report_battle_outcome(game, battle_id: str, winning_team_id: int, token: str
     """Record a remote battle's winner (team 0 = the attacking player) and, if reported, the surviving characters
     per team, each player's battle trackers (`activities`: public id -> [activity id, tracker id, value]) for
     every human in it and every unit's end state. For the battle server; `token` must be the battle's report
-    token."""
-    found = False
+    token. Each human's result is then settled right away (battle_settlement), whether their client asks or not."""
+    found: list[PendingBattle] = []
     for team in range(MAX_TEAMS):
         b = _PENDING.get(game, _key(battle_id, team))
         if b is None:
@@ -385,8 +392,9 @@ def report_battle_outcome(game, battle_id: str, winning_team_id: int, token: str
         if units:
             b.units = [[int(u.persistent_id), bool(u.is_alive), float(u.health_percent)] for u in units]
         remember_remote(game, battle_id, b)
-        found = True
-    return found
+        found.append(b)
+    battle_settlement.schedule(game, battle_id, [(b.kind, b.public_id) for b in found])
+    return bool(found)
 
 
 def _battle_id(reported_id: str) -> str:
@@ -935,7 +943,8 @@ async def koth_clear_cooldown(session: Session, req: pb.KothClearCooldownRequest
 
 @rpc("refresh_koth_attempts", pb.RefreshKothAttemptsRequest)
 async def refresh_koth_attempts(session: Session, req: pb.RefreshKothAttemptsRequest) -> pb.RefreshKothAttemptsResponse:
-    """Club support gift: one extra attempt for today."""
+    """Club support gift: one extra attempt for today, once the club answered today's request."""
+    clubs.claim_support(session, pb.CLUB_SUPPORT_REQUEST_KOTH_ATTEMPT)
     now = _now()
     state = koth_attempts(session, _load_state(session), now)
     state["attempts"] += 1
@@ -997,12 +1006,12 @@ async def pvp_lobby(session: Session, req: pb.PvpLobbyRequest) -> pb.PvpLobbyRes
     roll_pvp(session, state, _now())
     _save_state(session, state)
     session.save()
-    return pb.PvpLobbyResponse()  # empty (no banners)
+    return live_content.pvp_lobby(_now())  # a PvP takeover's banners (content/live), else none
 
 
 @rpc("home_pvp", pb.HomePvpRequest)
 async def home_pvp(session: Session, req: pb.HomePvpRequest) -> pb.HomePvpResponse:
-    return pb.HomePvpResponse()
+    return live_content.home_pvp(_now())
 
 
 @rpc("pvp_rank_reward_preview", pb.PvpRankRewardPreviewRequest)
@@ -1101,6 +1110,8 @@ async def multiplayer_battle_result(session: Session, req: pb.MultiplayerBattleR
     state["pvp_played_week"] = state["pvp_week"]
     _save_state(session, state)
     res = pb.MultiplayerBattleResultResponse(inventory_delta=pb.InventoryDelta(), pvp_score=ps, is_winner=won)
+    if (takeover := live_content.takeover_result(now)) is not None:
+        res.pvp_takeover_response.CopyFrom(takeover)
     # PvP damage contests: the battle server's tracker values; local battles report none (estimate, leaderboards)
     reported = b.activities if b.activities is not None else ([] if has_battle_server(session.game) else None)
     results = leaderboards.pvp_results(session, b.squad, reported, seed=_battle_id(req.battle_id))

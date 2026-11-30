@@ -66,7 +66,7 @@ class Toggles:
     server_played_club_members: bool = _toggle(
         True, False, "server-played club members donate, answer requests, earn raid tickets, hit raid bosses (clubs, raids)")
     club_war_always_on: bool = _toggle(
-        True, False, "a club war is always running, starting in BATTLE; off: Monday and Thursday 10:00 Pacific (club_war)")
+        True, False, "a club war is always running, starting in BATTLE, its opener registered; off: Monday and Thursday 10:00 Pacific, members register with REGISTER for each war (club_war)")
     club_war_clubs: int = _toggle(
         2, 2, "clubs per Club Conquest war: 2 (the 1v1 format, 2021-11 to the end) or 3 (the older format); a war keeps "
         "the format it started with (club_war)")
@@ -78,6 +78,13 @@ class Toggles:
         False, True, "clubs with human members are matched against each other into one shared Club Conquest (a "
         "server-played club only when no human club is left); off: the opponent is always a server-played "
         "club (club_war)")
+    club_dungeon: bool = _toggle(
+        True, True, "the club dungeon is open at player level 10 next to club expeditions (its earlier unlock rule, served "
+        "in the gamedata); off: locked for good, as the last client release has it (club_dungeon, served_gamedata)")
+    email_connect: bool = _toggle(
+        False, False, "Settings > EMAIL: the EMAIL button and the email verification service (email_connect.py), "
+        "keeping no address (only whether one was verified); off: the button is hidden as for a locked feature "
+        "(EMAIL_CONNECT never unlocks), the service answers 404, no PIN, sign-up gift or monthly bonus mail")
     expedition_season_s: int = _toggle(
         14 * 86400, 7 * 86400, "club expedition season length (expeditions.py; weekly by default, gamedata "
         "clubDungeonDurationS)")
@@ -103,7 +110,8 @@ class Toggles:
     server_played_lta_scores: bool = _toggle(
         True, False, "server-played players score on the Summoner Showdown leaderboards (summoner_showdown.py)")
     flash_gift_ttl_s: int = _toggle(
-        86400, 7200, "how long a flash gift mail can be claimed after it drops (flash_gifts.py; standard: 2 hours)")
+        86400, 7200, "how long a flash gift mail (or a gift drop, at least its window) can be claimed after it drops "
+        "(flash_gifts.py, gift_drops.py; standard: 2 hours)")
     solo_club_rules: bool = _toggle(
         True, False, "the human player always leads their club, raids need no member count, no level gate to join a "
         "club or register for Club Conquest, no inactivity role changes, no week between new clubs; off: the standard "
@@ -171,6 +179,8 @@ class Settings:
     admin_password: str | None = None  # secret: never shown by the admin's settings view
     # --- game calendar (clock.py): where a fresh database's calendar starts (epoch seconds); None = real time ---
     game_epoch: int | None = DEFAULT_EPOCH
+    # the calendar stands still at game_epoch (ARCANE_GAME_FROZEN=1; needs an epoch): for pinned runs, see clock.frozen_at
+    game_frozen: bool = False
     # --- profile (single-player / multiplayer): see Toggles ---
     profile: str = "single"
     toggles: Toggles = field(default_factory=lambda: load_toggles("single", {}))
@@ -201,6 +211,16 @@ class Settings:
     # The launcher's account picker (/offline/accounts: pick, export, import the account this device plays).
     # Only on a loopback host: whoever reaches it can take over any account.
     account_picker: bool = False
+    # --- Settings > EMAIL (email_connect.py): how a verification PIN reaches the player ---
+    # "smtp": a real email through the SMTP server below; "inbox": the in-game inbox (no network needed: the offline
+    # build). Default: smtp when ARCANE_SMTP_HOST is set, else inbox. Startup refuses an incomplete SMTP setting.
+    email_delivery: str = "inbox"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = field(default="", repr=False)  # secret: never logged or shown (admin settings view)
+    smtp_from: str = ""  # the From address ("Name <addr>" or addr)
+    smtp_starttls: bool = True  # STARTTLS after connecting (off only for a local relay without TLS)
 
     @property
     def app_package(self) -> str:
@@ -255,10 +275,12 @@ def load_settings() -> Settings:
         client=os.environ.get("ARCANE_CLIENT", "").strip() or DEFAULT_CLIENT,
         seed_player=Path(seed) if seed else None,
         game_epoch=_game_epoch(os.environ.get("ARCANE_GAME_EPOCH", "").strip()),
+        game_frozen=os.environ.get("ARCANE_GAME_FROZEN", "").strip().lower() in ("1", "true", "yes", "on"),
         content_checks=os.environ.get("ARCANE_CONTENT_CHECKS", "").strip() or "stamp",
         web_client_dir=Path(d) if (d := os.environ.get("ARCANE_WEB_CLIENT_DIR", "").strip()) else None,
         account_picker=os.environ.get("ARCANE_ACCOUNT_PICKER", "").strip().lower() in ("1", "true", "yes", "on"),
         population_seed=_population_seed(os.environ.get("ARCANE_POPULATION_SEED", "")),
+        **_email_settings(),
         **_admin_settings(),
         **_profile_settings(port),
     )
@@ -309,6 +331,8 @@ def settings_problems(s: Settings) -> list[str]:
         problems.append(f"ARCANE_CONTENT_CHECKS must be stamp or always, not {s.content_checks!r}")
     if t.special_offer_slots < 1 or t.special_offer_duration_s < t.special_offer_slots:
         problems.append("ARCANE_SPECIAL_OFFER_SLOTS must be >= 1 and <= ARCANE_SPECIAL_OFFER_DURATION_S")
+    if s.game_frozen and s.game_epoch is None:
+        problems.append("ARCANE_GAME_FROZEN needs a calendar epoch: set ARCANE_GAME_EPOCH to a date, not 'now'")
     if not MIN_SPEED <= t.game_speed <= MAX_SPEED:
         problems.append(f"ARCANE_GAME_SPEED must be {MIN_SPEED}..{MAX_SPEED}, not {t.game_speed}")
     if s.profile == "multiplayer" and t.game_speed != 1:
@@ -332,6 +356,7 @@ def settings_problems(s: Settings) -> list[str]:
     if s.battle_server and not _valid_battle_address(s.battle_server):
         problems.append(f"ARCANE_BATTLE_SERVER={s.battle_server!r} must be host:port (pinned) or :port (host: the one "
                         "each client reached the game server at), port 1..65535")
+    problems += email_problems(s)
     if s.profile == "multiplayer" and s.public_base_url and not _server_root(s.public_base_url):
         problems.append(f"ARCANE_PUBLIC_BASE_URL={s.public_base_url!r} must be http(s)://host[:port] without a path in the "
                         "multiplayer profile: the Multiplayer app connects to a server root (the join page hands it out)")
@@ -381,6 +406,55 @@ def _game_epoch(raw: str) -> int | None:
 
     d = date.fromisoformat(raw)
     return int(datetime(d.year, d.month, d.day, tzinfo=ZoneInfo("America/Los_Angeles")).timestamp())
+
+
+SMTP_ENV = ("ARCANE_SMTP_HOST", "ARCANE_SMTP_PORT", "ARCANE_SMTP_USER", "ARCANE_SMTP_PASSWORD", "ARCANE_SMTP_FROM", "ARCANE_SMTP_STARTTLS")
+EMAIL_DELIVERIES = ("smtp", "inbox")
+
+
+def _email_settings() -> dict:
+    """ARCANE_EMAIL_DELIVERY (smtp | inbox; default smtp iff ARCANE_SMTP_HOST is set) and the SMTP server (SMTP_ENV).
+    Values are taken as given; settings_problems says what is missing or malformed."""
+    env = {k: os.environ.get(k, "").strip() for k in SMTP_ENV}
+    port = env["ARCANE_SMTP_PORT"]
+    return {
+        "email_delivery": os.environ.get("ARCANE_EMAIL_DELIVERY", "").strip().lower()
+                          or ("smtp" if env["ARCANE_SMTP_HOST"] else "inbox"),
+        "smtp_host": env["ARCANE_SMTP_HOST"],
+        "smtp_port": int(port) if port.isdigit() else (-1 if port else 587),
+        "smtp_user": env["ARCANE_SMTP_USER"],
+        "smtp_password": os.environ.get("ARCANE_SMTP_PASSWORD", ""),  # not stripped: a password may end in a space
+        "smtp_from": env["ARCANE_SMTP_FROM"],
+        "smtp_starttls": env["ARCANE_SMTP_STARTTLS"].lower() not in ("0", "false", "off", "no"),
+    }
+
+
+def email_problems(s: Settings) -> list[str]:
+    """Settings > EMAIL: a delivery that cannot work. smtp needs a server and a From address (and a user with its
+    password, or neither); SMTP settings without smtp delivery are a half-done setup, refused too."""
+    out = []
+    if s.email_delivery not in EMAIL_DELIVERIES:
+        return [f"ARCANE_EMAIL_DELIVERY must be one of {', '.join(EMAIL_DELIVERIES)}, not {s.email_delivery!r}"]
+    smtp_set = [k for k, v in (("ARCANE_SMTP_HOST", s.smtp_host), ("ARCANE_SMTP_USER", s.smtp_user),
+                               ("ARCANE_SMTP_PASSWORD", s.smtp_password), ("ARCANE_SMTP_FROM", s.smtp_from)) if v]
+    if s.email_delivery == "inbox":
+        if smtp_set:
+            out.append(f"{', '.join(smtp_set)} set but ARCANE_EMAIL_DELIVERY=inbox: set ARCANE_SMTP_HOST (delivery smtp is "
+                       "then the default) or remove the SMTP settings")
+        return out
+    missing = [k for k, v in (("ARCANE_SMTP_HOST", s.smtp_host), ("ARCANE_SMTP_FROM", s.smtp_from)) if not v]
+    if missing:
+        out.append(f"email PINs go out by SMTP (ARCANE_EMAIL_DELIVERY=smtp) but {', '.join(missing)} "
+                   f"{'is' if len(missing) == 1 else 'are'} not set: set ARCANE_SMTP_HOST, ARCANE_SMTP_FROM (and "
+                   "ARCANE_SMTP_USER + ARCANE_SMTP_PASSWORD for a server that needs a login; ARCANE_SMTP_PORT default 587, "
+                   "STARTTLS unless ARCANE_SMTP_STARTTLS=0), or ARCANE_EMAIL_DELIVERY=inbox")
+    if bool(s.smtp_user) != bool(s.smtp_password):
+        out.append("ARCANE_SMTP_USER and ARCANE_SMTP_PASSWORD go together (a login needs both; an open relay neither)")
+    if not 1 <= s.smtp_port <= 65535:
+        out.append("ARCANE_SMTP_PORT must be a port number 1..65535")
+    if s.smtp_from and "@" not in s.smtp_from:
+        out.append("ARCANE_SMTP_FROM must be an email address (\"Name <addr@host>\" or addr@host)")
+    return out
 
 
 def _admin_settings() -> dict:

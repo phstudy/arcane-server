@@ -84,11 +84,39 @@ AFTER_RPC: list[Callable[[Session, str], None]] = []
 # reported (conversions, wire time), so it can still add to the response's InventoryDelta. Items granted while the
 # handler ran are counted in `inventory.granted()` (handlers/leaderboards.py: the character-upgrade contests).
 WATCHERS: list[Callable[[Session], Callable[[Message], None] | None]] = []
+# Responses the server made before the client asked (battle_settlement.py: a remote battle's result, settled when the
+# battle server reported the end): (session, rpc name, request payload) -> that response, or None to run the handler.
+# AFTER_RPC hooks and the session's queued dynamic messages still apply to a replayed response.
+REPLAYS: list[Callable[[Session, str, bytes], Awaitable[pb.ResponseEnvelope | None]]] = []
+
+
+# The client's RPCs without a handler, each with why no player reaches it. They answer an empty OK (a default
+# message with its inventory_delta), as before; any other RPC without a handler answers ERROR, and a catalog RPC
+# that is neither implemented nor listed here fails the start (registry_problems).
+UNREACHABLE: dict[str, str] = {
+    "auth": "the client's legacy login path; it signs in with auth_token (HTTP)",
+    "auth_token": "served over HTTP (app.http_auth_token), not as a socket RPC",
+    "meta": "served over HTTP (app.http_meta), not as a socket RPC",
+    "cheat": "no caller in the client",
+    "claim_chapter_reward": "no caller in the client (its chapter service is unused)",
+    "start_chapter": "no caller in the client (its chapter service is unused)",
+    "claim_quest_goal_reward": "no caller in the client (its quest service is unused)",
+    "claim_all_quest_goal_rewards": "no caller in the client (its quest service is unused)",
+    "home_store": "asked only inside `home`, which answers it (handlers/home.py)",
+    "home_inbox": "asked only inside `home`, which answers it (handlers/home.py)",
+    "home_player_activity": "asked only inside `home`, which answers it (handlers/home.py)",
+    "coop_find_match": "co-op squad select: no co-op battle mode is offered",
+    "coop_invite_to_match": "co-op squad select: no co-op battle mode is offered",
+    "coop_accept_match": "answers a co-op invite push, which is never sent",
+    "decline_match": "answers a co-op invite push, which is never sent",
+}
 
 
 def registry_problems() -> list[str]:
-    """Handlers whose name/request type disagree with the client's RPC catalog (checked at startup)."""
-    problems = []
+    """Handlers whose name/request type disagree with the client's RPC catalog, and catalog RPCs that are neither
+    implemented nor listed in UNREACHABLE (checked at startup)."""
+    problems = [f"rpc '{name}' has no handler: implement it, or list it in rpc.UNREACHABLE with why no player "
+                f"reaches it" for name in sorted(set(CATALOG) - set(REGISTRY) - set(UNREACHABLE))]
     for name, spec in sorted(REGISTRY.items()):
         entry = CATALOG.get(name)
         if entry is None:
@@ -125,48 +153,15 @@ def rpc(name: str, request_type: type[Message]) -> Callable[[Handler], Handler]:
 
 
 async def dispatch(session: Session, req: pb.RequestEnvelope) -> pb.ResponseEnvelope:
-    res = pb.ResponseEnvelope(correlation_id=req.correlation_id)
-    spec = REGISTRY.get(req.rpc_name)
-    if spec is None:
-        # Unknown RPC: an empty payload decodes as a default message of any type, which keeps
-        # most screens alive. Logged loudly so the gap is visible.
-        log.warning(
-            "UNIMPLEMENTED rpc=%s cid=%d req=%s", req.rpc_name, req.correlation_id, describe_request(req.rpc_name, req.payload)
-        )
-        session.game.record_unimplemented(req.rpc_name, req.payload)
-        # ...but a default message still needs its inventory_delta: the client hands it to its inventory handlers
-        # (the club inventory handler crashed on buy_expired_daily_login before it was implemented).
-        resp_type = response_type(req.rpc_name)
-        if resp_type is not None:
-            out = resp_type()
-            _ensure_inventory_delta(out)
-            res.payload = out.SerializeToString()
-        return res
-    from arcane_server.inventory import counting_grants, report_conversions
-
-    session.game.take_conversions(session.public_id)  # made outside an RPC (admin): not this response's to report
-    try:
-        body = spec.request_type.FromString(req.payload)
-        wire_time.from_client(body)  # the client's real timestamps -> game time (handlers work in game time)
-        with player_timezone(session.game.timezone(session.public_id)), counting_grants():
-            finishers = [f for w in WATCHERS if (f := w(session)) is not None]
-            out = await spec.handler(session, body)
-            _ensure_inventory_delta(out)
-            for finish in finishers:
-                finish(out)
-        # extra tokens etc. the handler granted were converted when it saved (game.Game.save): report it like the
-        # game, in the response's InventoryDelta (the client shows them as CONVERTED)
-        report_conversions(out, session.game.take_conversions(session.public_id))
-        res.payload = wire_time.payload_to_client(type(out), out.SerializeToString())  # game -> real time
-        log.info("rpc=%s cid=%d ok %dB", req.rpc_name, req.correlation_id, len(res.payload))
-    except RpcError as e:
-        res.response_code = e.code
-        res.error_message = e.message
-        log.warning("rpc=%s cid=%d error=%s %s", req.rpc_name, req.correlation_id, e.code, e.message)
-    except Exception:
-        log.exception("rpc=%s cid=%d crashed", req.rpc_name, req.correlation_id)
-        res.response_code = pb.ERROR
-        res.error_message = "internal error"
+    res = None
+    for replay in REPLAYS:
+        if (res := await replay(session, req.rpc_name, req.payload)) is not None:
+            log.info("rpc=%s cid=%d ok (settled before it was asked) %dB", req.rpc_name, req.correlation_id,
+                     len(res.payload))
+            break
+    if res is None:
+        res = await run_handler(session, req.rpc_name, req.payload, req.correlation_id)
+    res.correlation_id = req.correlation_id
     for hook in AFTER_RPC:
         try:
             with player_timezone(session.game.timezone(session.public_id)):
@@ -178,4 +173,57 @@ async def dispatch(session: Session, req: pb.RequestEnvelope) -> pb.ResponseEnve
     if session.pending_dynamic and res.response_code == pb.OK:
         res.dynamic_messages.extend(wire_time.dynamic_to_client(session.pending_dynamic))
         session.pending_dynamic.clear()
+    return res
+
+
+async def run_handler(session: Session, rpc_name: str, payload: bytes, correlation_id: int = -1) -> pb.ResponseEnvelope:
+    """One RPC's handler with its WATCHERS, as `dispatch` runs it, but without the AFTER_RPC hooks; the dynamic
+    messages the handler queued stay on session.pending_dynamic. Also for the server answering an RPC on a player's
+    behalf before their client asks (battle_settlement.py; correlation id -1 in the log)."""
+    res = pb.ResponseEnvelope()
+    spec = REGISTRY.get(rpc_name)
+    if spec is None and rpc_name not in UNREACHABLE:
+        log.warning("UNIMPLEMENTED rpc=%s cid=%d req=%s", rpc_name, correlation_id, describe_request(rpc_name, payload))
+        session.game.record_unimplemented(rpc_name, payload)
+        res.response_code = pb.ERROR
+        res.error_message = f"{rpc_name} is not implemented"
+        return res
+    if spec is None:
+        # An RPC no player reaches (UNREACHABLE): an empty payload decodes as a default message of any type.
+        # Logged loudly so a call that does arrive is visible.
+        log.warning("UNIMPLEMENTED rpc=%s cid=%d req=%s", rpc_name, correlation_id, describe_request(rpc_name, payload))
+        session.game.record_unimplemented(rpc_name, payload)
+        # ...but a default message still needs its inventory_delta: the client hands it to its inventory handlers
+        # (the club inventory handler crashed on buy_expired_daily_login before it was implemented).
+        resp_type = response_type(rpc_name)
+        if resp_type is not None:
+            out = resp_type()
+            _ensure_inventory_delta(out)
+            res.payload = out.SerializeToString()
+        return res
+    from arcane_server.inventory import counting_grants, report_conversions
+
+    session.game.take_conversions(session.public_id)  # made outside an RPC (admin): not this response's to report
+    try:
+        body = spec.request_type.FromString(payload)
+        wire_time.from_client(body)  # the client's real timestamps -> game time (handlers work in game time)
+        with player_timezone(session.game.timezone(session.public_id)), counting_grants():
+            finishers = [f for w in WATCHERS if (f := w(session)) is not None]
+            out = await spec.handler(session, body)
+            _ensure_inventory_delta(out)
+            for finish in finishers:
+                finish(out)
+        # extra tokens etc. the handler granted were converted when it saved (game.Game.save): report it like the
+        # game, in the response's InventoryDelta (the client shows them as CONVERTED)
+        report_conversions(out, session.game.take_conversions(session.public_id))
+        res.payload = wire_time.payload_to_client(type(out), out.SerializeToString())  # game -> real time
+        log.info("rpc=%s cid=%d ok %dB", rpc_name, correlation_id, len(res.payload))
+    except RpcError as e:
+        res.response_code = e.code
+        res.error_message = e.message
+        log.warning("rpc=%s cid=%d error=%s %s", rpc_name, correlation_id, e.code, e.message)
+    except Exception:
+        log.exception("rpc=%s cid=%d crashed", rpc_name, correlation_id)
+        res.response_code = pb.ERROR
+        res.error_message = "internal error"
     return res

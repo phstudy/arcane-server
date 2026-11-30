@@ -176,9 +176,7 @@ def _feature_levels_of(gd_id: int, entries_json: str) -> dict[str, int]:
 
 def feature_levels(game: "Game") -> dict[str, int]:
     """Lockable feature -> the player level that unlocks it (gamedata lockableFeatures)."""
-    constants = game.gamedata.single("constants")
-    table = game.gamedata.by_id("lockableFeatures").get(constants.get("lockableFeaturesRef", 0), {})
-    entries = table.get("lockableFeaturesList") or constants.get("lockableFeaturesLegacy", [])
+    entries = game.gamedata.lockable_feature_entries()
     return _feature_levels_of(id(game.gamedata), json.dumps(entries, sort_keys=True))
 
 

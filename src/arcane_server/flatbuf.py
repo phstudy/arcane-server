@@ -173,3 +173,32 @@ def replace_string_table(buf: bytearray, field_pos: int, values: list[str]) -> N
     for i, v in enumerate(values):
         _point(buf, table + 4 + 4 * i, _append_string(buf, v))
     _point(buf, field_pos, table)
+
+
+def replace_table(buf: bytearray, ref_pos: int, values: dict[int, str | tuple[str, int | float]]) -> None:
+    """Point the table reference at `ref_pos` (a table field or a vector element) at a new table (appended) whose field
+    i holds values[i]: a string, or (struct code, number) for a scalar of at most 4 bytes such as ("<b", 21). Fields
+    not given are absent (their default)."""
+    if any(isinstance(v, tuple) and struct.calcsize(v[0]) > 4 for v in values.values()):
+        raise ValueError("replace_table writes scalars of at most 4 bytes")
+    n = max(values) + 1 if values else 0
+    slots = sorted(values)
+    _align(buf)
+    vtable = len(buf)
+    vsize, tsize = 4 + 2 * n, 4 + 4 * len(slots)
+    offsets = [0] * n
+    for k, i in enumerate(slots):
+        offsets[i] = 4 + 4 * k
+    buf.extend(struct.pack(f"<HH{n}H", vsize, tsize, *offsets))
+    _align(buf)
+    table = len(buf)
+    buf.extend(struct.pack("<i", table - vtable) + b"\0" * (4 * len(slots)))
+    for i in slots:
+        v = values[i]
+        if isinstance(v, tuple):
+            struct.pack_into(v[0], buf, table + offsets[i], v[1])
+    for i in slots:
+        v = values[i]
+        if isinstance(v, str):
+            _point(buf, table + offsets[i], _append_string(buf, v))
+    _point(buf, ref_pos, table)

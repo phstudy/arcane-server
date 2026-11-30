@@ -14,5 +14,7 @@
  "anniversary_flash_gift_body": "INBOX_EVENT_202403_DSA_ANNIVERSARY_FLASHGIFT_BODY",
  "arena_hades_name": "OUTFIT_HADES_DSA_UNIT_NAME",
  "arena_mickey_name": "SORCERERSARENAMICKEY_UNIT_NAME",
- "arena_hades_asset": "unit_hades_dsa/u_hades_dsa"
+ "arena_hades_asset": "unit_hades_dsa/u_hades_dsa",
+ "anniversary_calendar_mail_subject": "INBOX_EVENT_202403_DSAANNIVERSARY_CALENDAR_SUBJECT",
+ "anniversary_calendar_mail_body": "INBOX_EVENT_202403_DSAANNIVERSARY_ALADDIN_CALENDAR_BODY"
 }

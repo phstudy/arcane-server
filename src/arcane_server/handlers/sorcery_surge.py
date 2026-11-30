@@ -11,7 +11,8 @@ HyperDriveBundle (9), StoreItem.magic_leap_desc (the info text), HyperdriveProgr
 opening), Player.quest_reward_multiplier (shown on the daily quests; the server pays it).
 
 Reconstructed:
-- Price: USD price x inbox_store.GEMS_PER_USD (as every real-money pack here); stamps by the USD price (stamps.py).
+- Price: the gem value of what the pack grants (pack_value.pack_gems: its squad's tokens from zero to the target
+  stars plus its items); stamps by the original's USD price (stamps.py).
 - Always on sale (lifetime offers), one purchase per pack per account.
 - Squads: the faces on the art; the "+5" / "+3" hidden ones are inferred (UNSEEN_* below).
 - Player level of SS I = the squads' level (45 / 60 / 70), as XP (the level-up rewards of each level passed).
@@ -35,9 +36,9 @@ from arcane_server.unit_raise import Targets, raise_unit
 
 if TYPE_CHECKING:
     from arcane_server.game import Game
+    from arcane_server.gamedata import Gamedata
 
 DAY = 86400
-GEMS_PER_USD = 100  # inbox_store.GEMS_PER_USD
 PACK_TYPE = 9  # client StorePackType.HyperDriveBundle
 STICKER = "STORE_ITEM_SORCERY_SURGE_STICKER"  # LIFETIME OFFER
 STATE_KEY = "sorcery_surge"
@@ -120,7 +121,7 @@ SOME_CHALLENGES = (ABILITY_CH, GOLD_CH, LEVEL_CH)  # "few summoner challenges": 
 class Pack:
     key: str  # STORE_ITEM_SORCERY_SURGE_<key>_*
     series: int  # 1, 2, 3 (Sorcery Surge I / II / III)
-    usd: float
+    usd: float  # the original's real-money price (stamps), not what it costs here (price)
     art: str  # main image (asset bundle / texture)
     grants: tuple[tuple[int, int], ...]
     units: tuple[int, ...] = ()
@@ -129,10 +130,6 @@ class Pack:
     challenges: tuple[int, ...] = ()
     tower: bool = False
     multiplier: float = 0.0
-
-    @property
-    def price(self) -> int:
-        return round(self.usd) * GEMS_PER_USD
 
     @property
     def id(self) -> int:
@@ -197,6 +194,13 @@ def _now() -> int:
     return clock.now()
 
 
+def price(gd: Gamedata, p: Pack) -> int:
+    """Gems: the value of what the pack grants (pack_value)."""
+    from arcane_server.pack_value import pack_gems
+
+    return pack_gems(gd, p.units, p.targets.rarity if p.targets else 0, p.grants)
+
+
 def is_item(store_item_id: int) -> bool:
     return store_item_id in BY_ID
 
@@ -237,13 +241,13 @@ def locked(p: Pack, player: pb.Player) -> bool:
     return player.level < UNLOCK_LEVEL[p.series]
 
 
-def store_item(p: Pack, player: pb.Player, bought: bool) -> pb.StoreItem:
+def store_item(gd: Gamedata, p: Pack, player: pb.Player, bought: bool) -> pb.StoreItem:
     it = pb.StoreItem(
         id=p.id, name_key=f"STORE_ITEM_SORCERY_SURGE_{p.key}_NAME_FRONT",
         subtitle_key=f"STORE_ITEM_SORCERY_SURGE_{p.key}_DESC_FRONT", main_image=p.art, store_pack_type=PACK_TYPE,
         magic_leap_desc=f"STORE_ITEM_SORCERY_SURGE_S{p.series}_INFO", sticker_key=STICKER,
         show_details_for_purchase_confirm=True, is_item_locked=locked(p, player))
-    it.cost.CopyFrom(pb.ItemCount(item_id=GEMS, count=p.price))
+    it.cost.CopyFrom(pb.ItemCount(item_id=GEMS, count=price(gd, p)))
     it.purchase_limits.purchase_data.add(granularity=pb.LIFETIME_PURCHASE_LIMIT_GRANULARITY, count=1 if bought else 0,
                                          remaining_purchases=1)
     return it
@@ -251,7 +255,7 @@ def store_item(p: Pack, player: pb.Player, bought: bool) -> pb.StoreItem:
 
 def items(session: Session, state: dict | None = None) -> list[pb.StoreItem]:
     bought = _bought(_state(session) if state is None else state)
-    return [store_item(p, session.player, p.id in bought) for p in PACKS]
+    return [store_item(session.game.gamedata, p, session.player, p.id in bought) for p in PACKS]
 
 
 def current_item(session: Session, store_item_id: int) -> pb.StoreItem | None:
@@ -385,8 +389,8 @@ async def buy(session: Session, req: pb.BuyStoreItemRequest) -> pb.BuyStoreItemR
     if p.id in bought:
         raise RpcError(pb.BAD_REQUEST, f"Sorcery Surge {p.key} already bought")
     res = pb.BuyStoreItemResponse()
-    st._pay(player, res.inventory_delta, [(GEMS, p.price)])
-    st._grant(player, res.inventory_delta, p.grants)
+    st._pay(player, res.inventory_delta, [(GEMS, price(session.game.gamedata, p))])
+    st._grant(session, res.inventory_delta, p.grants)
     lvl = campaign.Delta()
     if p.player_level:
         _raise_player_level(session, p.player_level, lvl)
@@ -423,7 +427,7 @@ async def buy(session: Session, req: pb.BuyStoreItemRequest) -> pb.BuyStoreItemR
     session.save()
     if player.collection_power != power:
         session.pending_dynamic.append(collection_power_message(player.collection_power))
-    it = store_item(p, player, True)
+    it = store_item(session.game.gamedata, p, player, True)
     res.purchase_limits.CopyFrom(it.purchase_limits)
     res.next_free_store_item_timestamp = player.next_free_store_item_timestamp
     res.refreshed_store.CopyFrom(st.player_store(session, now))
@@ -434,7 +438,10 @@ async def buy(session: Session, req: pb.BuyStoreItemRequest) -> pb.BuyStoreItemR
 
 
 def content_problems(game: Game) -> list[str]:
-    """Units, items, campaigns, challenges, texts and images of every pack exist."""
+    """Units, items, campaigns, challenges, texts and images of every pack exist; its tokens and items have gem prices
+    (pack_value)."""
+    from arcane_server.pack_value import problems as value_problems
+
     from arcane_server.handlers import events
     from arcane_server.handlers.leaderboards import _loc_keys
 
@@ -446,7 +453,8 @@ def content_problems(game: Game) -> list[str]:
     challenges = events._daily_event_defs()
     player = pb.Player()
     for p in PACKS:
-        it = store_item(p, player, False)
+        it = store_item(gd, p, player, False)
+        problems += value_problems(gd, f"Sorcery Surge {p.key}", p.units, p.grants)
         for k in (it.name_key, it.subtitle_key, it.magic_leap_desc, f"STORE_ITEM_SORCERY_SURGE_{p.key}_NAME",
                   f"STORE_ITEM_SORCERY_SURGE_{p.key}_DESC"):
             if k not in keys:

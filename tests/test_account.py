@@ -16,6 +16,7 @@ from arcane_server.app import GAME
 from arcane_server.config import PROJECT_ROOT, load_settings
 from arcane_server.db import Database
 from arcane_server.gamedata import Gamedata
+from arcane_server.handlers.campaign import LEVEL_UP_ENERGY
 from arcane_server.proto import serverproto_pb2 as pb
 
 sys.path.insert(0, str(PROJECT_ROOT / "tools"))
@@ -106,7 +107,10 @@ async def test_new_account_state(client, gd):
     counts = {i.id: i.count for i in p.item_inventory}
     assert counts[13] > g.NEW_ACCOUNT_GOLD and counts[31] > g.NEW_ACCOUNT_GEMS  # + the skipped tutorial's rewards
     pve = gd.single("constants")["energyIds"]["pve"]["itemId"]
-    assert counts[pve] == g.energy_cap(next(e for e in g.energy_constants(gd) if e["inventoryItem"] == pve), 1)
+    # the skipped tutorial's player level (4: three level-ups, each with its energy)
+    assert p.level == 4
+    assert counts[pve] == (g.energy_cap(next(e for e in g.energy_constants(gd) if e["inventoryItem"] == pve), 1)
+                           + 3 * LEVEL_UP_ENERGY["pve"])
 
 
 # --- normalization -----------------------------------------------------------------------------

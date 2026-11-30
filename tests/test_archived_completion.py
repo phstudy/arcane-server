@@ -64,8 +64,8 @@ async def test_roster_only_import_logs_in_with_its_strongest_squads_and_an_avata
     campaigns = [k for k in have if k[0] == accounts.GM_CAMPAIGN]
     assert (accounts.GM_CAMPAIGN, HEROES_CAMPAIGN) in campaigns
     assert restriction_problem(gd, HEROES_ONLY, [owned[i] for i in have[(1, HEROES_CAMPAIGN)].unit_ids]) is None
-    assert p.avatar_id == accounts.DEFAULT_AVATAR
-    assert any(i.id == accounts.DEFAULT_AVATAR and i.count > 0 for i in p.item_inventory)
+    assert p.avatar_id == g.DEFAULT_AVATAR
+    assert any(i.id == g.DEFAULT_AVATAR and i.count > 0 for i in p.item_inventory)
 
 
 def test_what_the_source_states_is_never_replaced(gd, tmp_path):
@@ -88,7 +88,7 @@ def test_what_the_source_states_is_never_replaced(gd, tmp_path):
     assert len(have[(accounts.GM_KOTH, 0)].unit_ids) == 5
     assert sum(1 for s in got.squad_selections if (s.game_mode, s.slot) == (accounts.GM_KOTH, 0)) == 1
     assert got.avatar_id == pin and any(i.id == pin and i.count > 0 for i in got.item_inventory)
-    assert not accounts.fill_missing_squads(gd, got) and not accounts.fill_missing_avatar(gd, got)  # once
+    assert not accounts.fill_missing_squads(gd, got) and not g.fill_missing_avatar(gd, got)  # once
 
 
 async def test_an_archived_account_stored_without_squads_gets_them_on_load(server, gd):
@@ -100,7 +100,7 @@ async def test_an_archived_account_stored_without_squads_gets_them_on_load(serve
     game.db.create_account(accounts.UNCLAIMED_PREFIX + p.id, public_id=p.id)
     game.db.save_player(p)
     loaded = game.player(p.id)
-    assert len(squads(loaded)[(accounts.GM_PVP, 0)].unit_ids) == 5 and loaded.avatar_id == accounts.DEFAULT_AVATAR
+    assert len(squads(loaded)[(accounts.GM_PVP, 0)].unit_ids) == 5 and loaded.avatar_id == g.DEFAULT_AVATAR
     assert len(squads(game.db.load_player(p.id))[(accounts.GM_KOTH_DEFENSE, 0)].unit_ids) == 5  # saved once
 
 

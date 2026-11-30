@@ -220,6 +220,10 @@ async def test_an_invitation_is_accepted_or_rejected_by_the_invited_player(serve
     res = await leader.call("invite_to_club", pb.ClubInviteRequest(player_id=a.public_id), pb.ClubInviteResponse)
     assert (res.invite.club_id, res.invite.player_id, res.invite.sender_id) == (cid, a.public_id, leader.public_id)
     assert clubs.membership(game, a.public_id) is None
+    game.player(a.public_id).show_vip_profile_bg = True
+    # the invitation popup names the sender; the club's sent-invites list shows a VIP's background
+    [sent] = (await leader.call("get_club_invites", pb.GetClubInvitesRequest(), pb.GetClubInvitesResponse)).invites
+    assert sent.sender_username == game.player(leader.public_id).username and sent.show_player_vip_profile_bg
     env = await leader.call_raw("invite_to_club", pb.ClubInviteRequest(player_id=a.public_id))
     assert env.response_code == pb.CLUB_INVITE_ALREADY_EXISTS
     incoming = await a.call("get_club_invites", pb.GetClubInvitesRequest(), pb.GetClubInvitesResponse)
@@ -355,3 +359,21 @@ async def test_a_requester_accepted_while_viewing_the_club_gets_their_own_club_v
     seen = await a.call("get_club", pb.ClubRequest(id=cid), pb.ClubResponse)
     assert clubs.membership(game, a.public_id).club_id == cid
     assert [r.id for r in seen.club.item_requests] == [b"req-1"]  # the own-club view keeps the club's requests
+
+
+async def test_the_club_list_filters_by_club_type(server, players):
+    """The club list's filter popup sends the club type it picked (SOCIAL 0 / COMPETITIVE 1) as the request's sort type
+    (its default request: 0), and the list shows only clubs of that type."""
+    social, competitive, looker = players
+    await social.call("create_club", pb.CreateClubRequest(name="Typed Social", settings=pb.ClubSettings(
+        invite_policy=pb.OPEN_INVITE_POLICY, club_type=pb.SOCIAL)), pb.CreateClubResponse)
+    await competitive.call("create_club", pb.CreateClubRequest(name="Typed Competitive", settings=pb.ClubSettings(
+        invite_policy=pb.OPEN_INVITE_POLICY, club_type=pb.COMPETITIVE)), pb.CreateClubResponse)
+
+    async def names(sort_type: int) -> set[str]:
+        res = await looker.call("filter_clubs", pb.FilterClubsRequest(name="Typed", policy=7, sort_type=sort_type,
+                                                                      show_full_clubs=True), pb.FilterClubsResponse)
+        return {c.name for c in res.clubs}
+
+    assert await names(pb.SOCIAL) == {"Typed Social"}
+    assert await names(pb.COMPETITIVE) == {"Typed Competitive"}

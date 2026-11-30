@@ -8,6 +8,7 @@ from arcane_server.app import GAME
 from arcane_server.handlers import mystic_leap as ml
 from arcane_server.inventory import TOKEN_SHOP, grant_item, item_count
 from arcane_server.proto import serverproto_pb2 as pb
+from arcane_server.unit_stats import rules_for
 
 GEMS = 31
 ON_SALE = ml.EPOCH + 10 * ml.PERIOD + 3600
@@ -34,17 +35,32 @@ def leap_tab(store: pb.StoreResponse) -> pb.StoreTab | None:
     return next((t for t in store.tabs if t.id == ml.TAB_ID), None)
 
 
-def test_prices_from_the_video():
-    """Kingdom Villains $9.99, Peculiar Party $19.99, Interstellar $29.99."""
-    by_key = {b.key: b.price for b in ml.BUNDLES}
-    assert (by_key["KINGDOM_VILLAINS"], by_key["PECULIAR_PARTY"], by_key["INTERSTELLAR"]) == (1000, 2000, 3000)
+def test_original_prices():
+    """The original's real-money prices (stamps): Kingdom Villains $9.99, Peculiar Party $19.99, Interstellar $29.99;
+    Zero to Hero $14.99 (CHF 15), Snow White dwarfs $19.99 (CHF 20); Big Hero 6 unknown (estimate)."""
+    usd = {b.key: b.usd for b in ml.BUNDLES}
+    assert (usd["KINGDOM_VILLAINS"], usd["PECULIAR_PARTY"], usd["INTERSTELLAR"]) == (9.99, 19.99, 29.99)
+    assert (usd["ZEROTOHERO"], usd["MINERS"], usd["BH6"]) == (14.99, 19.99, 19.99)
     assert ml.WINDOW == 30 * 86400  # 29d 17h left on launch morning
 
 
-def test_january_prices_from_the_store():
-    """Zero to Hero $14.99 (CHF 15), Snow White dwarfs $19.99 (CHF 20); Big Hero 6 unknown (estimate)."""
-    by_key = {b.key: b.price for b in ml.BUNDLES}
-    assert (by_key["ZEROTOHERO"], by_key["MINERS"], by_key["BH6"]) == (1500, 2000, 2000)
+def test_price_is_the_tokens_to_seven_stars(client):
+    """A bundle costs the gem value of what it grants, each character counted by the tokens it takes from zero to 7
+    stars at the token's gem price (gamedata inventoryItem.costs), rounded up to a hundred; gear tiers and ability
+    levels are not counted. ($9.99 x 100 = 1000 gems was a tenth of one free weekly gem pack.)"""
+    gd = game(client).gamedata
+    tokens = sum(int(r["promotionMaterialCount"]) for r in rules_for(gd).promotion_table["rarityLevelRecipe"][1:8])
+    assert tokens == 330
+    units, inv = gd.by_id("unit"), gd.by_id("inventoryItem")
+
+    def token_gems(uid: int) -> int:
+        costs = inv[int(units[uid]["promotionMaterial"])]["costs"]
+        return next(c["count"] for c in costs if int(c["itemId"]) == GEMS)
+
+    for b in ml.BUNDLES:
+        gems = sum(tokens * token_gems(u) for u in b.units)
+        assert ml.price(gd, b) == -(-gems // 100) * 100, b.key
+    assert ml.price(gd, VILLAINS) == 115_500
 
 
 def test_sale_window():
@@ -62,8 +78,9 @@ async def test_store_tab_needs_level_70_and_the_sale(client, clock):
     tab = leap_tab(store)
     assert tab.item_size == pb.MAGIC_LEAP and len(tab.items) == len(ml.BUNDLES)
     it = next(i for i in tab.items if i.id == VILLAINS.id)
-    # $9.99, own last tab with the magic bundle icon, a limited-time offer, 1 / 1
-    assert it.cost.item_id == GEMS and it.cost.count == 1000 and it.store_pack_type == ml.PACK_TYPE
+    # own last tab with the magic bundle icon, a limited-time offer, 1 / 1; price: the value of what it grants
+    assert it.cost.item_id == GEMS and it.store_pack_type == ml.PACK_TYPE
+    assert {i.id: i.cost.count for i in tab.items} == {b.id: ml.price(game(client).gamedata, b) for b in ml.BUNDLES}
     assert tab.icon == "icons_store/store_tab_magic_bundle" and it.sticker_key == "SPECIAL_OFFER_LIMITED_TIME"
     assert [d.remaining_purchases for d in it.purchase_limits.purchase_data] == [1]
     assert tab.sort_order > max(t.sort_order for t in store.tabs if t.id != ml.TAB_ID and t.item_size == pb.SPECIAL_OFFER_STORE_ITEM_SIZE)
@@ -76,7 +93,7 @@ async def test_store_tab_needs_level_70_and_the_sale(client, clock):
 async def test_buy_raises_listed_characters_only(client, clock):
     g, p = game(client), player(client)
     p.level = 70
-    grant_item(p, GEMS, VILLAINS.price)
+    grant_item(p, GEMS, ml.price(game(client).gamedata, VILLAINS))
     gems = item_count(p, GEMS)
     owned = {u.definition_id: u for u in p.unit_inventory}
     yzma, gaston = 2425318463423019, 6801450488388220
@@ -91,7 +108,7 @@ async def test_buy_raises_listed_characters_only(client, clock):
     if yzma in owned:
         p.unit_inventory.remove(owned[yzma])
     res = await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=VILLAINS.id), pb.BuyStoreItemResponse)
-    assert item_count(p, GEMS) == gems - VILLAINS.price
+    assert item_count(p, GEMS) == gems - ml.price(game(client).gamedata, VILLAINS)
     got = {u.definition_id: u for u in res.inventory_delta.units}
     assert set(got) <= set(VILLAINS.units) and yzma in got
     y = next(u for u in p.unit_inventory if u.definition_id == yzma)
@@ -108,7 +125,7 @@ async def test_buy_raises_listed_characters_only(client, clock):
 async def test_buy_needs_level_70(client, clock):
     p = player(client)
     p.level = 50
-    grant_item(p, GEMS, VILLAINS.price)
+    grant_item(p, GEMS, ml.price(game(client).gamedata, VILLAINS))
     res = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=VILLAINS.id))
     assert res.response_code != pb.OK
 
@@ -132,7 +149,7 @@ async def test_tokens_of_leaped_characters_become_token_shop_tokens(client, cloc
     -> 60 / 70 / 170)."""
     g, p = game(client), player(client)
     p.level = 70
-    grant_item(p, GEMS, VILLAINS.price)
+    grant_item(p, GEMS, ml.price(game(client).gamedata, VILLAINS))
     units = g.gamedata.by_id("unit")
     held = {}
     for n, uid in enumerate(VILLAINS.units[:3]):

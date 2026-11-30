@@ -16,7 +16,10 @@ has the texts, not the calendar):
   9/07 Onward (its side campaign, 202309_PIXARFEST_ONWARD_2XDROP) and Big Hero 6 (202309_BH6_2XDROP; both put on
   that day, our choice), 9/14 Toy Story (the 202109 title and character list) and 9/18 Incredibles (the 202209
   ones); 1/22 Minnie Mouse 3x in the Grand and Heroes (Elite) campaigns (2024-01; INBOX_EVENT_202401_3XDROP_MINNIE:
-  Grand 5-L, Heroes 6-H).
+  Grand 5-L, Heroes 6-H); Mother's Day 5/13 and Father's Day 6/18 (2023; the characters of
+  INBOX_EVENT_202305_2XDROP_MOTHERSDAY / 202306_2XDROP_FATHERSDAY, titles BONUS_LOOT_2XDROP_202205_MOTHERSDAY /
+  202306_FATHERSDAY) and Stitch Day 6/26 in the Lilo & Stitch side campaign (2023; INBOX_EVENT_202306_2XDROP_STITCHDAY:
+  Captain Gantu, Cobra Bubbles, Stitch).
 
 Each runs for the player's local day (how long one lasted is not known).
 
@@ -45,7 +48,10 @@ GOLD = 13
 GRAND_COINS = 3368349137896609
 HERO_CAMPAIGN, VILLAIN_CAMPAIGN, GRAND_CAMPAIGN = 16, 5453892519953982, 7495537894870835
 INFERNO_CAMPAIGN = 3343491330134765
-MAIN_CAMPAIGNS = (HERO_CAMPAIGN, VILLAIN_CAMPAIGN, GRAND_CAMPAIGN)
+HERO_ELITE_CAMPAIGN, VILLAIN_ELITE_CAMPAIGN = 8106159060030786, 2288124075589037
+# The Monday main-campaign and Valentine's bonuses: the Heroes, Villains and Grand campaigns with the Heroes /
+# Villains Elite maps, which the client shows as the same campaigns and where their character tokens drop.
+MAIN_CAMPAIGNS = (HERO_CAMPAIGN, VILLAIN_CAMPAIGN, GRAND_CAMPAIGN, HERO_ELITE_CAMPAIGN, VILLAIN_ELITE_CAMPAIGN)
 
 
 @dataclass(frozen=True)
@@ -81,7 +87,6 @@ VALENTINE = ((2, 7), (2, 14))  # (month, day) inclusive, every year
 
 # Celebration token drops (module doc): characters by unit id, named in the client's inbox texts
 ONWARD_CAMPAIGN = 5302241441143838
-HERO_ELITE_CAMPAIGN, VILLAIN_ELITE_CAMPAIGN = 8106159060030786, 2288124075589037
 # The Adventure campaigns whose nodes drop character tokens (the plain Heroes / Villains maps drop none; their Elite
 # maps, which the client shows as the same campaign, do)
 ADVENTURE_TOKEN_CAMPAIGNS = (GRAND_CAMPAIGN, HERO_ELITE_CAMPAIGN, VILLAIN_ELITE_CAMPAIGN)
@@ -107,6 +112,14 @@ INCREDIBLES = Kind("tokens", 2, "BONUS_LOOT_2XDROP_202209_INCREDIBLES_NAME", _TO
     1424534210893336, 7037884731553552, 3368663937660261))  # Jack-Jack, Frozone, Syndrome
 MINNIE_3X = Kind("tokens", 3, "BONUS_LOOT_3XDROP_202401_MINNIE_NAME", "BONUS_LOOT_3XDROPTOKENS_DESC",
                  units=(3217439617028435,))  # Minnie Mouse
+MOTHERS_DAY = Kind("tokens", 2, "BONUS_LOOT_2XDROP_202205_MOTHERSDAY", _TOKENS2, units=(
+    6975264719804706, 3793696733556542, 2151328540931649, 6677378796004658))  # Mrs. Incredible, Demona, Mrs. Potts, Calhoun
+FATHERS_DAY = Kind("tokens", 2, "BONUS_LOOT_2XDROP_202306_FATHERSDAY", _TOKENS2, units=(
+    7223888738756585, 1279631643825630, 7214551069584365, 6718413568421239,  # Mr. Incredible, Maurice, Yokai, Darkwing
+    1428774108615339, 4979608122848331, 3959670576127254))  # Goofy, Pete, Xanatos
+STITCH_DAY = Kind("tokens", 2, "BONUS_LOOT_2XDROP_202206_STITCH_DAY", _TOKENS2, units=(
+    2687882053781774, 8040952014412195, 600284832226040))  # Captain Gantu, Cobra Bubbles, Stitch
+STITCH_CAMPAIGN = 8162597780712714  # the Lilo & Stitch side campaign
 
 
 @dataclass(frozen=True)
@@ -119,6 +132,9 @@ class Celebration:
 
 CELEBRATIONS: tuple[Celebration, ...] = (
     Celebration(1, 22, MINNIE_3X, (GRAND_CAMPAIGN, HERO_ELITE_CAMPAIGN)),
+    Celebration(5, 13, MOTHERS_DAY, ADVENTURE_TOKEN_CAMPAIGNS),
+    Celebration(6, 18, FATHERS_DAY, ADVENTURE_TOKEN_CAMPAIGNS),
+    Celebration(6, 26, STITCH_DAY, (STITCH_CAMPAIGN,)),
     Celebration(8, 10, PAW_CATS, ADVENTURE_TOKEN_CAMPAIGNS),
     Celebration(8, 24, PAW_DOGS, ADVENTURE_TOKEN_CAMPAIGNS),
     Celebration(9, 5, SEPTEMBER_FEST_2023, ADVENTURE_TOKEN_CAMPAIGNS),

@@ -1104,6 +1104,18 @@ def _board_clubs() -> tuple[tuple[str, str, int, int], ...]:
     return tuple((c["id"], c["name"], int(c["avatar_id"]), int(c["score"])) for c in population.board_clubs())
 
 
+def board_club(game: Game, club_id: str) -> pb.Club | None:
+    """A leaderboard-only club (on the club boards, with no members) as get_club shows it: its name and badge, invite
+    only, no roster (None for any other id)."""
+    from arcane_server.game import valid_club_avatar
+
+    for cid, name, avatar, _ in _board_clubs():
+        if cid == club_id:
+            return pb.Club(id=cid, name=name, settings=pb.ClubSettings(
+                avatar_id=valid_club_avatar(game.gamedata, avatar), invite_policy=pb.INVITE_ONLY_INVITE_POLICY))
+    return None
+
+
 def club_board(session: Session, run: Run, me: Entry, others: list[Entry], now: int) -> list[pb.ClubLeaderboardEntry]:
     from arcane_server.game import valid_club_avatar
     from arcane_server.handlers import clubs
@@ -1395,6 +1407,16 @@ def milestone_rewards(session: Session, table_id: int) -> pb.GetEventMilestoneRe
         res.stamped_public_club_id = cid
         res.club_members.extend(club_contributions(session, run, cid, now))
     return res
+
+
+def contributions(session: Session, table_id: int, club_id: str) -> pb.GetEventMilestoneContributionsResponse:
+    """The club contribution popup a contest club board's club row opens (get_event_milestone_contributions with the
+    contest's personal milestone table and that club; the player's own club when none is given)."""
+    now = _now()
+    run = _table_run(session, table_id, now)
+    club_id = club_id or _my_club_id(session)
+    return pb.GetEventMilestoneContributionsResponse(
+        club_members=club_contributions(session, run, club_id, now) if club_id else [])
 
 
 def club_contributions(session: Session, run: Run, club_id: str, now: int) -> list[pb.EventMilestoneRewardClubMemberEntry]:

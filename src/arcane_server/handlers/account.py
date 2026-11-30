@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from arcane_server import clock
-from arcane_server import accounts, redemption, tutorial
+from arcane_server import accounts, profanity, redemption, tutorial
 from arcane_server.attempts import THROTTLE
 from arcane_server import game as g
 from arcane_server.inventory import consume_item, grant_item
@@ -70,6 +70,8 @@ async def update_player_profile(session: Session, req: pb.UpdatePlayerProfileReq
         name = req.new_username.strip()
         if not name or len(name) > USERNAME_MAX_LEN:
             raise RpcError(pb.BAD_REQUEST, "invalid username")
+        if profanity.is_restricted(session.game.gamedata, name):
+            raise RpcError(pb.USERNAME_IS_RESTRICTED, "the client's name filter refuses this name")
         p.username = name
     if req.new_avatar_id:
         p.avatar_id = req.new_avatar_id
@@ -92,8 +94,13 @@ async def redeem_redemption_code(session: Session, req: pb.RedeemRedemptionCodeR
     delta = pb.InventoryDelta()
 
     def grant(items: list[tuple[int, int]]) -> None:  # on a copy: a grant that raises changes nothing
+        from arcane_server.handlers.campaign import XP_ITEM, grant_xp_into
+
         granted.CopyFrom(player)
         for item_id, count in items:
+            if item_id == XP_ITEM:  # levels up (player_level_up on the delta)
+                grant_xp_into(gd, granted, count, delta, clock.now())
+                continue
             if energy.is_energy(gd, item_id):  # settled first, at most globalCap
                 count = energy.grant(gd, granted, item_id, count)
             else:

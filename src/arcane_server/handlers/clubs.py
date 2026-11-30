@@ -51,9 +51,9 @@ from functools import cache
 from typing import TYPE_CHECKING, Any
 
 
-from arcane_server import population, clock
+from arcane_server import clock, loc_text, population, profanity
 from arcane_server.clock import day_end, day_start
-from arcane_server.game import valid_club_avatar
+from arcane_server.game import shown_avatar, valid_club_avatar
 from arcane_server.inventory import consume_item
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import RpcError, Session, rpc
@@ -346,6 +346,7 @@ def apply_inactivity_rules(game: Game, club_id: str, now: int) -> bool:
             if heir is not None:
                 heir.role = pb.CO_LEADER_ROLE
                 _set_member(game, heir)
+                _role_line(game, heir, now)
                 changed = True
                 continue
         leader = next((m for m in members if m.role == pb.LEADER_ROLE), None)
@@ -357,6 +358,7 @@ def apply_inactivity_rules(game: Game, club_id: str, now: int) -> bool:
                     _set_member(game, leader)
                 heir.role = pb.LEADER_ROLE
                 _set_member(game, heir)
+                _role_line(game, heir, now)
                 changed = True
                 continue
         break
@@ -391,6 +393,17 @@ def _set_member(game: Game, m: Member) -> None:
         "ON CONFLICT(public_id) DO UPDATE SET club_id=excluded.club_id, role=excluded.role, "
         "joined_at=excluded.joined_at, donation_count=excluded.donation_count",
         (m.public_id, m.club_id, m.role, m.joined_at, m.donation_count))
+
+
+def _role_line(game: Game, m: Member, now: int, by: str | None = None) -> None:
+    """The club line for a role change: promoted to co-leader / leader, or demoted by `by` (a username)."""
+    who = member_player(game, m.public_id)
+    name = who.username if who is not None else m.public_id
+    if by is not None:
+        tell_members(game, m.club_id, "CLUB_ADMIN_MSG_PLAYER_DEMOTED", by, name, now=now)
+    elif m.role in (pb.CO_LEADER_ROLE, pb.LEADER_ROLE):
+        key = "CLUB_ADMIN_MSG_PLAYER_PROMOTED_LEADER" if m.role == pb.LEADER_ROLE else "CLUB_ADMIN_MSG_PLAYER_PROMOTED_CO_LEADER"
+        tell_members(game, m.club_id, key, name, now=now)
 
 
 def _remove_member(game: Game, public_id: str) -> None:
@@ -454,7 +467,7 @@ def member_player(game: Game, public_id: str) -> pb.Player | None:
 
 def profile_of(player: pb.Player, club: pb.Club | None, role: int) -> pb.PlayerProfileSimple:
     prof = pb.PlayerProfileSimple(
-        id=player.id, username=player.username, level=player.level, avatar_id=player.avatar_id,
+        id=player.id, username=player.username, level=player.level, avatar_id=shown_avatar(player),
         show_vip_profile_bg=player.show_vip_profile_bg, collection_power=player.collection_power,
         frame_id=player.profile_frame_id)
     if club is not None:
@@ -617,7 +630,7 @@ def join_club(game: Game, player: pb.Player, club_id: str, now: int) -> pb.Club:
     role = membership(game, player.id).role
     _apply_player_fields(player, club, role)
     delete_invites(game, player_id=player.id)  # in a club now: no more requests or invitations
-    tell_members(game, club_id, f"{player.username} joined the club", now)
+    tell_members(game, club_id, "CLUB_ADMIN_MSG_PLAYER_JOINED_CLUB", player.username, now=now)
     return club
 
 
@@ -634,6 +647,7 @@ def remove_member(game: Game, m: Member, now: int) -> None:
                                         -x.joined_at))
         heir.role = pb.LEADER_ROLE
         _set_member(game, heir)
+        _role_line(game, heir, now)
 
 
 def record_leave(game: Game, player: pb.Player, now: int) -> None:
@@ -659,7 +673,7 @@ def leave_club(game: Game, player: pb.Player, now: int) -> None:
     _apply_player_fields(player, None, pb.INVALID_ROLE)
     record_leave(game, player, now)
     if load_club(game, m.club_id) is not None:
-        tell_members(game, m.club_id, f"{player.username} left the club", now)
+        tell_members(game, m.club_id, "CLUB_ADMIN_MSG_PLAYER_LEFT_CLUB", player.username, now=now)
 
 
 # =====================================================================================
@@ -915,6 +929,8 @@ def invite_message(game: Game, row: tuple[str, str, str, int]) -> pb.ClubInvite:
             setattr(inv, avatar, p.avatar_id)
             setattr(inv, name, p.username)
             setattr(inv, level, p.level)
+            if who == player_id:  # the club's sent-invites list shows a VIP's background
+                inv.show_player_vip_profile_bg = p.show_vip_profile_bg
     return inv
 
 
@@ -969,7 +985,7 @@ def admit(game: Game, club: pb.Club, player_id: str, now: int) -> pb.Player:
         _apply_player_fields(other, club, pb.MEMBER_ROLE)
         game.save(player_id)
     delete_invites(game, player_id=player_id)
-    tell_members(game, club.id, f"{other.username} joined the club", now)
+    tell_members(game, club.id, "CLUB_ADMIN_MSG_PLAYER_JOINED_CLUB", other.username, now=now)
     return other
 
 
@@ -1013,28 +1029,38 @@ def add_chat_message(game: Game, club_id: str, msg: pb.ChatMessage) -> None:
     _store_chat(game, club_id, msgs)
 
 
-def post_system_message(game: Game, club_id: str, text: str, now: int | None = None) -> pb.ChatMessage:
-    """A system line in the club chat channel (joins, raids started, ...)."""
+def post_system_message(game: Game, club_id: str, key: str, *params: str, localized: frozenset[int] = frozenset(),
+                        now: int | None = None) -> pb.ChatMessage:
+    """A club system line (joins, raids started, war news, ...): the client's own CLUB_ADMIN_MSG_* text, which it
+    shows in the player's language from the ClubAdminMsg payload (the params at `localized` are keys it localizes
+    too) and opens the club hub when tapped. `message` carries the English text for readers that do not localize."""
     now = now or now_s()
+    payload = pb.ClubAdminMsg(msg_loc_key=key, params=params,
+                              local_param=[pb.LOCALIZE_VALID if i in localized else pb.LOCALIZE_INVALID
+                                           for i in range(len(params))])
     msg = pb.ChatMessage(
-        message_type=pb.SYSTEM_CHAT_MESSAGE, message=text, channel_type=pb.CLUB_SYSTEM_MESSAGE_CHANNEL,
-        channel_name=club_id, timestamp=now, message_id=str(uuid.uuid4()))
+        message_type=pb.SYSTEM_CHAT_MESSAGE, message=loc_text.render(game, key, params, localized),
+        channel_type=pb.CLUB_SYSTEM_MESSAGE_CHANNEL, channel_name=club_id, timestamp=now,
+        message_id=str(uuid.uuid4()), system_message_type=pb.CLUB_SYSTEM_MESSAGE,
+        system_message_payload=payload.SerializeToString())
     add_chat_message(game, club_id, msg)
     return msg
 
 
-async def announce(game: Game, club_id: str, text: str, now: int | None = None) -> None:
-    """A system line in the club chat, pushed at once to the members who are online."""
-    msg = post_system_message(game, club_id, text, now)
+async def announce(game: Game, club_id: str, key: str, *params: str, localized: frozenset[int] = frozenset(),
+                   now: int | None = None) -> None:
+    """A club system line, pushed at once to the members who are online."""
+    msg = post_system_message(game, club_id, key, *params, localized=localized, now=now)
     for m in club_members(game, club_id):
         if game.is_online(m.public_id):
             await game.push(m.public_id, [_chat_dynamic(msg)])
 
 
-def tell_members(game: Game, club_id: str, text: str, now: int | None = None) -> None:
+def tell_members(game: Game, club_id: str, key: str, *params: str, localized: frozenset[int] = frozenset(),
+                 now: int | None = None) -> None:
     """`announce` from code that cannot await: the line is stored at once and pushed to the online members as soon
     as the running task yields."""
-    msg = post_system_message(game, club_id, text, now)
+    msg = post_system_message(game, club_id, key, *params, localized=localized, now=now)
     for m in club_members(game, club_id):
         game.push_soon(m.public_id, [_chat_dynamic(msg)])
 
@@ -1071,6 +1097,10 @@ async def get_club(session: Session, req: pb.ClubRequest) -> pb.ClubResponse:
     game = session.game
     club = load_club(game, req.id) if req.id else None
     if req.id and club is None:
+        from arcane_server.handlers import leaderboards  # imports this module
+
+        if (board := leaderboards.board_club(game, req.id)) is not None:  # a contest club board's row
+            return pb.ClubResponse(club=board)
         raise RpcError(pb.NOT_FOUND, f"club {req.id} not found")
     if club is not None:  # first: the viewer may be one of the requesters let in now, and then sees their own club
         accept_waiting_requests(game, club, now_s())
@@ -1090,6 +1120,8 @@ async def create_club(session: Session, req: pb.CreateClubRequest) -> pb.CreateC
     name = req.name.strip()
     if not name or len(name) > 30:
         raise RpcError(pb.BAD_REQUEST, "invalid club name")
+    if profanity.is_restricted(game.gamedata, name):
+        raise RpcError(pb.USERNAME_IS_RESTRICTED, "the client's name filter refuses this name")
     if membership(game, player.id) is not None:
         raise RpcError(pb.PLAYER_IS_ALREADY_IN_CLUB, "leave your club first")
     cooldown = _hours(game, "createClubCooldownTimeHours", 168)
@@ -1137,7 +1169,10 @@ async def update_club(session: Session, req: pb.UpdateClubRequest) -> pb.UpdateC
     return pb.UpdateClubResponse()
 
 
-def _club_list(game: Game, player: pb.Player, name: str, policy_mask: int, show_full: bool) -> list[pb.Club]:
+def _club_list(game: Game, player: pb.Player, name: str, policy_mask: int, show_full: bool,
+               club_type: int | None = None) -> list[pb.Club]:
+    """The clubs the list shows: not the player's own, matching the name (or the id), the policy mask (0: any) and the
+    club type (None: any)."""
     mine = membership(game, player.id)
     out = []
     for cid in all_club_ids(game):
@@ -1151,6 +1186,8 @@ def _club_list(game: Game, player: pb.Player, name: str, policy_mask: int, show_
                 club.settings.invite_policy, 0)
             if not bit & policy_mask:
                 continue
+        if club_type is not None and club.settings.club_type != club_type:
+            continue
         view = _with_roster(game, club, now_s(), open_slot=True)
         if not show_full and len(view.roster) >= MAX_ROSTER:
             continue
@@ -1168,7 +1205,11 @@ async def find_clubs(session: Session, req: pb.FindClubsRequest) -> pb.FindClubs
 
 @rpc("filter_clubs", pb.FilterClubsRequest)
 async def filter_clubs(session: Session, req: pb.FilterClubsRequest) -> pb.FilterClubsResponse:
-    clubs = _club_list(session.game, session.player, req.name, int(req.policy), True)
+    """The club list's request. Its sort type carries the club type the client's filter popup picked (SOCIAL 0 /
+    COMPETITIVE 1, the popup's type column by index; the list's default request sends 0), so the list shows only clubs
+    of that type; the other sort values are not a type and filter nothing."""
+    club_type = int(req.sort_type) if req.sort_type in (pb.SOCIAL, pb.COMPETITIVE) else None
+    clubs = _club_list(session.game, session.player, req.name, int(req.policy), True, club_type)
     return pb.FilterClubsResponse(clubs=clubs, offset=req.offset)
 
 
@@ -1317,12 +1358,14 @@ async def promote_club_member(session: Session, req: pb.PromoteClubMemberRequest
     if m.role == pb.MEMBER_ROLE:
         m.role = pb.CO_LEADER_ROLE
         _set_member(game, m)
+        _role_line(game, m, now)
     elif m.role == pb.CO_LEADER_ROLE and ctx.member.role == pb.LEADER_ROLE and not solo_rules(game):
         if now - last_active(game, m.public_id) > _hours(game, "clubAutoPromoteActivityPeriodHours", 72):
             raise RpcError(pb.CLUB_PROMOTION_INVALID_LEADER, "away too long to lead")
         m.role, ctx.member.role = pb.LEADER_ROLE, pb.CO_LEADER_ROLE
         _set_member(game, ctx.member)
         _set_member(game, m)
+        _role_line(game, m, now)
         if _apply_player_fields(session.player, ctx.club, pb.CO_LEADER_ROLE):
             session.save()
     return pb.PromoteClubMemberResponse(club=_with_roster(game, ctx.club, now))
@@ -1341,6 +1384,7 @@ async def demote_club_member(session: Session, req: pb.DemoteClubMemberRequest) 
     if m.role == pb.CO_LEADER_ROLE:
         m.role = pb.MEMBER_ROLE
         _set_member(game, m)
+        _role_line(game, m, now_s(), by=session.player.username)
     return pb.DemoteClubMemberResponse(club=_with_roster(game, ctx.club, now_s()))
 
 
@@ -1458,6 +1502,19 @@ async def request_club_support(session: Session, req: pb.RequestClubSupportReque
     save_club(game, ctx.club)
     mine = [x for x in ctx.club.support_requests if x.owner.id == player.id]
     return pb.RequestClubSupportResponse(support_request=s, support_requests=mine)
+
+
+def claim_support(session: Session, rtype: int) -> None:
+    """A free refresh paid by club support: today's support request of `rtype` must be fulfilled; it becomes claimed
+    (the client then shows it CLAIMED). Not in a club, nothing asked, not answered yet or claimed already: refused."""
+    if membership(session.game, session.player.id) is None:
+        raise RpcError(pb.BAD_REQUEST, "club support: not in a club")
+    ctx = club_view(session)
+    s = _today_support(ctx.club, session.player.id, rtype, now_s())
+    if s is None or s.state != pb.FULFILLED:
+        raise RpcError(pb.BAD_REQUEST, "club support: no fulfilled request to claim")
+    s.state = pb.CLAIMED_a955
+    save_club(session.game, ctx.club)
 
 
 @rpc("get_player_club_support_status", pb.GetPlayerClubSupportStatusRequest)

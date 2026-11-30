@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 from collections import OrderedDict
 from dataclasses import dataclass
 from functools import cache
@@ -33,27 +34,53 @@ from typing import Any
 
 from arcane_server import battle_bootstrap as bb
 from arcane_server import bonus_loot, energy, script_minions, tutorial
-from arcane_server import tutorial as g_tutorial  # (`tutorial` is a local name in pve_battle_start)
 from arcane_server import game as g
 from arcane_server import content_data, loot, remote_pve, video_waves
 from arcane_server.battle_restrictions import restriction_problem, unsatisfiable
 from arcane_server.gamedata import Gamedata
-from arcane_server.handlers import club_quests, leaderboards, passport
-from arcane_server.inventory import consume_item, grant_item, item_count
+from arcane_server.handlers import club_quests, inbox_store, leaderboards, passport
+from arcane_server.inventory import PLAYER_XP_ITEM, consume_item, grant_item, grant_player_xp_item, item_count
 from arcane_server.pending_battles import PendingBattles
+from arcane_server.handlers import clubs
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import RpcError, Session, rpc
 
 log = logging.getLogger(__name__)
 
 MAP_CHESTS = "campaigns/map_chests.json"  # tutorial.map_chests
-XP_ITEM = 30  # constants.xpIds.player
+XP_ITEM = PLAYER_XP_ITEM  # constants.xpIds.player
 GOLD_ITEM = 13
 TRAINING_MAT_ITEM = 26
 GEM_ITEM = 31  # constants.currencyIds.premium
 ENDGAME_FEATURE = "ASCENSION_CAMPAIGN"  # gamedata campaign.lockableFeature of Ascension and Inferno (wave_shape)
 SIDE_CAMPAIGN_GROUP = 6384172238442720  # gamedata campaign.campaignGroup of the seven side campaigns
-CHANCE_DROP = 0.25  # non-guaranteed battle loot: drop rate unknown (custom)
+# Non-guaranteed ("CHANCE") battle loot: the original drop rates are not known. Community estimates (players' tables,
+# 2020-21): gear tiers 1-6 36%, tier 7 30%; character tokens 30% on grand campaign (grand energy) nodes, 33% on PvE
+# energy nodes. Everything else (higher gear tiers, event / tower tokens, materials) keeps CHANCE_DROP (custom).
+CHANCE_DROP = 0.25
+GEAR_CHANCE = {**{t: 0.36 for t in range(1, 7)}, 7: 0.30}  # gear tier -> rate
+TOKEN_CHANCE = {"grandCampaign": 0.30, "pve": 0.33}  # constants.energyIds key of the node's entry cost -> rate
+_GEAR_TIER = re.compile(r"_t(\d+)(?:_|$)")  # gear icons end in _t<tier> (raid gear _t<tier>_raid)
+
+
+@cache
+def _gear_tiers(gd: Gamedata) -> dict[int, int]:
+    out = {}
+    for item_id, it in gd.by_id("inventoryItem").items():
+        if it.get("type") == "UNIT_GEAR" and (m := _GEAR_TIER.search(it.get("icon", ""))):
+            out[item_id] = int(m.group(1))
+    return out
+
+
+def drop_chance(gd: Gamedata, item_id: int, entry_cost_id: int = 0) -> float:
+    """The rate of a non-guaranteed battle drop of `item_id` on a node whose entry costs `entry_cost_id` (0: not
+    energy, e.g. event tickets)."""
+    if (tier := _gear_tiers(gd).get(item_id)) is not None:
+        return GEAR_CHANCE.get(tier, CHANCE_DROP)
+    if (gd.by_id("inventoryItem").get(item_id) or {}).get("type") == "UNIT_PROMOTION_MATERIAL":
+        kind = next((k for k, v in energy.energy_ids(gd).items() if v == entry_cost_id), "") if entry_cost_id else ""
+        return TOKEN_CHANCE.get(kind, CHANCE_DROP)
+    return CHANCE_DROP
 MAX_SQUAD = 5
 MAX_SPELLS = 2
 # Energy granted on each player level-up. The real amounts come from server loot tables
@@ -498,9 +525,11 @@ class Delta:
         return d
 
 
-def roll_loot(ranges: list[pb.ItemCountRange], rng: random.Random, first_time: bool, vip: bool = False) -> list[tuple[int, int]]:
-    """Battle / chest loot: every guaranteed range, each other one with CHANCE_DROP (loot.roll)."""
-    table = [loot.drop_slot(r.item_id, r.count_min, r.count_max, 1.0 if r.guaranteed else CHANCE_DROP)
+def roll_loot(gd: Gamedata, ranges: list[pb.ItemCountRange], rng: random.Random, first_time: bool, vip: bool = False,
+              entry_cost_id: int = 0) -> list[tuple[int, int]]:
+    """Battle / chest loot: every guaranteed range, each other one with its drop_chance (loot.roll)."""
+    table = [loot.drop_slot(r.item_id, r.count_min, r.count_max,
+                            1.0 if r.guaranteed else drop_chance(gd, r.item_id, entry_cost_id))
              for r in ranges
              if (r.loot_tag != pb.FIRST_TIME_REWARD or first_time)
              and r.loot_tag in (pb.NONE_aa8b, pb.FIRST_TIME_REWARD) and (vip or not r.vip_exclusive)]
@@ -527,8 +556,9 @@ def grant_rewards(gd: Gamedata, player: pb.Player, items: list[tuple[int, int]],
 
 
 def grant_player_xp(gd: Gamedata, player: pb.Player, xp: int, delta: Delta, now: int) -> None:
-    """Player XP is inventory item 30; reaching level L consumes playerLevelTable.levels[L].xpRequired."""
-    grant_item(player, XP_ITEM, xp)
+    """Player XP is inventory item 30; reaching level L consumes playerLevelTable.levels[L].xpRequired. The only way
+    player XP is granted (inventory.grant_item refuses it)."""
+    grant_player_xp_item(player, xp)
     delta.add(XP_ITEM, xp)
     levels = (gd.single("constants").get("playerLevelTable") or {}).get("levels") or []
     lu_delta = Delta()
@@ -546,6 +576,25 @@ def grant_player_xp(gd: Gamedata, player: pb.Player, xp: int, delta: Delta, now:
                 lu_delta.add(ids[key], energy.grant(gd, player, ids[key], amount, now))
     if player.level != start:
         delta.level_up = pb.PlayerLevelUp(player_level=player.level, inventory_delta=lu_delta.to_proto())
+
+
+def grant_xp_into(gd: Gamedata, player: pb.Player, xp: int, delta: pb.InventoryDelta, now: int) -> None:
+    """Player XP granted outside a battle (quest and mail rewards, store packs, login rewards): the same level-ups
+    as grant_player_xp, added to a response's `delta` (its XP item and its player_level_up)."""
+    d = Delta()
+    grant_player_xp(gd, player, xp, d, now)
+    got = d.to_proto()
+    for it in got.items:
+        for have in delta.items:
+            if have.id == it.id:
+                have.count += it.count
+                break
+        else:
+            delta.items.add(id=it.id, count=it.count)
+    if got.HasField("player_level_up"):
+        lu = delta.player_level_up
+        lu.player_level = got.player_level_up.player_level
+        lu.inventory_delta.items.extend(got.player_level_up.inventory_delta.items)
 
 
 # --- battles ------------------------------------------------------------------------------------------------
@@ -703,31 +752,13 @@ def build_bootstrap(gd: Gamedata, player: pb.Player, ident: Ident, units: list, 
     return bs
 
 
-@cache
-def tutorial_threat(gd: Gamedata) -> float:
-    """The threat (battle_bootstrap.threat) of the game's first battle as a new account fights it: the
-    tutorial battle at full strength, with its loaner heroes (constants.tutorialBattle.playerUnits at level 1, as
-    `_squad` lends them) and no spell. Tutorial battles are brought down to it (make_easy)."""
-    ids = tutorial.tutorial_units(gd)
-    units = [bb.gamedata_unit(gd, uid, 1, int(gd.by_id("unit")[uid].get("unlockRarity", 1)) or 1, 1) for uid in ids]
-    return bb.threat(build_bootstrap(gd, pb.Player(level=1), tutorial.tutorial_battle(gd), units, [], ids[0]))
-
-
-def make_easy(gd: Gamedata, bs: pb.BattleLib_Bootstrap) -> tuple[float, float]:
-    """Weakens a tutorial battle's enemies (tutorial.easy_battle) to the tutorial battle's threat against the squad in
-    `bs`; returns the (offense, health) factors used."""
-    factors = tutorial.easy_factors(bb.threat(bs), tutorial_threat(gd), bb.hit_factor(bs, tutorial.HIT_SHARE))
-    if factors != (1.0, 1.0):
-        bb.weaken_enemies(bs, *factors)
-    return factors
-
-
 # --- RPCs ---------------------------------------------------------------------------------------------------
 
 
 def _record_daily_quests(session: Session, campaign: dict[str, Any], count: int) -> None:
     """Won campaign battles progress the daily quests: any campaign battle (PLAYER_ACTIVITY_BATTLE_5), plus elite (any
-    HARD campaign), heroes, villains or grand campaign, and the optional ascension quest."""
+    HARD campaign), heroes or villains campaign. (The "Spend <energy>" quests count energy when it is spent:
+    inbox_store.energy_spent.)"""
     from arcane_server.handlers.inbox_store import record_daily
 
     record_daily(session, "campaign_battle", count)
@@ -735,10 +766,8 @@ def _record_daily_quests(session: Session, campaign: dict[str, Any], count: int)
         tutorial.record_grand_battles(session, count)
     if campaign.get("campaignType") == "HARD":
         record_daily(session, "elite_battle", count)
-    elif (name := campaign.get("analyticsName")) in ("hero", "villain", "grand"):
+    elif (name := campaign.get("analyticsName")) in ("hero", "villain"):
         record_daily(session, f"{name}_campaign_battle", count)
-    elif name == "ascension":
-        record_daily(session, "ascension_battle", count)  # optional quest DAILY_COMPLETE_ASCENSION
 
 
 @rpc("campaign_detail", pb.CampaignDetailRequest)
@@ -780,8 +809,6 @@ async def pve_battle_start(session: Session, req: pb.PveBattleStartRequest) -> p
             u for u in player.unit_inventory if u.definition_id in set(req.units)])):
         raise RpcError(pb.BAD_REQUEST, f"battle restriction: {problem}")
     bootstrap = build_bootstrap(gd, player, ident, units, spells, req.leader_unit)
-    if tutorial or g_tutorial.easy_battle(session.game, session.public_id, player, ("campaign", *ident)):
-        make_easy(gd, bootstrap)
     if not tutorial:
         passport.add_battle_trackers(session, bootstrap)
         leaderboards.add_trackers(session, bootstrap, leaderboards.campaign_mode(campaign_def(gd, ident[0])))
@@ -799,6 +826,7 @@ async def pve_battle_start(session: Session, req: pb.PveBattleStartRequest) -> p
     remote_id = await remote_pve.begin(session, "pve_battle_start", bootstrap, before)  # "" for a local engine
     if cost_id and cost and not tutorial:
         leaderboards.energy_spent(session, res.inventory_delta, cost_id, cost)
+        inbox_store.energy_spent(session, cost_id, cost)
     _save_squad(player, req)
     _PENDING.put(session.game, session.public_id, PendingBattle(ident, tutorial, remote_id))
     session.save()
@@ -836,7 +864,8 @@ async def pve_battle_end(session: Session, req: pb.PveBattleEndRequest) -> pb.Pv
     prog = record_completion(gd, player, ident, stars, 1, now)
     delta = Delta()
     rng = random.Random()
-    grant_rewards(gd, player, roll_loot(_loot_now(gd, ident, now), rng, first_time, g.is_vip(player, now)), delta, now)
+    grant_rewards(gd, player, roll_loot(gd, _loot_now(gd, ident, now), rng, first_time, g.is_vip(player, now),
+                                        int(battle_def(gd, ident).get("entryCostId", 0))), delta, now)
     res.inventory_delta.CopyFrom(delta.to_proto())
     res.inventory_delta.MergeFrom(lc_delta)
     res.updated_progress.CopyFrom(prog)
@@ -872,7 +901,7 @@ async def instant_battle(session: Session, req: pb.InstantBattleRequest) -> pb.I
     loot = _loot_now(gd, ident, now)
     items: list[tuple[int, int]] = []
     for _ in range(n):
-        items.extend(roll_loot(loot, rng, first_time=False, vip=g.is_vip(player, now)))
+        items.extend(roll_loot(gd, loot, rng, first_time=False, vip=g.is_vip(player, now), entry_cost_id=cost_id))
     grant_rewards(gd, player, items, delta, now)
     if cost_id and cost:
         delta.add(cost_id, -cost)
@@ -883,6 +912,7 @@ async def instant_battle(session: Session, req: pb.InstantBattleRequest) -> pb.I
                           count=n, energy=_energy_cost(gd, bdef) * n)
     if cost_id and cost:
         leaderboards.energy_spent(session, res.inventory_delta, cost_id, cost)
+        inbox_store.energy_spent(session, cost_id, cost)
     leaderboards.after_battle(session, res.inventory_delta, leaderboards.campaign_mode(campaign_def(gd, ident[0])),
                               won=True, defeated=len(node_enemies(gd, ident)), count=n)
     _record_daily_quests(session, campaign_def(gd, ident[0]), n)
@@ -903,7 +933,9 @@ async def buy_pve_refresh(session: Session, req: pb.BuyPveRefreshRequest) -> pb.
     costs = [int(c) for c in const.get("hardRefreshCosts") or []]
     cost_item = int(const.get("hardRefreshCostItem", GEM_ITEM))
     res = pb.BuyPveRefreshResponse()
-    if not req.use_free_club_support:
+    if req.use_free_club_support:
+        clubs.claim_support(session, pb.CLUB_SUPPORT_REQUEST_CAMPAIGN_ATTEMPT_LIMIT)
+    else:
         if not costs:  # content without a price list: nothing to sell refreshes at
             raise RpcError(pb.BAD_REQUEST, "constants.hardRefreshCosts is empty")
         # No daily cap: past the end of hardRefreshCosts every refresh costs the last price (what the client shows).

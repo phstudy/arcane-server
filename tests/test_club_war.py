@@ -105,7 +105,7 @@ async def test_war_state_defenders_and_attack(member, server):
         bs = pb.BattleLib_Bootstrap.FromString(start.bootstrap_bytes)
         assert len(bs.players) == 2 and start.battle_id and start.opponent.id == x["owner"]
         assert _is_pin(game, start.opponent.club_avatar_id)
-        enemy = [u.bootstrap_unique_id for sq_ in bs.players[1].squads for u in sq_.units]
+        enemy = [u.persistent_id for sq_ in bs.players[1].squads for u in sq_.units]
         # the battle server reports the winner (remote battles: the client is not trusted)
         assert pvp.report_battle_outcome(game, start.battle_id, 0, report_token(game, start.battle_id))
         res = await member.call("club_war_battle_result", pb.ClubWarBattleResultRequest(
@@ -134,7 +134,7 @@ async def test_lost_battle_keeps_damage(member, server):
     units, spells = _squad(game, USER_ID)
     start = await member.call("club_war_battle_start", pb.ClubWarBattleStartRequest(
         gd_node_id=nid, defense_id=alive[0]["id"], units=units, spells=spells), pb.ClubWarBattleStartResponse)
-    enemy = [u.bootstrap_unique_id for sq in pb.BattleLib_Bootstrap.FromString(start.bootstrap_bytes).players[1].squads
+    enemy = [u.persistent_id for sq in pb.BattleLib_Bootstrap.FromString(start.bootstrap_bytes).players[1].squads
              for u in sq.units]
     res = await member.call("club_war_battle_result", pb.ClubWarBattleResultRequest(
         battle_id=start.battle_id, units=[pb.UnitBattleResult(persistent_id=enemy[0], is_alive=True, health_percent=0.5)]
@@ -222,6 +222,9 @@ async def test_simulation_and_rewards(member, server):
     assert [(m.subject_key, m.body_key) for m in mails] == [cw.REWARD_MAIL[rw.place]]
     assert client_text(game, mails[0].subject_key) == "Club Conquest Rewards Ready!"
     assert ("FIRST PLACE" if rw.place == 1 else "SECOND PLACE") in client_text(game, mails[0].body_key)
+    # the chest's image is the client's chest prefab (bundle ui_club_war: chest_epic / chest_rare / chest_fill),
+    # which the rewards list and the chest popup put under their chest roots; a texture path showed nothing
+    assert {c.image for c in rw.club_war_rewards} <= {f"ui_club_war/chest_{k}" for k in ("epic", "rare", "fill")}
     chest = next(c for c in rw.club_war_rewards if not c.HasField("profile"))
     opened = await member.call("club_war_open_reward", pb.ClubWarOpenRewardRequest(id=chest.id),
                                pb.ClubWarOpenRewardResponse)
@@ -732,6 +735,26 @@ def test_simulated_attacks_meet_the_fortification(server):
     assert not any(cw._holds(game, {}, d, {"node": "B1", "units": tech}, rng) for _ in range(200))
 
 
+async def test_officer_assigns_a_members_squad_as_the_client_sends_it(member, server):
+    """The base popup's Assign sends club_war_set_defense with the squad id and that squad's units / spells / leader
+    (the roster popup lists every club squad for a role allowed to move squads). The leader putting another
+    member's squad on a base moves that squad as it is; it is not rebuilt as the leader's own (which refused it)."""
+    pool = (await member.call("club_war_club_defenses", pb.ClubWarClubDefensesRequest(),
+                              pb.ClubWarClubDefensesResponse)).defenses
+    theirs = next(s for s in pool if s.profile.id != USER_ID and not s.gd_node_id)
+    sq = theirs
+    await member.call("club_war_unset_defense", pb.ClubWarUnsetDefenseRequest(
+        squad_id=next(s for s in pool if s.gd_node_id == "A1").id), pb.ClubWarUnsetDefenseResponse)
+    await member.call("club_war_set_defense", pb.ClubWarSetDefenseRequest(
+        squad_id=theirs.id, gd_node_id="A1", unit_ids=[u.definition_id for u in sq.units],
+        spell_ids=[s.definition_id for s in sq.spells], leader_unit_id=sq.leader_unit_id), pb.ClubWarSetDefenseResponse)
+    after = {s.id: s for s in (await member.call("club_war_club_defenses", pb.ClubWarClubDefensesRequest(),
+                                                  pb.ClubWarClubDefensesResponse)).defenses}
+    moved = after[theirs.id]
+    assert (moved.gd_node_id, moved.profile.id) == ("A1", theirs.profile.id)
+    assert [u.definition_id for u in moved.units] == [u.definition_id for u in sq.units]
+
+
 async def test_browser_club_war_battle_takes_the_battle_servers_report(member, server):
     game = _game(server)
     await member.call("club_war", pb.ClubWarRequest(), pb.ClubWarResponse)
@@ -740,7 +763,7 @@ async def test_browser_club_war_battle_takes_the_battle_servers_report(member, s
     start, battle_id = await member.web_start("club_war_battle_start", pb.ClubWarBattleStartRequest(
         gd_node_id=nid, defense_id=alive[0]["id"], units=units, spells=spells), pb.ClubWarBattleStartResponse)
     assert battle_id == start.battle_id
-    enemy = [u.bootstrap_unique_id for sq in pb.BattleLib_Bootstrap.FromString(start.bootstrap_bytes).players[1].squads
+    enemy = [u.persistent_id for sq in pb.BattleLib_Bootstrap.FromString(start.bootstrap_bytes).players[1].squads
              for u in sq.units]
     claim = pb.ClubWarBattleResultRequest(battle_id=battle_id, units=[
         pb.UnitBattleResult(persistent_id=i, is_alive=False) for i in enemy])  # "every defender fell"
@@ -765,7 +788,7 @@ async def test_browser_club_war_battle_without_unit_results_keeps_the_defenders(
     units, spells = _squad(game, USER_ID)
     start, battle_id = await member.web_start("club_war_battle_start", pb.ClubWarBattleStartRequest(
         gd_node_id=nid, defense_id=alive[0]["id"], units=units, spells=spells), pb.ClubWarBattleStartResponse)
-    enemy = [u.bootstrap_unique_id for sq in pb.BattleLib_Bootstrap.FromString(start.bootstrap_bytes).players[1].squads
+    enemy = [u.persistent_id for sq in pb.BattleLib_Bootstrap.FromString(start.bootstrap_bytes).players[1].squads
              for u in sq.units]
     await battle_server_reports(member, battle_id, winning_team=1)
     await member.call("club_war_battle_result", pb.ClubWarBattleResultRequest(battle_id=battle_id, units=[

@@ -1,14 +1,24 @@
 """Club Adventures (club dungeon): AClubService club_dungeon* RPCs and the club_dungeon_battle_* battles.
 
+Open (Toggles.club_dungeon, on by default) at its legacy unlock rule, player level 10 (game.served_legacy_features,
+served in the gamedata): the last client release keeps the feature locked since club expeditions took its place;
+here both run side by side. Locked, every RPC answers INSUFFICIENT_PLAYER_LEVEL and the home tiles are left out.
+
 Content: the dungeon is server content we only have one full copy of
 (content/clubs/club_dungeon.json): 5 maps x 4 nodes (global node ids 0..19), enemy
-level 10 -> 50, node rewards in `reward_groups` (by global node id, club currency 3058145459290044), loss
-rewards in each node's `possible_reward_ranges` (loot_tag FOR_LOSS). It is served every week with fresh
+level 10 -> 50. A battle pays its node's `possible_reward_ranges`: the win ranges on a win, the FOR_LOSS ones on a
+loss (club coins, 3058145459290044). The `reward_groups` (by global node id) are the week's: when a week is over,
+every member who fought in it gets by inbox (constants.inboxMessages.clubDungeonRewardsMsg, CLUB_DUNGEON_REWARDS_MSG_*)
+the group of the furthest node the club reached, the group the client's rewards panel marks (it marks the furthest
+node of the player and the members on the map; paying that group is our reading). It is served every week with fresh
 timestamps; weeks follow constants.clubDungeonStartTimestamp / clubDungeonDurationS, `expire_timestamp` is
 2 h before the end, as the content has it.
 
+Attempts a day: 3, plus gamedata vipPerks.cavernCrawlBonusAttempts (1) for a VIP, plus one bonus attempt a day (the
+client's video button, shown once the attempts are used up; no ads here: granted on request).
+
 Flow: status -> battle_start (uses one of the daily
-limited attempts, 3 per day + 1 bonus) -> battle_end -> on a win the player must pick one of 5 doors
+limited attempts) -> battle_end -> on a win the player must pick one of 5 doors
 (club_dungeon_doors lists the doors the club already found wrong, select_club_dungeon_door answers
 correct_door). A correct door moves to the next node (after a map's last node: the next map); a wrong door
 keeps the player on the node (play it again). The final node (map 4 node 3) can be won repeatedly
@@ -17,6 +27,10 @@ keeps the player on the node (play it again). The final node (map 4 node 3) can 
 Single-player simulation: the correct door per (club, week, node) is fixed; other members have already
 eliminated some wrong doors (more for early nodes). Other members' positions advance with the week
 (deterministic per member) and appear in `other_players` and the dungeon leaderboards.
+
+Next to club expeditions: both pay club coins (one currency, one club exchange); a won battle's enemies count for the
+club quest that counts defeated enemies, as expedition, campaign and tower enemies do; the dungeon has its own
+leaderboards (club_leaderboard / club_member_leaderboard, type DUNGEON), the expedition its own.
 
 State: club_kv(scope=club id, key="dungeon:<player id>") JSON per player and week; wins per week for the
 leaderboards in club_kv(club id, "dungeon_scores").
@@ -33,7 +47,9 @@ from typing import TYPE_CHECKING, Any
 from arcane_server import battle_bootstrap as bb
 from arcane_server import content_data, remote_pve
 from arcane_server.clock import day_end, day_start
-from arcane_server.handlers import clubs
+from arcane_server.game import CLUB_DUNGEON_FEATURE, is_vip, lockable_feature_ids, unlocked_features_for, vip_perks
+from arcane_server.handlers import club_quests, clubs
+from arcane_server.handlers.inbox_store import send_inbox_message
 from arcane_server.handlers.campaign import Delta, MAX_SPELLS, MAX_SQUAD, grant_rewards
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import RpcError, Session, rpc
@@ -44,7 +60,8 @@ if TYPE_CHECKING:
 NODES_PER_MAP = 4
 DOORS = 5
 DAILY_ATTEMPTS = 3
-BONUS_ATTEMPTS = 1
+BONUS_ATTEMPTS = 1  # the bonus attempt (video button), once a day
+REWARDS_MAIL = ("CLUB_DUNGEON_REWARDS_MSG_SUBJECT", "CLUB_DUNGEON_REWARDS_MSG_BODY", "CLUB_DUNGEON_REWARDS_MSG_SENDER")
 EXPIRE_BEFORE_END_S = 7200
 ENEMY_AI = 8724612872728795  # ai_content_id of every club dungeon enemy in the content
 DEFAULT_WEEK_S = 604800
@@ -92,7 +109,10 @@ def _state(game: Game, club_id: str, public_id: str, now: int) -> dict[str, Any]
     week, _, _ = _week(game, now)
     st = clubs.kv_get_json(game, club_id, _key(public_id)) or {}
     if st.get("week") != week:
+        if st.get("fought") and isinstance(st.get("week"), int):
+            _pay_week(game, club_id, public_id, int(st["week"]))
         st = {"week": week, "node": 0, "final_wins": 0, "pending_door": False, "wrong_doors": {}}
+        _save(game, club_id, public_id, st)
     today = day_start(now)
     if st.get("day") != today:
         st.update(day=today, used=0, bonus=False)
@@ -103,8 +123,54 @@ def _save(game: Game, club_id: str, public_id: str, st: dict[str, Any]) -> None:
     clubs.kv_put_json(game, club_id, _key(public_id), st)
 
 
-def _max_attempts(st: dict[str, Any]) -> int:
-    return DAILY_ATTEMPTS + (BONUS_ATTEMPTS if st.get("bonus") else 0)
+def _max_attempts(game: Game, player: pb.Player, st: dict[str, Any], now: int) -> int:
+    vip = int(vip_perks(game.gamedata).get("cavernCrawlBonusAttempts", 0)) if is_vip(player, now) else 0
+    return DAILY_ATTEMPTS + vip + (BONUS_ATTEMPTS if st.get("bonus") else 0)
+
+
+def _remaining(game: Game, player: pb.Player, st: dict[str, Any], now: int) -> int:
+    return max(0, _max_attempts(game, player, st, now) - int(st["used"]))
+
+
+def unlocked(game: Game, player: pb.Player) -> bool:
+    """The player has the club dungeon (its served unlock rule; Toggles.club_dungeon)."""
+    return lockable_feature_ids()[CLUB_DUNGEON_FEATURE] in unlocked_features_for(game.gamedata, player)
+
+
+def _require(session: Session) -> clubs.ClubContext:
+    if not unlocked(session.game, session.player):
+        raise RpcError(pb.INSUFFICIENT_PLAYER_LEVEL, "the club dungeon is locked")
+    return clubs.require_club(session)
+
+
+def club_furthest_node(game: Game, club_id: str, week: int) -> int:
+    """The furthest node the club's members reached in `week` (global node index): the stored progress of its humans
+    in that week and the server-played members' at the week's end."""
+    best = 0
+    for m in clubs.club_members(game, club_id):
+        if clubs._is_ai(game, m.public_id):
+            best = max(best, _ai_node(club_id, m.public_id, week, 1.0))
+            continue
+        st = clubs.kv_get_json(game, club_id, _key(m.public_id)) or {}
+        if st.get("week") == week:
+            best = max(best, int(st.get("node", 0)))
+    return min(best, _total_nodes() - 1)
+
+
+def reward_group(node: int) -> list[tuple[int, int]]:
+    """The week's rewards for reaching global node `node` (the content's reward group covering it)."""
+    for g in _template().reward_groups:
+        if g.start_node_id <= node <= g.end_node_id:
+            return [(r.item_id, r.count) for r in g.rewards]
+    return []
+
+
+def _pay_week(game: Game, club_id: str, public_id: str, week: int) -> None:
+    rewards = reward_group(club_furthest_node(game, club_id, week))
+    if rewards:
+        subject, body, sender = REWARDS_MAIL
+        send_inbox_message(game, public_id, subject_key=subject, body_key=body, sender_key=sender, attachments=rewards,
+                           message_id=f"club-dungeon-{club_id}-{week}")
 
 
 def _correct_door(club_id: str, week: int, node: int) -> int:
@@ -138,14 +204,15 @@ def member_score(game: Game, club_id: str, public_id: str) -> int:
     return _ai_node(club_id, public_id, week, frac)
 
 
-def _status(game: Game, ctx: clubs.ClubContext, public_id: str, now: int) -> pb.ClubDungeonStatus:
+def _status(game: Game, ctx: clubs.ClubContext, player: pb.Player, now: int) -> pb.ClubDungeonStatus:
+    public_id = player.id
     st = _state(game, ctx.club.id, public_id, now)
     week, start, end = _week(game, now)
     node = int(st["node"])
     s = pb.ClubDungeonStatus(
         dungeon_id=_dungeon_id(ctx.club.id, week), current_map=node // NODES_PER_MAP,
         current_node=node % NODES_PER_MAP, limited_attempt_reset_time=day_end(now),
-        limited_attempts_remaining=max(0, _max_attempts(st) - int(st["used"])), can_participate=True,
+        limited_attempts_remaining=_remaining(game, player, st, now), can_participate=True,
         claimed_bonus_attempt=bool(st.get("bonus")), is_dungeon_active=now < end - EXPIRE_BEFORE_END_S,
         has_pending_door_selection=bool(st.get("pending_door")), final_node_wins=int(st.get("final_wins", 0)))
     frac = (now - start) / max(1, end - start)
@@ -173,22 +240,22 @@ def _dungeon(game: Game, now: int) -> pb.ClubDungeon:
 
 @rpc("club_dungeon", pb.ClubDungeonRequest)
 async def club_dungeon(session: Session, req: pb.ClubDungeonRequest) -> pb.ClubDungeonResponse:
-    clubs.require_club(session)
+    _require(session)
     return pb.ClubDungeonResponse(dungeon=_dungeon(session.game, clubs.now_s()))
 
 
 @rpc("club_dungeon_status", pb.ClubDungeonStatusRequest)
 async def club_dungeon_status(session: Session, req: pb.ClubDungeonStatusRequest) -> pb.ClubDungeonStatusResponse:
-    ctx = clubs.require_club(session)
-    return pb.ClubDungeonStatusResponse(status=_status(session.game, ctx, session.player.id, clubs.now_s()))
+    ctx = _require(session)
+    return pb.ClubDungeonStatusResponse(status=_status(session.game, ctx, session.player, clubs.now_s()))
 
 
 @rpc("club_dungeon_attempts", pb.ClubDungeonAttemptsRequest)
 async def club_dungeon_attempts(session: Session, req: pb.ClubDungeonAttemptsRequest) -> pb.ClubDungeonAttemptsResponse:
-    ctx = clubs.require_club(session)
+    ctx = _require(session)
     now = clubs.now_s()
     st = _state(session.game, ctx.club.id, session.player.id, now)
-    return pb.ClubDungeonAttemptsResponse(attempts_used=int(st["used"]), max_attempts=_max_attempts(st),
+    return pb.ClubDungeonAttemptsResponse(attempts_used=int(st["used"]), max_attempts=_max_attempts(session.game, session.player, st, now),
                                           end_time=day_end(now))
 
 
@@ -197,13 +264,13 @@ async def bonus_club_dungeon_attempt(
     session: Session, req: pb.ClaimBonusClubDungeonAttemptRequest
 ) -> pb.ClaimBonusClubDungeonAttemptResponse:
     """The bonus attempt was an ad reward (no ads here): granted once per day on request."""
-    ctx = clubs.require_club(session)
+    ctx = _require(session)
     now = clubs.now_s()
     st = _state(session.game, ctx.club.id, session.player.id, now)
     st["bonus"] = True
     _save(session.game, ctx.club.id, session.player.id, st)
     return pb.ClaimBonusClubDungeonAttemptResponse(
-        limited_attempts_remaining=max(0, _max_attempts(st) - int(st["used"])), validated=True)
+        limited_attempts_remaining=_remaining(session.game, session.player, st, now), validated=True)
 
 
 @rpc("refresh_club_dungeon", pb.RefreshClubDungeonRequest)
@@ -213,7 +280,7 @@ async def refresh_club_dungeon(session: Session, req: pb.RefreshClubDungeonReque
 
 @rpc("club_dungeon_doors", pb.ClubDungeonDoorsRequest)
 async def club_dungeon_doors(session: Session, req: pb.ClubDungeonDoorsRequest) -> pb.ClubDungeonDoorsResponse:
-    ctx = clubs.require_club(session)
+    ctx = _require(session)
     game, now = session.game, clubs.now_s()
     st = _state(game, ctx.club.id, session.player.id, now)
     node = int(st["node"])
@@ -223,7 +290,7 @@ async def club_dungeon_doors(session: Session, req: pb.ClubDungeonDoorsRequest) 
 
 @rpc("select_club_dungeon_door", pb.SelectClubDungeonDoorRequest)
 async def select_club_dungeon_door(session: Session, req: pb.SelectClubDungeonDoorRequest) -> pb.SelectClubDungeonDoorResponse:
-    ctx = clubs.require_club(session)
+    ctx = _require(session)
     game, now = session.game, clubs.now_s()
     st = _state(game, ctx.club.id, session.player.id, now)
     if not st.get("pending_door"):
@@ -284,7 +351,7 @@ def bootstrap(game: Game, node: pb.ClubDungeonNode, battle_id: int, units: list,
 async def club_dungeon_battle_start(
     session: Session, req: pb.ClubDungeonBattleStartRequest
 ) -> pb.ClubDungeonBattleStartResponse:
-    ctx = clubs.require_club(session)
+    ctx = _require(session)
     game, player, now = session.game, session.player, clubs.now_s()
     st = _state(game, ctx.club.id, player.id, now)
     _, _, end = _week(game, now)
@@ -292,7 +359,7 @@ async def club_dungeon_battle_start(
         raise RpcError(pb.BAD_REQUEST, "the dungeon has ended for this week")
     if st.get("pending_door"):
         raise RpcError(pb.BAD_REQUEST, "choose a door first")
-    if int(st["used"]) >= _max_attempts(st):
+    if _remaining(game, player, st, now) <= 0:
         raise RpcError(pb.BAD_REQUEST, "no dungeon attempts left today")
     units, spells = _squad(game, player, req)
     node_i = int(st["node"])
@@ -302,6 +369,8 @@ async def club_dungeon_battle_start(
     remote_id = await remote_pve.begin(session, "club_dungeon_battle_start", bs)
     st["used"] = int(st["used"]) + 1
     st["battle"] = node_i
+    st["enemies"] = len(node.battle_data.possible_enemies)
+    st["fought"] = True
     st["remote"] = remote_id  # run on the battle server (remote_pve): its report decides the result
     _save(game, ctx.club.id, player.id, st)
     _save_squad(player, req)
@@ -310,18 +379,15 @@ async def club_dungeon_battle_start(
 
 
 def _node_rewards(node_i: int, win: bool) -> list[tuple[int, int]]:
-    if win:
-        for g in _template().reward_groups:
-            if g.start_node_id <= node_i <= g.end_node_id:
-                return [(r.item_id, r.count) for r in g.rewards]
-        return []
+    """A battle's rewards: the node's win ranges on a win, its FOR_LOSS ranges on a loss (fixed counts: count_max)."""
     _, _, node = _nodes()[node_i]
-    return [(r.item_id, r.count_max) for r in node.battle_data.possible_reward_ranges if r.loot_tag == pb.FOR_LOSS]
+    return [(r.item_id, r.count_max) for r in node.battle_data.possible_reward_ranges
+            if (r.loot_tag == pb.FOR_LOSS) != win]
 
 
 @rpc("club_dungeon_battle_end", pb.ClubDungeonBattleEndRequest)
 async def club_dungeon_battle_end(session: Session, req: pb.ClubDungeonBattleEndRequest) -> pb.ClubDungeonBattleEndResponse:
-    ctx = clubs.require_club(session)
+    ctx = _require(session)
     game, player, now = session.game, session.player, clubs.now_s()
     st = _state(game, ctx.club.id, player.id, now)
     if st.get("battle") is None:
@@ -330,6 +396,7 @@ async def club_dungeon_battle_end(session: Session, req: pb.ClubDungeonBattleEnd
     # stays as stored, nothing was saved)
     remote_pve.settle(session, st.pop("remote", ""), req, lambda: None)
     node_i = st.pop("battle")
+    enemies = int(st.pop("enemies", 0))
     delta = Delta()
     items = _node_rewards(int(node_i), req.win)
     club_items = [(i, n) for i, n in items if clubs.is_club_item(game, i)]
@@ -337,6 +404,7 @@ async def club_dungeon_battle_end(session: Session, req: pb.ClubDungeonBattleEnd
     for item_id, n in club_items:
         clubs.club_inventory_add(game, ctx.club.id, item_id, n)
     if req.win:
+        club_quests.record(session, "defeat", enemies)
         st["pending_door"] = True
         if int(node_i) == _total_nodes() - 1:
             st["final_wins"] = int(st.get("final_wins", 0)) + 1
@@ -349,18 +417,18 @@ async def club_dungeon_battle_end(session: Session, req: pb.ClubDungeonBattleEnd
 
 
 async def _home_status(session: Session, req: Any) -> pb.ClubDungeonStatusResponse | None:
-    if clubs.membership(session.game, session.player.id) is None:
+    if clubs.membership(session.game, session.player.id) is None or not unlocked(session.game, session.player):
         return None
-    ctx = clubs.require_club(session)
-    return pb.ClubDungeonStatusResponse(status=_status(session.game, ctx, session.player.id, clubs.now_s()))
+    ctx = _require(session)
+    return pb.ClubDungeonStatusResponse(status=_status(session.game, ctx, session.player, clubs.now_s()))
 
 
 async def _home_club_dungeon_status(session: Session, req: Any) -> pb.HomeClubDungeonStatusResponse | None:
-    if clubs.membership(session.game, session.player.id) is None:
+    if clubs.membership(session.game, session.player.id) is None or not unlocked(session.game, session.player):
         return None
-    ctx = clubs.require_club(session)
+    ctx = _require(session)
     game, now = session.game, clubs.now_s()
-    s = _status(game, ctx, session.player.id, now)
+    s = _status(game, ctx, session.player, now)
     _, _, end = _week(game, now)
     mine = s.current_map * NODES_PER_MAP + s.current_node
     others = [p.current_map * NODES_PER_MAP + p.current_node for p in s.other_players]
@@ -369,7 +437,7 @@ async def _home_club_dungeon_status(session: Session, req: Any) -> pb.HomeClubDu
     return pb.HomeClubDungeonStatusResponse(
         is_playable=s.is_dungeon_active and s.limited_attempts_remaining > 0, is_lead=rank == 1,
         dungeon_id=s.dungeon_id, end_timestamp=end, rank=rank, completed_attempts_today=int(st["used"]),
-        max_attempts_today=_max_attempts(st))
+        max_attempts_today=_max_attempts(game, session.player, st, now))
 
 
 clubs.register_home_tile("club_dungeon_status", _home_status)

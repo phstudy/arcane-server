@@ -82,6 +82,33 @@ async def test_new_player_creates_joins_and_leaves(client, server):
     assert sum(1 for e in roster if e.player.club_role == pb.LEADER_ROLE) == 1
 
 
+async def test_a_free_club_support_refresh_claims_the_fulfilled_request_once(member, server, monkeypatch):
+    """The free refresh a club support request earns (here a koth attempt) is given once the request is fulfilled,
+    once: before it is asked or answered, and after it was claimed, the free refresh is refused."""
+    game = _game(server)
+    noon = day_start(clubs.now_s()) + 12 * 3600
+    monkeypatch.setattr(clubs, "now_s", lambda: noon)
+    free = pb.RefreshKothAttemptsRequest(use_free_club_support=True)
+    status = pb.GetPlayerClubSupportStatusRequest(support_request_type=pb.CLUB_SUPPORT_REQUEST_KOTH_ATTEMPT)
+    assert (await member.call_raw("refresh_koth_attempts", free)).response_code == pb.BAD_REQUEST  # nothing asked
+    await member.call("request_club_support", pb.RequestClubSupportRequest(
+        support_request_type=pb.CLUB_SUPPORT_REQUEST_KOTH_ATTEMPT), pb.RequestClubSupportResponse)
+    assert (await member.call_raw("refresh_koth_attempts", free)).response_code == pb.BAD_REQUEST  # not answered
+    club = clubs.load_club(game, HOME_CLUB)
+    for s in club.support_requests:
+        if s.owner.id == USER_ID:
+            s.created_timestamp -= clubs.AI_SUPPORT_DELAY_S + 1
+    clubs.save_club(game, club)
+    st = await member.call("get_player_club_support_status", status, pb.GetPlayerClubSupportStatusResponse)
+    assert st.support_request.state == pb.FULFILLED
+    before = (await member.call("koth_lobby", pb.KothLobbyRequest(), pb.KothLobbyResponse)).attempts_remaining
+    ref = await member.call("refresh_koth_attempts", free, pb.RefreshKothAttemptsResponse)
+    assert ref.attempts_remaining == before + 1
+    st = await member.call("get_player_club_support_status", status, pb.GetPlayerClubSupportStatusResponse)
+    assert st.support_request.state == pb.CLAIMED_a955
+    assert (await member.call_raw("refresh_koth_attempts", free)).response_code == pb.BAD_REQUEST  # claimed already
+
+
 async def test_donations_support_and_chat(member, server, monkeypatch):
     game = _game(server)
     # the club's clock stays at midday: the support request below is backdated past AI_SUPPORT_DELAY_S, which must not
@@ -215,6 +242,13 @@ async def _squad(server, pid):
     return [u.definition_id for u in units], [s.definition_id for s in p.spell_inventory[:2]]
 
 
+def _dungeon_level(server) -> None:
+    """The club dungeon opens at player level 10 (tests/test_club_dungeon.py)."""
+    game = _game(server)
+    game.player(USER_ID).level = 10
+    game.save(USER_ID)
+
+
 async def test_club_dungeon_flow(member, server):
     import time
 
@@ -222,6 +256,7 @@ async def test_club_dungeon_flow(member, server):
     from arcane_server.handlers import club_dungeon as cd
 
     game = _game(server)
+    _dungeon_level(server)
     # the middle of this dungeon week: the last 2 hours of a week are not playable (cd.EXPIRE_BEFORE_END_S)
     _, week_start, week_end = cd._week(game, clock.now())
     clock.install(clock.GameClock(int(time.time()), (week_start + week_end) // 2, 1))
@@ -240,7 +275,7 @@ async def test_club_dungeon_flow(member, server):
     assert any(not p.is_human and p.squads for p in bs.players)
     end = await member.call("club_dungeon_battle_end", pb.ClubDungeonBattleEndRequest(win=True),
                             pb.ClubDungeonBattleEndResponse)
-    assert [(i.id, i.count) for i in end.inventory_delta.items] == [(3058145459290044, 100)]  # reward group node 0
+    assert [(i.id, i.count) for i in end.inventory_delta.items] == [(3058145459290044, 150)]  # node 0's win reward
     st = (await member.call("club_dungeon_status", pb.ClubDungeonStatusRequest(), pb.ClubDungeonStatusResponse)).status
     assert st.has_pending_door_selection and st.limited_attempts_remaining == cd.DAILY_ATTEMPTS - 1
     # can't battle before choosing a door
@@ -401,6 +436,8 @@ async def test_a_member_is_told_when_their_role_changes(server):
 
         async def role_push():
             dm = await member.next_push()
+            while dm.type == pb.CHAT_DYNAMIC_MESSAGE:  # the club's line about it
+                dm = await member.next_push()
             assert dm.type == pb.CLUB_MEMBER_ROLE_CHANGED_DYNAMIC_MESSAGE
             return pb.ClubMemberRoleChangedDynamicMessage.FromString(dm.payload).new_club_role
 
@@ -531,6 +568,7 @@ async def _dungeon_week(server) -> pb.ClubDungeonBattleStartRequest:
     from arcane_server import clock
     from arcane_server.handlers import club_dungeon as cd
 
+    _dungeon_level(server)
     _, week_start, week_end = cd._week(_game(server), clock.now())
     clock.install(clock.GameClock(int(time.time()), (week_start + week_end) // 2, 1))
     units, spells = await _squad(server, USER_ID)
@@ -559,7 +597,7 @@ async def test_browser_club_dungeon_battle_counts_the_battle_servers_report(batt
     await battle_server_reports(member, battle_id, winning_team=human_team(battle_server))
     won = await member.call("club_dungeon_battle_end", pb.ClubDungeonBattleEndRequest(win=False),
                             pb.ClubDungeonBattleEndResponse)
-    assert [(i.id, i.count) for i in won.inventory_delta.items] == [(3058145459290044, 100)]
+    assert [(i.id, i.count) for i in won.inventory_delta.items] == [(3058145459290044, 150)]  # the win reward
     assert (await _dungeon_status(member)).has_pending_door_selection
 
 
@@ -576,3 +614,84 @@ async def test_android_club_dungeon_battle_stays_local(battle_server, member, se
     assert not battle_server
     await member.call("club_dungeon_battle_end", pb.ClubDungeonBattleEndRequest(win=True), pb.ClubDungeonBattleEndResponse)
     assert (await _dungeon_status(member)).has_pending_door_selection
+
+
+def _club_lines(game, public_id: str) -> list[tuple[str, list[str], str]]:
+    """The club system lines of the player's club chat: (localization key, params, the English text)."""
+    out = []
+    for m in clubs.chat_history(game, game.player(public_id)):
+        if m.system_message_type == pb.CLUB_SYSTEM_MESSAGE:
+            msg = pb.ClubAdminMsg.FromString(m.system_message_payload)
+            out.append((msg.msg_loc_key, list(msg.params), m.message))
+    return out
+
+
+async def test_club_lines_are_the_clients_own_localized_messages(server):
+    """Joins, promotions, demotions and leaves are club system lines (system_message_type CLUB_SYSTEM_MESSAGE with a
+    ClubAdminMsg payload): the client shows CLUB_ADMIN_MSG_* in the player's language, and tapping one opens the
+    club hub. The English text stays in `message` for readers that do not localize."""
+    import time
+
+    game = _game(server)
+    _original_rules(game)
+    now = int(time.time())
+    leader, member = [await GameClient(server, "test-" + uuid.uuid4().hex).login() for _ in range(2)]
+    try:
+        cid = (await leader.call("create_club", pb.CreateClubRequest(name="Lines", settings=pb.ClubSettings()),
+                                 pb.CreateClubResponse)).club.id
+        lead_name, mem_name = game.player(leader.public_id).username, game.player(member.public_id).username
+        p = game.player(member.public_id)
+        p.level = 30
+        clubs.join_club(game, p, cid, now)
+        await leader.call("promote_club_member", pb.PromoteClubMemberRequest(player_id=member.public_id),
+                          pb.PromoteClubMemberResponse)
+        await leader.call("demote_club_member", pb.DemoteClubMemberRequest(player_id=member.public_id),
+                          pb.DemoteClubMemberResponse)
+        lines = _club_lines(game, leader.public_id)
+        clubs.leave_club(game, game.player(member.public_id), now)
+        lines = _club_lines(game, leader.public_id)
+        assert [(k, ps) for k, ps, _ in lines] == [
+            ("CLUB_ADMIN_MSG_PLAYER_JOINED_CLUB", [mem_name]),
+            ("CLUB_ADMIN_MSG_PLAYER_PROMOTED_CO_LEADER", [mem_name]),
+            ("CLUB_ADMIN_MSG_PLAYER_DEMOTED", [lead_name, mem_name]),
+            ("CLUB_ADMIN_MSG_PLAYER_LEFT_CLUB", [mem_name]),
+        ]
+        assert lines[2][2].endswith(f"{mem_name} was demoted by {lead_name}")
+    finally:
+        await leader.ws.close()
+        await member.ws.close()
+
+
+
+
+async def test_a_story_event_gets_one_attempt_from_club_support(member, server, monkeypatch):
+    """Story events show the club support button (the client's ScheduledEventView asks for type
+    SCHEDULED_EVENT_ATTEMPT): REQUEST ATTEMPT, a club member answers, CLAIM ATTEMPT gives one attempt, once a day."""
+    from arcane_server.handlers import events as ev
+
+    game = _game(server)
+    noon = day_start(clubs.now_s()) + 12 * 3600
+    monkeypatch.setattr(clubs, "now_s", lambda: noon)
+    monkeypatch.setattr(ev, "_now", lambda: noon)
+    cat = ev.catalog(game)
+    e = next(e for e in ev.served(cat, noon).events if e.battle_limit and e.battle_limit < 99
+             and not e.lifetime_progress_event)
+    p = game.player(USER_ID)
+    st = ev._status(p, e, noon)
+    st.battles_remaining = 0
+    free = pb.RefreshEventBattleLimitRequest(event_content_id=e.content_id, use_free_club_support=True)
+    assert (await member.call_raw("refresh_battle_limit", free)).response_code == pb.BAD_REQUEST  # nothing asked
+    await member.call("request_club_support", pb.RequestClubSupportRequest(
+        support_request_type=pb.CLUB_SUPPORT_REQUEST_SCHEDULED_EVENT_ATTEMPT), pb.RequestClubSupportResponse)
+    club = clubs.load_club(game, HOME_CLUB)
+    for s in club.support_requests:
+        if s.owner.id == USER_ID:
+            s.created_timestamp -= clubs.AI_SUPPORT_DELAY_S + 1
+    clubs.save_club(game, club)
+    await member.call("get_club", pb.ClubRequest(id=HOME_CLUB), pb.ClubResponse)  # members answer
+    res = await member.call("refresh_battle_limit", free, pb.RefreshEventBattleLimitResponse)
+    assert res.status.battles_remaining == 1 and res.status.battle_limit_refreshed_count == 0
+    assert (await member.call_raw("refresh_battle_limit", free)).response_code == pb.BAD_REQUEST  # claimed already
+    again = await member.call_raw("request_club_support", pb.RequestClubSupportRequest(
+        support_request_type=pb.CLUB_SUPPORT_REQUEST_SCHEDULED_EVENT_ATTEMPT))
+    assert again.response_code == pb.BAD_REQUEST  # once a day (gamedata clubSupport maxRequestPerDay 1)

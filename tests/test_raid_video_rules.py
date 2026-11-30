@@ -195,29 +195,37 @@ async def _win_ursula_tier_1(member, game) -> pb.RaidStatus:
 
 
 async def test_multiplayer_raid_cooldown_after_a_won_tier(member, server):
-    """Multiplayer (no_cooldowns off): after a won tier the raid shows a ~2 day countdown (measured
-    on the device: 1d 23h) and cannot be started again until then; single-player keeps no cooldown."""
+    """Multiplayer (no_cooldowns off): after a won tier 1-5 the raid shows a ~1 day countdown and cannot be started
+    again until then; single-player keeps no cooldown."""
     game = _game(server)
     _train_squad(member, game)
     _cooldowns_on(game)
     st = await _win_ursula_tier_1(member, game)
     assert st.current_state == pb.FINISHED
-    assert st.end_time - int(time.time()) > raids.COOLDOWN_S - 60
+    assert raids.COOLDOWN_S - 60 < st.end_time - int(time.time()) <= raids.COOLDOWN_S
     _fund(game, CLUB_ID, raids.URSULA, 0)
     env = await member.call_raw("start_raid", pb.StartRaidRequest(raid_id=raids.URSULA, tier_index=0))
     assert env.response_code == pb.RAID_REQUIREMENT_FAILED_ERROR
     state = raids.load_state(game, CLUB_ID, raids.URSULA)
-    state["cooldown_end"] = int(time.time()) - 1  # two days later
+    state["cooldown_end"] = int(time.time()) - 1  # a day later
     raids.save_state(game, CLUB_ID, raids.URSULA, state)
     s = await _start(member, raids.URSULA, 0)
     assert s.current_state == pb.IN_PROGRESS
+
+
+def test_heroic_rests_two_days_the_other_tiers_one():
+    """Heroic: two days (1d 23h right after a heroic win, measured on the device); tiers 1-5: one day. Every raid,
+    its last tier is the heroic one."""
+    for info in raids.RAIDS.values():
+        assert [raids.cooldown_s(info, t) for t in range(info.tiers)] == [86400] * (info.tiers - 1) + [2 * 86400]
 
 
 async def test_single_player_has_no_raid_cooldown(member, server):
     game = _game(server)
     _train_squad(member, game)
     st = await _win_ursula_tier_1(member, game)
-    assert st.current_state == pb.FINISHED
-    assert st.end_time <= int(time.time())  # no cooldown countdown (RAID_ON_COOLDOWN) on the raid screen
+    # no cooldown: the won raid goes out as UNSTARTED (START RAID), not as FINISHED (the client's on-cooldown state,
+    # whose countdown would have run out already: tests/test_raid_screen.py)
+    assert st.current_state == pb.UNSTARTED and not st.end_time
     _fund(game, CLUB_ID, raids.URSULA, 0)
     assert (await _start(member, raids.URSULA, 0)).current_state == pb.IN_PROGRESS

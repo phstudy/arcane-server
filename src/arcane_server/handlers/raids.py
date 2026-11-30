@@ -133,10 +133,17 @@ AI_HEALTH_FLOOR = 0.01  # the server-played damage stops at 1% overall health: t
 # leaderboard_expiry_time is the month's last second (1606809599 = 2020-11-30 23:59:59 PST;
 # 1633071599 = 2021-09-30 23:59:59 PDT; measured on the device). On the game calendar (clock.py).
 LEADERBOARD_TZ = "America/Los_Angeles"
-# After a won tier the raid cannot be started again for this long: a 1d 23h timer on the raid screen right after a
-# heroic win (measured on the device, 2020-11). Forfeiting does not trigger it (since 2020-11-11). Only with
-# cooldowns on (config.Toggles.no_cooldowns off: multiplayer).
-COOLDOWN_S = 2 * 86400
+# After a won tier the raid cannot be started again for a while: two days after the heroic tier (a 1d 23h timer on the
+# raid screen right after a heroic win, measured on the device, 2020-11), one day after tiers 1-5 (a community raid
+# planner of 2020-11: days to beat a tier + 1, + 2 for heroic). Forfeiting does not trigger it (since 2020-11-11).
+# Only with cooldowns on (config.Toggles.no_cooldowns off: multiplayer).
+COOLDOWN_S = 86400
+HEROIC_COOLDOWN_S = 2 * 86400
+
+
+def cooldown_s(info: "RaidInfo", tier: int) -> int:
+    """How long the raid rests after tier `tier` (0-based) was won."""
+    return HEROIC_COOLDOWN_S if tier == info.tiers - 1 else COOLDOWN_S
 FORFEIT_REFUND_PERCENT = 0  # a forfeit returns no raid tickets
 MAX_SQUAD = 5
 # Raid chest draws (one Ursula heroic chest, 2020-11, 20 cards, measured on the device): the content's "(Chance)"
@@ -277,6 +284,11 @@ class RaidInfo:
     # (STANDARD) or per battle (NON_SEQUENTIAL), on every tier. Ursula's phase 4 title key says HEROIC, but Big Ursula
     # is fought on every tier (estimate), so it is shown on every tier too.
     phases: tuple[str, ...] = ()
+    # The raid complete cinematic before the reward chest (the client shows the scene, then the cinematic in it, and
+    # skips it when either is empty): the final boss's defeat, in the scene of the battle's last phase. Only Ursula
+    # and Genie Jafar have one in the client (cin_raid_*_defeat; no Titans one).
+    reward_cinematic: str = ""
+    reward_cinematic_environment: str = ""
 
     def spec(self, tier: int) -> TierSpec:
         return self.tier_specs[tier]
@@ -301,7 +313,10 @@ RAIDS: dict[int, RaidInfo] = {
                      # of it). The heroic battles of early 2021 and 2023 carry those numbers, so the
                      # heroic was raised to tier 5's later; whether tier 5 changed with it is not known.
                      original_tiers=frozenset({4}),
-                     phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03", "HEROIC_PHASE_04")),
+                     phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03", "HEROIC_PHASE_04"),
+                     # Big Ursula's defeat (the heroic battle's exit cinematic), in her phase-4 scene
+                     reward_cinematic="cin_raid_ursula_big_defeat/raid_ursula_big_defeat",
+                     reward_cinematic_environment="env_ursula_battle/env_ursula_battle"),
     TITANS: RaidInfo(TITANS, "TITAN", pb.NON_SEQUENTIAL, 5, 2945256041493145, 2114813040219031, 107735340224581, TITAN_XP_DIVISORS, 4,
                      "raids_titans/raid_titans_banner", "raids_titans/titans_homescreen",
                      "env_mount_olympus_lobby/env_mount_olympus_lobby", "icons_inventory_currency/raid_titans_xp",
@@ -319,7 +334,11 @@ RAIDS: dict[int, RaidInfo] = {
                     # 9+ (the known heroic: 90, gear 10, abilities 5). Ability levels of tiers 1-5: ours (1..5).
                     template_levels=(35, 50, 65, 75, 85, 90), tier_gear=(3, 5, 7, 8, 9, 10),
                     tier_ability_levels=(1, 2, 3, 4, 5, 5),
-                    phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03")),
+                    phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03"),
+                    # the Genie's defeat (the battle's own exit cinematic is cin_exit_cinematic_jafar_genie, the same
+                    # rig; this one is used nowhere else), in the genie phase's scene
+                    reward_cinematic="cin_raid_genie_jafar_defeat/raid_genie_jafar_defeat",
+                    reward_cinematic_environment="env_jafar_phase_3/env_jafar_phase_3"),
 }
 
 
@@ -689,6 +708,7 @@ def derived_template(gd: Any, info: RaidInfo, t: Template, tier: int) -> Templat
                                           info.tier_ability_levels[tier] / info.tier_ability_levels[t.tier]))
             u.level = level
             u.health = max(1, int(u.health * factor))
+            u.power_rating = bb.template_power_rating(gd, u)
     enemy.player_level = level
     return Template(t.response, bs, tier)
 
@@ -710,7 +730,7 @@ def ability_level(known: int, scale: float) -> int:
 def _rescaled_boss(gd: Any, u: B.Unit, level: int, gear_tier: int, ability_scale: float) -> B.Unit:
     """Known boss `u` at another level / gear tier: offense, defense and health move along the gamedata minion stat
     curve (battle_bootstrap.MINION_REFERENCE_UNIT; recovery with health), ability values that are a multiple of a
-    stat with it, power rating with offense; its abilities (not its summons') at ability_level(their level, scale)."""
+    stat with it; its abilities (not its summons') at ability_level(their level, scale)."""
     old = bb.enemy_stats(gd, bb.MINION_REFERENCE_UNIT, u.level, u.rarity, u.gear_tier)
     new = bb.enemy_stats(gd, bb.MINION_REFERENCE_UNIT, level, u.rarity, gear_tier)
     ratio = {k: new[k] / old[k] for k in ("offense", "defense", "health")}
@@ -721,7 +741,6 @@ def _rescaled_boss(gd: Any, u: B.Unit, level: int, gear_tier: int, ability_scale
     for k, r in ratio.items():
         setattr(out, k, max(1, round(stats[k] * r)) if stats[k] else 0)
     out.gear_tier = gear_tier
-    out.power_rating = round(u.power_rating * ratio["offense"])
     for a in out.abilities:
         a.level = ability_level(a.level, ability_scale)
         for i, v in enumerate(a.balance_vars):
@@ -959,12 +978,29 @@ def _tick(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], now: int
         _mail(game, club_id, info, st, "expired", now)
 
 
+def tier_name_key(info: RaidInfo, tier: int) -> str:
+    """The tier's name as the raid's reward screens show it (TIER 3, HEROIC TIER)."""
+    return f"{info.reward_tier_key}_{_tier_label(info, tier)}"
+
+
+def _raid_won_line(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], now: int) -> None:
+    """CLUB_ADMIN_MSG_RAID_WON: the raid and tier, its MVP (most damage) and their raid XP. The XP is the run's
+    damage at the tier's divisor (each battle's XP is floored, so the real sum can be a few points lower)."""
+    damage = st.get("damage") or {}
+    mvp = max(damage.items(), key=lambda x: x[1], default=None)
+    who = clubs.member_player(game, mvp[0]) if mvp else None
+    name = who.username if who is not None else ""
+    xp = info.xp_earned(st["tier"], mvp[1]) if mvp else 0
+    clubs.post_system_message(game, club_id, "CLUB_ADMIN_MSG_RAID_WON", f"RAID_{info.key}_NAME",
+                              tier_name_key(info, st["tier"]), name, str(xp), localized=frozenset({0, 1}), now=now)
+
+
 def _finish(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], now: int) -> None:
     st["state"] = pb.FINISHED
     st["won"] = True
     st["finished"] = now
     if not game.settings.toggles.no_cooldowns:
-        st["cooldown_end"] = now + COOLDOWN_S
+        st["cooldown_end"] = now + cooldown_s(info, st["tier"])
     if st["tier"] == info.tiers - 2:  # the tier before heroic
         if info.heroic_final_bosses:
             # RAID_REQUIREMENT_TITAN_HEROIC: win tier 4 with each of the four titans as the final one
@@ -974,7 +1010,7 @@ def _finish(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], now: i
                 st["unlocked"] = info.tiers
         else:  # RAID_REQUIREMENT_URSULA_HEROIC: complete tier 5
             st["unlocked"] = info.tiers
-    clubs.post_system_message(game, club_id, f"Raid tier {st['tier'] + 1} defeated!", now)
+    _raid_won_line(game, club_id, info, st, now)
     # RAID_*_SHOWCASE_FOOTER (members at the raid start earn it): every such member who meets the character
     # requirements gets the chest, whether they fought or not.
     started = set(st.get("members") or [])
@@ -1000,7 +1036,7 @@ def _finish(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], now: i
 
 
 def on_cooldown(game: Game, st: dict[str, Any], now: int) -> bool:
-    """The raid was won less than COOLDOWN_S ago (cooldowns on only)."""
+    """The raid's last won tier rests (cooldown_s) until cooldown_end (cooldowns on only)."""
     return not game.settings.toggles.no_cooldowns and st["state"] == pb.FINISHED and st.get("cooldown_end", 0) > now
 
 
@@ -1061,9 +1097,16 @@ def raid_status(game: Game, club_id: str, player_id: str, info: RaidInfo, st: di
         return s
     s.attempt_id, s.start_time, s.end_time = st["attempt_id"], st["start"], st["end"]
     if st["state"] == pb.FINISHED:
-        # the client shows a finished raid whose end_time is still ahead as on cooldown with a timer (seen on the
-        # emulator): the cooldown end while there is one, else when the raid ended (no countdown)
-        s.end_time = st["cooldown_end"] if on_cooldown(game, st, now) else min(int(st["end"]), st.get("finished", now))
+        # The client's FINISHED is "on cooldown": its raid screen always shows the cooldown countdown to end_time and
+        # reloads itself as soon as a shown countdown has run out (matches the client). A finished raid off cooldown
+        # (won without cooldowns, after the cooldown, forfeited, expired) is therefore sent as UNSTARTED, startable
+        # again; FINISHED with a past end_time reloaded the raid screen over and over. Health and stages stay for the
+        # battle-progress screen.
+        if on_cooldown(game, st, now):
+            s.end_time = st["cooldown_end"]
+        else:
+            s.current_state = pb.UNSTARTED
+            s.ClearField("end_time")
     s.current_health = overall_health(st)
     if st["state"] == pb.IN_PROGRESS:
         s.currently_active_tier_index = st["tier"]
@@ -1201,7 +1244,8 @@ def _start(session: Session, c: Ctx, tier: int) -> pb.InventoryDelta:
               damage={}, last_tick=c.now, won=False, fallen=[],
               members=[m.public_id for m in clubs.club_members(game, c.club_id)])
     save_state(game, c.club_id, info.id, st)
-    clubs.post_system_message(game, c.club_id, f"{session.player.username} started raid tier {tier + 1}", c.now)
+    clubs.post_system_message(game, c.club_id, "CLUB_ADMIN_MSG_RAID_STARTED", session.player.username,
+                              tier_name_key(info, tier), f"RAID_{info.key}_NAME", localized=frozenset({1, 2}), now=c.now)
     _mail(game, c.club_id, info, st, "started", c.now)
     return pb.InventoryDelta()
 
@@ -1262,7 +1306,8 @@ async def forfeit_raid(session: Session, req: pb.ForfeitRaidRequest) -> pb.Forfe
         clubs.club_inventory_add(session.game, c.club_id, c.info.ticket, refund)
     c.st.update(state=pb.FINISHED, won=False, finished=c.now)
     save_state(session.game, c.club_id, c.info.id, c.st)
-    clubs.post_system_message(session.game, c.club_id, f"{session.player.username} forfeited the raid", c.now)
+    clubs.post_system_message(session.game, c.club_id, "CLUB_ADMIN_MSG_RAID_FORFEITED", session.player.username,
+                              now=c.now)
     return pb.ForfeitRaidResponse(raid_status=raid_status(session.game, c.club_id, session.player.id, c.info, c.st, c.now),
                                   inventory_delta=pb.InventoryDelta())
 
@@ -1308,8 +1353,9 @@ def asset_problems(bundles: Any) -> list[str]:
     """Every raid's images and models ship with the client (an asset missing from its bundle draws nothing: an
     image path sent as the reward screen's 3D chest left its pedestal empty)."""
     return [f"raid {info.id}: missing bundle {a}" for info in RAIDS.values()
-            for a in (info.chest, info.chest_model, info.banner, info.homescreen, info.environment, info.xp_icon)
-            if a.split("/", 1)[0] not in bundles]
+            for a in (info.chest, info.chest_model, info.banner, info.homescreen, info.environment, info.xp_icon,
+                      info.reward_cinematic, info.reward_cinematic_environment)
+            if a and a.split("/", 1)[0] not in bundles]
 
 
 def content_problems(gd: Any) -> list[str]:
@@ -1474,21 +1520,28 @@ def build_battle(game: Game, c: Ctx, battle_index: int, units: list[B.Unit], spe
 
 
 def _keep_environments(bs: B, kept: list[str]) -> None:
-    """The environments of the encounters `kept` (old ids), renumbered from 0. As the content has it: environments[i] is
-    encounter i's (empty = the same as the one before), the first one and `environment` carry the map of every
-    encounter, the others no map."""
+    """The environments of the encounters `kept` (old ids), renumbered from 0, in the shape the content has:
+    environments[i] is encounter i's own scene when its map field is present, an empty entry (no map) = the same scene
+    as the one before; the first one and `environment` carry the map of every encounter, the later scenes an empty
+    map. The client treats environments[i] as a scene of its own only when its map is set (an empty one counts): only
+    then does it change the scene after encounter i - 1 and place encounter i on its spawn points (else the closest
+    earlier one's). tests/client_model.py models it."""
     encs = {e.id: e for e in bs.environment.map.encounters}
-    old = list(bs.environments)
-    resolved, prev = [], bs.environment
-    for env in old:
-        prev = env if env.prefabs else prev
-        resolved.append(prev)
+    scenes = [B.Environment()]  # scenes[0]: `environment`, for encounters before any environment with a map
+    scenes[0].CopyFrom(bs.environment)
+    scene_of = []  # old encounter index -> its scene (index into scenes)
+    for env in bs.environments:
+        if env.HasField("map"):
+            scenes.append(B.Environment())
+            scenes[-1].CopyFrom(env)
+        scene_of.append(len(scenes) - 1)
+    had_environments = bool(scene_of)
 
-    def index(enc: str) -> int:
-        return int(enc) if enc.isdigit() and int(enc) < len(old) else -1
+    def scene(enc: str) -> int:
+        return scene_of[int(enc)] if enc.isdigit() and int(enc) < len(scene_of) else 0
 
     main = B.Environment()
-    main.CopyFrom(resolved[index(kept[0])] if index(kept[0]) >= 0 else bs.environment)
+    main.CopyFrom(scenes[scene(kept[0])])
     del main.map.encounters[:]
     for n, enc in enumerate(kept):
         e = main.map.encounters.add()
@@ -1496,18 +1549,17 @@ def _keep_environments(bs: B, kept: list[str]) -> None:
             e.CopyFrom(encs[enc])
         e.id = str(n)
     bs.environment.CopyFrom(main)
-    if not old:
+    if not had_environments:
         return
     del bs.environments[:]
     bs.environments.add().CopyFrom(main)
     for before, enc in zip(kept, kept[1:]):
-        i = index(enc)
         env = bs.environments.add()
-        if i < 0:
-            continue
-        if old[i].prefabs or resolved[i] is not resolved[index(before)]:
-            env.CopyFrom(resolved[i])
-        env.ClearField("map")
+        if scene(enc) == scene(before):
+            continue  # the same scene as the encounter before: an empty entry
+        env.CopyFrom(scenes[scene(enc)])
+        env.map.Clear()
+        env.map.SetInParent()  # present but empty, as the content has it: the client's scene check
 
 
 def add_escape(u: B.Unit, percent: int) -> None:
@@ -1731,7 +1783,8 @@ def _pending_rewards(game: Game, player_id: str) -> list[pb.PendingRaidReward]:
         label = _tier_label(info, r["tier"])
         out.append(pb.PendingRaidReward(
             id=r["id"], raid_title_key=f"RAID_{info.key}_NAME", reward_model=info.chest_model,
-            tier_index=r["tier"], raid_id=info.id, cinematic_environment=info.environment,
+            tier_index=r["tier"], raid_id=info.id, cinematic_environment=info.reward_cinematic_environment,
+            cinematic_asset=info.reward_cinematic,
             title_key=f"{info.reward_tier_key}_{label}"))
     return out
 

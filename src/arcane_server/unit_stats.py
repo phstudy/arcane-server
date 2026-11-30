@@ -238,25 +238,34 @@ class UnitRules:
 
     # power rating
     def power_rating(self, unit: pb.Unit) -> int:
+        udef = self.unit_def(unit.definition_id)
+        slots = [len(t.get("slot") or []) for t in (udef.get("gearTiers") or [])] if udef else None
+        v = self.template_power_rating(unit.level, unit.rarity, unit.gear_tier, list(unit.ability_level),
+                                       sum(1 for e in unit.gear_slot_equipped if e), slots)
+        stone = self.stones.get(unit.sorcerer_stone_id) if unit.sorcerer_stone_id else None
+        if stone is not None:
+            v += stone.unit_power
+        return v
+
+    def template_power_rating(self, level: int, rarity: int, gear_tier: int, ability_levels: list[int],
+                              equipped: int = 0, tier_slots: list[int] | None = None) -> int:
+        """The client's power rating (constants.playerPowerRating): rarity, level, the pieces of every completed gear
+        tier and the equipped ones of the current tier, ability levels. `tier_slots`: pieces per gear tier (the unit's
+        gamedata gearTiers); None for a unit without a gamedata row (minions, event bosses), which has
+        GEAR_SLOTS on every tier, as measured on the device (raid, club dungeon, expedition and tower minions)."""
         pr = self.constants["playerPowerRating"]
 
         def cum(table: list[int], n: int) -> int:
             return sum(table[: n + 1])
 
-        udef = self.unit_def(unit.definition_id) or {}
-        tiers = udef.get("gearTiers") or []
         by_eq = pr["byEquipmentAtTier"]
-        v = cum(pr["byRarity"], unit.rarity) + cum(pr["byLevel"], unit.level)
-        for t in range(min(unit.gear_tier - 1, len(tiers))):
+        v = cum(pr["byRarity"], rarity) + cum(pr["byLevel"], level)
+        for t in range(gear_tier - 1 if tier_slots is None else min(gear_tier - 1, len(tier_slots))):
             if t + 1 < len(by_eq):
-                v += len(tiers[t].get("slot") or []) * by_eq[t + 1]
-        if unit.gear_tier < len(by_eq):
-            v += sum(1 for e in unit.gear_slot_equipped if e) * by_eq[unit.gear_tier]
-        v += sum(cum(pr["byAbilityLevel"], a) for a in unit.ability_level)
-        stone = self.stones.get(unit.sorcerer_stone_id) if unit.sorcerer_stone_id else None
-        if stone is not None:
-            v += stone.unit_power
-        return v
+                v += (GEAR_SLOTS if tier_slots is None else tier_slots[t]) * by_eq[t + 1]
+        if gear_tier < len(by_eq):
+            v += equipped * by_eq[gear_tier]
+        return v + sum(cum(pr["byAbilityLevel"], a) for a in ability_levels)
 
     def spell_power_rating(self, level: int) -> int:
         return sum(self.constants["playerPowerRating"]["bySpellLevel"][: level + 1])

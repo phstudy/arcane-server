@@ -32,6 +32,7 @@ dev = [
     "zxing-cpp>=3.1.1",
     "pytest-xdist>=3.8.0",
     "time-machine>=3.6.0",
+    "aiosmtpd>=1.4.6",
 ]
 
 [tool.pytest.ini_options]

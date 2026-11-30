@@ -78,11 +78,21 @@ async def test_the_served_gamedata_switches_stamps_on(client, tmp_path):
     assert stamps._read(str(tmp_path / "g.bin")).kill_switch is False  # the client's IsShowStampsFeature
 
 
+def _stamped(progress: pb.BasicStampProgressInfo) -> list[int]:
+    """The stamped slots, after checking the list has one entry per slot (0 = unstamped, all of them after the
+    stamped ones), as the client draws one slot per entry."""
+    slots = list(progress.stamped_slots)
+    assert len(slots) == progress.total_slots
+    stamped = [s for s in slots if s]
+    assert slots == stamped + [0] * (len(slots) - len(stamped))
+    return stamped
+
+
 async def test_card_of_the_month_on_store_and_home(clock, client, game):
     card = stamps.catalog(game).months[10][0]
     assert card.name == "202310_Stamp_Set_00"
     st = await _status(client)
-    assert (st.set_id, st.total_slots, list(st.stamped_slots)) == (card.id, len(card.slots), [])
+    assert (st.set_id, st.total_slots, _stamped(st)) == (card.id, len(card.slots), [])
     assert st.end_time > clock["t"]
     home = await client.call("home", pb.HomeRequest(home_stamp_status_request={}), pb.HomeResponse)
     assert home.home_stamp_status_response.stamp_progress == st
@@ -120,16 +130,16 @@ async def test_purchases_fill_the_card_and_pay_out(clock, client, game):
     res = await _buy(client, bronze)
     [info] = res.store_stamp_rewards
     assert (info.stamps_awarded_count, info.stamp_type) == (1, pb.BRONZE)
-    assert list(info.progress.stamped_slots) == [pb.BRONZE] and info.progress.set_id == card.id
+    assert _stamped(info.progress) == [pb.BRONZE] and info.progress.set_id == card.id
     check_slot_reward(info, res, special == 0, before, bronze.cost.count)
     st = await _status(client)
-    assert list(st.stamped_slots) == [pb.BRONZE]
+    assert _stamped(st) == [pb.BRONZE]
 
     # a gold purchase: three more
     before = {i: item_count(p, i) for i, *_ in stamps.SPECIAL_SLOT}
     res = await _buy(client, gold)
     [info] = res.store_stamp_rewards
-    assert info.stamps_awarded_count == 3 and list(info.progress.stamped_slots) == [pb.BRONZE] + [pb.GOLD] * 3
+    assert info.stamps_awarded_count == 3 and _stamped(info.progress) == [pb.BRONZE] + [pb.GOLD] * 3
     check_slot_reward(info, res, 1 <= special < 4, before, gold.cost.count)
     assert not info.set_reward.items and not info.cummulative_reward.items
 
@@ -137,13 +147,13 @@ async def test_purchases_fill_the_card_and_pay_out(clock, client, game):
     gold_before = item_count(p, card.cumulative_item)
     res = await _buy(client, gold)
     done, then = res.store_stamp_rewards
-    assert done.stamps_awarded_count == 1 and len(done.progress.stamped_slots) == len(card.slots)
+    assert done.stamps_awarded_count == 1 and len(_stamped(done.progress)) == len(card.slots)
     assert [(d.id, d.count) for d in done.cummulative_reward.items] == [(card.cumulative_item, card.total_tokens)]
     assert done.set_reward.items  # the chest
     assert item_count(p, card.cumulative_item) >= gold_before + card.total_tokens
     assert then.progress.set_id == nxt.id and then.stamps_awarded_count == 2
     st = await _status(client)
-    assert st.set_id == nxt.id and list(st.stamped_slots) == [pb.GOLD, pb.GOLD]
+    assert st.set_id == nxt.id and _stamped(st) == [pb.GOLD, pb.GOLD]
 
 
 async def test_no_stamps_when_the_client_hides_them_or_the_pack_never_cost_money(clock, client, game):
@@ -158,16 +168,16 @@ async def test_no_stamps_when_the_client_hides_them_or_the_pack_never_cost_money
     assert not gem_priced.stamp_type
     res = await _buy(client, gem_priced)
     assert not res.store_stamp_rewards
-    assert list((await _status(client)).stamped_slots) == []
+    assert _stamped(await _status(client)) == []
 
 
 async def test_progress_starts_over_with_the_month(clock, client, game):
     grant_item(game.player(client.public_id), GEMS, 20000)
     await _buy(client, _pack(pb.GOLD))
-    assert len((await _status(client)).stamped_slots) == 3
+    assert len(_stamped(await _status(client))) == 3
     clock["t"] = at(2023, 11, 10)
     st = await _status(client)
-    assert st.set_id == stamps.catalog(game).months[11][0].id and list(st.stamped_slots) == []
+    assert st.set_id == stamps.catalog(game).months[11][0].id and _stamped(st) == []
 
 
 async def test_chest_and_special_slot_details(clock, client, game):

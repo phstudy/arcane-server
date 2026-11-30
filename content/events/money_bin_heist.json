@@ -3,7 +3,7 @@
   "contentId": "5612093870412260",
   "name": "ST_202004_Gold_META_NAME",
   "description": "ST_202004_Gold_META_DESC",
-  "image": "icons_scheduled_events_sorcerers_trials/st_gold_meta_layer",
+  "image": "icons_scheduled_events_sorcerers_trials/st_gold_meta_layer_scrooge",
   "sortOrder": "2200",
   "showcaseItems": [
    "13"
@@ -35,7 +35,7 @@
     "contentId": "5530365053424712",
     "name": "ST_202004_Gold_A_NAME",
     "description": "ST_202004_Gold_A_DESC",
-    "image": "icons_scheduled_events_sorcerers_trials/st_gold_meta_layer_scrooge",
+    "image": "icons_scheduled_events_sorcerers_trials/st_gold_meta_layer",
     "sortOrder": "100",
     "battleLimit": "2",
     "marqueeImage": "icons_scheduled_events_sorcerers_trials/Event_portal_st_gold",

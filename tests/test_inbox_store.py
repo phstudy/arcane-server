@@ -81,7 +81,7 @@ async def test_new_player_gets_claimable_welcome_message(client, quiet):
     attachments = {a.id: a.count for a in msg.attachments}
     assert attachments[GEMS] > 0
 
-    gems_before = item_count(player_of(client), GEMS)
+    gems_before, level_before = item_count(player_of(client), GEMS), player_of(client).level
     await client.call("mark_inbox_message_as_read", pb.InboxMarkAsReadRequest(message_id=msg.id), pb.InboxMarkAsReadResponse)
     assert inbox_store.unread_inbox_count(game_of(client), client.public_id) == 0
     res = await client.call(
@@ -89,6 +89,9 @@ async def test_new_player_gets_claimable_welcome_message(client, quiet):
     )
     assert delta_map(res.inventory_delta) == attachments
     assert item_count(player_of(client), GEMS) == gems_before + attachments[GEMS]
+    # its player XP levels the player up right away, as a battle's does (it used to wait for the next battle)
+    assert attachments[inbox_store.PLAYER_XP] == 100
+    assert res.inventory_delta.player_level_up.player_level == player_of(client).level > level_before
     # persisted, not just cached
     assert item_count(game_of(client).db.load_player(client.public_id), GEMS) == gems_before + attachments[GEMS]
 
@@ -153,7 +156,7 @@ async def test_store_has_no_timed_offers_or_iap_ids(client, quiet):
     store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
     assert store.tabs
     for t in store.tabs:
-        assert t.showcase_items
+        assert t.showcase_items or t.id == inbox_store.VIP_TAB_ID  # (the VIP layout shows none: test_vip.py)
         if t.id in (special_offers.TAB_ID, login_calendars.TAB_ID):
             continue  # the rotating special offers / the login calendars on offer (their own tests) expire
         for it in list(t.items) + list(t.showcase_items):
@@ -540,12 +543,15 @@ def test_daily_quests_match_the_official_server():
         if a is None:
             continue
         mine = inbox_store._quest_activity(q, 1, 70)
+        if q.kind == "grand_energy":  # the known value is from before 2021-10 (3 battles); now an energy amount (ours)
+            mine.required_value = a.required_value
         assert (mine.name, mine.type, mine.required_value, mine.sort_order, mine.deep_link_location) == (
             a.name, a.type, a.required_value, a.sort_order, a.deep_link_location), q.kind
         assert list(mine.rewards) == list(a.rewards), q.kind
         checked.add(q.kind)
-    # only DAILY_COMPLETE_ARENA and three optional quests have no reference values
-    assert {q.kind for q in ours.values()} - checked == {"pvp_battle", "pvp_win", "ascension_battle", "inferno_energy_gift"}
+    # only DAILY_COMPLETE_ARENA and four optional quests have no reference values
+    assert {q.kind for q in ours.values()} - checked == {"pvp_battle", "pvp_win", "ascension_energy", "inferno_energy",
+                                                          "inferno_energy_gift"}
     login = ours[1795859485178540]
     assert (login.sort_order, login.deep_link_location) == (55, 14)
     expedition = next(q for q in inbox_store.OPTIONAL_QUESTS if q.kind == "expedition_battle")
@@ -704,3 +710,80 @@ def test_a_mail_must_fill_every_placeholder_of_its_texts(server):
     with pytest.raises(RuntimeError, match="given 2"):
         send_inbox_message(game, "P1", **keys, additional_parameters=["a", "b"])
     send_inbox_message(game, "P1", **keys, additional_parameters=["Player1"])
+
+
+# --- lifetime packs, Passholder XP packs ---------------------------------------------------------------------------
+
+T0 = 1_800_000_000  # a fixed game time (the 2020 packs are permanent, no event window needed)
+LIFETIME_PACKS = {2975950631570213: "STORE_ITEM_BUZZ_OUTFIT_NAME", 4829234578658716: "STORE_ITEM_TS2_BUZZ_NAME",
+                  3076080180854682: "STORE_ITEM_TS2_WOODY_NAME", 6511292886996159: "STORE_ITEM_TS2_JESSIE_NAME"}
+WOODY = 3076080180854682
+XP_PACKS = ("STORE_ITEM_PASSHOLDER_XP_SMALL_NAME", "STORE_ITEM_PASSHOLDER_XP_MEDIUM_NAME",
+            "STORE_ITEM_PASSHOLDER_XP_LARGE_NAME")
+
+
+def all_store_items(store: pb.StoreResponse) -> dict[int, pb.StoreItem]:
+    return {it.id: it for t in store.tabs for it in [*t.items, *(x for s in t.shelves for x in s.items)]}
+
+
+def limits(it: pb.StoreItem) -> list[tuple[int, int, int]]:
+    return [(d.granularity, d.count, d.remaining_purchases) for d in it.purchase_limits.purchase_data]
+
+
+async def test_lifetime_packs_are_once_per_account(client, monkeypatch):
+    """The 2020 packs limited to one per account keep that limit (they reset daily before, so a 50-token character
+    bundle could be bought every day)."""
+    monkeypatch.setattr(inbox_store, "_now", lambda: T0)
+    items = all_store_items(await client.call("store", pb.StoreRequest(), pb.StoreResponse))
+    assert {i: items[i].name_key for i in LIFETIME_PACKS} == LIFETIME_PACKS
+    for i in LIFETIME_PACKS:
+        assert limits(items[i]) == [(pb.LIFETIME_PURCHASE_LIMIT_GRANULARITY, 0, 1)]
+    give(client, GEMS, 10 * items[WOODY].cost.count)
+    res = await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=WOODY), pb.BuyStoreItemResponse)
+    assert [(d.count, d.remaining_purchases) for d in res.purchase_limits.purchase_data] == [(1, 1)]
+    again = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=WOODY))
+    assert again.response_code == pb.BAD_REQUEST
+    monkeypatch.setattr(inbox_store, "_now", lambda: T0 + 3 * 86400)  # days later: still used up
+    items = all_store_items(await client.call("store", pb.StoreRequest(), pb.StoreResponse))
+    assert limits(items[WOODY]) == [(pb.LIFETIME_PURCHASE_LIMIT_GRANULARITY, 1, 1)]
+    again = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=WOODY))
+    assert again.response_code == pb.BAD_REQUEST
+
+
+async def test_lifetime_pack_bought_while_it_reset_daily_counts(client, monkeypatch):
+    """Bought before 2026-11-30, when the limit was served per day: only that day's count (day_count) was stored; it
+    counts as the one purchase."""
+    from arcane_server.rpc import Session
+
+    monkeypatch.setattr(inbox_store, "_now", lambda: T0)
+    session = Session(client.public_id, game_of(client))
+    state = inbox_store._load_state(session.game, session.public_id)
+    state.setdefault("day_count", {})[str(WOODY)] = {"day": 0, "n": 1}  # the old record
+    inbox_store._save_state(session.game, session.public_id, state)
+    items = all_store_items(await client.call("store", pb.StoreRequest(), pb.StoreResponse))
+    assert limits(items[WOODY]) == [(pb.LIFETIME_PURCHASE_LIMIT_GRANULARITY, 1, 1)]
+    give(client, GEMS, 10 * items[WOODY].cost.count)
+    res = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=WOODY))
+    assert res.response_code == pb.BAD_REQUEST
+
+
+async def test_passholder_xp_packs_once_per_season(client, monkeypatch):
+    """Every Passholder XP pack size: one per passholder season run (the original sold them for real money without a
+    limit), again in the next season."""
+    monkeypatch.setattr(inbox_store, "_now", lambda: T0)
+    items = all_store_items(await client.call("store", pb.StoreRequest(), pb.StoreResponse))
+    packs = {it.name_key: it for it in items.values() if it.name_key in XP_PACKS}
+    assert set(packs) == set(XP_PACKS) and all(P.is_xp_pack(it) for it in packs.values())
+    give(client, GEMS, 100_000)
+    for it in packs.values():
+        assert limits(it) == [(P.XP_PACK_GRANULARITY, 0, 1)]
+        res = await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=it.id), pb.BuyStoreItemResponse)
+        assert limits(res) == [(P.XP_PACK_GRANULARITY, 1, 1)]
+        again = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=it.id))
+        assert again.response_code == pb.BAD_REQUEST
+    nxt = P.current_slot(game_of(client), T0).end + 1  # the next season run
+    monkeypatch.setattr(inbox_store, "_now", lambda: nxt)
+    items = all_store_items(await client.call("store", pb.StoreRequest(), pb.StoreResponse))
+    for it in packs.values():
+        assert limits(items[it.id]) == [(P.XP_PACK_GRANULARITY, 0, 1)]
+        await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=it.id), pb.BuyStoreItemResponse)

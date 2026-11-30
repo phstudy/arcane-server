@@ -767,6 +767,23 @@ async def test_new_contests_milestones_and_boards(client, clock):
     assert client.public_id in ids and set(ids) <= {m.public_id for m in members}
     scores = [m.amount_earned for m in table.club_members]
     assert scores == sorted(scores, reverse=True) and all(s > 0 for s in scores)
+    # a club row of the contest's club board opens the club contribution popup: get_event_milestone_contributions
+    # {the contest's personal milestone table, that club} (it answered nothing for a contest)
+    contrib = await client.call("get_event_milestone_contributions", pb.GetEventMilestoneContributionsRequest(
+        reward_table_id=run.kind.table_id, club_id=cid), pb.GetEventMilestoneContributionsResponse)
+    assert list(contrib.club_members) == list(table.club_members)
+    # a leaderboard-only club (on the boards, with no members) opens too: get_club gives its
+    # name and badge, invite only, no roster; its contribution list is empty (get_club refused it: popup failed)
+    board = await client.call("get_leaderboard_challenge_club_leaderboard",
+                              pb.GetLeaderboardChallengeClubLeaderboardRequest(leaderboard_challenge=ident(run)),
+                              pb.GetLeaderboardChallengeClubLeaderboardResponse)
+    only = next(e for e in board.entries if clubs.load_club(g, e.id) is None)
+    got = (await client.call("get_club", pb.ClubRequest(id=only.id), pb.ClubResponse)).club
+    assert (got.id, got.name, got.settings.avatar_id) == (only.id, only.name, only.avatar_id)
+    assert got.settings.invite_policy == pb.INVITE_ONLY_INVITE_POLICY and not got.roster
+    empty = await client.call("get_event_milestone_contributions", pb.GetEventMilestoneContributionsRequest(
+        reward_table_id=run.kind.table_id, club_id=only.id), pb.GetEventMilestoneContributionsResponse)
+    assert not empty.club_members
 
 
 async def test_ended_runs_settle_from_the_stored_rows(client, clock):

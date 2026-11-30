@@ -67,13 +67,16 @@ class Dialect:
     slot_abilities: str  # `this.<unit_data>.<slot_abilities>[this.<slot>]`: a unit's bootstrap abilities by slot
     # what an ability does to its target (ability_target)
     target: str  # `<target>(){return this.context.<...>}`: the ability's target (the Ability.target_* flags pick it)
+    targets: str  # every unit the ability's target flags allow (self / allies / enemies), e.g. all enemies
     damage: tuple[str, ...]  # `<damage>(t,n){return this.<damage>(t,new <...>(n))}`: deal damage to a unit
+    heal: tuple[str, ...]  # the other wrapper of that shape: heal a unit
     apply_effect: str  # `<apply_effect>(t,n){return t.<...>(this,n,...)}`: put an effect on a unit
     effect_kind: str  # `<effect_kind>()`: an effect's kind, `return <kinds>.<harmful>` / `<kinds>.<helpful>`
     kinds: str  # ... the kinds
     harmful: str  # ... the kind that tenacity resists
     helpful: str  # ... the helpful kind
     team_of: str  # `<team_of>(n,t)`: the units next to a unit in its own team's formation (and the unit itself if t)
+    basic_orders: tuple[str, ...]  # `<order>(context,n)`: a unit uses its basic attack on n (its slot 0 cast at n)
 
 
 def _most(pattern: str, src: str, what: str):
@@ -112,8 +115,14 @@ def dialect(src: str) -> Dialect:
     pn = _most(rf"this\.{i}=n,this\.({i})=i,this\.{i}={i}\.{i}\(\),this\.source=t", src, "the ability context")
     target = _most(rf"prototype\.({i})=function\(\)\{{return this\.context\.{re.escape(pn)}\}}", src,
                    "the ability target getter")
+    targets = _most(rf"prototype\.({i})=function\(\)\{{var n=this,i=new {i};return i\.{i}=!0,i\.{i}=!0,{i}\.{i}\("
+                    rf"function\(t\)\{{return n\.{i}\(t,i\)\}}\)\}}", src, "the units an ability's flags allow")
     damage = _most(rf"prototype\.({i})=function\(t,n\)\{{return this\.({i})\(t,new {i}\(n\)\)\}},t\.prototype\.\2=",
                    src, "the damage calls")
+    wrappers = set(re.findall(rf"prototype\.({i})=function\(t,n\)\{{return this\.({i})\(t,new {i}\(n\)\)\}}", src))
+    heal = next(iter(wrappers - {damage}), None)
+    if len(wrappers) != 2 or heal is None:
+        raise ValueError("battle script: cannot find the heal calls")
     apply_effect = _most(rf"prototype\.({i})=function\(t,n\)\{{return t\.{i}\(this,n,this\.{i}\(\)\)\}}", src,
                          "the effect call")
     effect_kind, kinds, harmful = _most(rf"n&&i\.({i})\(\)==({i})\.({i})&&this\.", src, "the harmful effect kind")
@@ -122,9 +131,14 @@ def dialect(src: str) -> Dialect:
     helpful = next(k for k in kind_values if k != harmful)
     team_of = _most(rf"prototype\.({i})=function\(n,t\)\{{var i=\[\];return\(t=void 0===t\?!1:t\)&&i\.push\(n\)",
                     src, "the formation neighbours")
+    orders = tuple(sorted({m for m, _ in re.findall(
+        rf"prototype\.({i})=function\(t,n\)\{{var [^{{}}]*?\(({i})=this\.{re.escape(own)}\(0\)\)[^{{}}]*?"
+        rf"this\.{re.escape(battle)}\.{i}\(this\.{i},\2,n,", src)}))
+    if not orders:
+        raise ValueError("battle script: cannot find the basic attack orders")
     return Dialect(factory, extend, parser_of, slot_data, ability_parser, parse, names, passive,
-                   max(proj, key=lambda n: bases[n]), switch, own, *tpl, by_slot, target, damage, apply_effect,
-                   effect_kind, kinds, harmful, helpful, team_of)
+                   max(proj, key=lambda n: bases[n]), switch, own, *tpl, by_slot, target, targets, damage, heal,
+                   apply_effect, effect_kind, kinds, harmful, helpful, team_of, orders)
 
 
 def _num(s: str) -> int:
@@ -288,6 +302,47 @@ def spawn_slots(src: str, definition_id: int) -> frozenset[int]:
     return frozenset(out)
 
 
+def _class_ids(src: str, cls: str) -> frozenset[int]:
+    """Definition ids the unit factory builds as `cls` (`case <id>:return new C(<cls>,...`)."""
+    factory = re.escape(dialect(src).factory)
+    return frozenset(_num(v) for v in re.findall(rf"case (0x[0-9a-f]+|\d+):return new {factory}\({re.escape(cls)},", src))
+
+
+@cache
+def spawn_stat_sources(src: str, definition_id: int) -> dict[int, frozenset[int]]:
+    """Spawn slot -> the unit definitions whose stats the spawned unit gets, where the script says so: the slot's
+    ability calls the summoner's stat copier (`r instanceof <summoner>&&(t=r.<copy>(<template>,..))`), which fills
+    the template's stats from fields (`.f=this.<field>*n`) the summoner reads off the first unit of one class on the
+    field (`!this.<holder>&&i instanceof <class>&&(this.<holder>=i`, `this.<field>=this.<holder>.<stats>().f`).
+    Without such a unit the copier returns nothing and the slot spawns nothing, so the summoned script minion of the
+    slot (script_minions.SUMMONS) is that class. E.g. the Cave Statue: slot 1 copies the Menacing Cave Guardian, slot 2
+    the Golden one; the Guardian Lair Jafar's slot 3 a Vicious Cobra. Slots spawning another way (the unit class reading a slot's template) are absent."""
+    i = _ID
+    uc = unit_class(src, definition_id)
+    if uc is None:
+        return {}
+    chain = _chain(src, uc[0])
+    owner_src = "".join(_body(src, c) for c in chain)
+    out: dict[int, frozenset[int]] = {}
+    for slot, s in ability_slots(src, definition_id).items():
+        if not s.cls or slot not in spawn_slots(src, definition_id):
+            continue
+        body = "".join(_body(src, c) for c in _chain(src, s.cls))
+        found: set[int] = set()
+        for owner, method in re.findall(rf"instanceof ({i})&&(?:{i}&&)?\(t={i}\.({i})\({i},", body):
+            if owner not in chain:
+                continue
+            m = re.search(rf"prototype\.{re.escape(method)}=function\(t,n\)\{{(.{{0,600}}?)\}},", owner_src)
+            field = m and re.search(rf"\)\.{i}=this\.({i})\*n", m.group(1))
+            holder = field and re.search(rf"this\.{re.escape(field.group(1))}=this\.({i})\.{i}\(\)\.{i}", owner_src)
+            cls = holder and re.search(rf"instanceof ({i})&&\(this\.{re.escape(holder.group(1))}={i}", owner_src)
+            if cls:
+                found |= _class_ids(src, cls.group(1))
+        if found:
+            out[slot] = frozenset(found)
+    return out
+
+
 def basic_is_projectile(src: str, ability_class: str) -> bool:
     """Basic attacks extend the melee base (walks up and hits) or Dialect.projectile_base (launches a projectile)."""
     return _parent(src, ability_class) == dialect(src).projectile_base
@@ -326,21 +381,116 @@ def _scope_end(body: str, pos: int) -> int:
 
 
 @cache
+def _split_args(text: str) -> tuple[list[str], int]:
+    """The top-level comma-separated arguments of a call whose `(` is just before `text`, and the index of its `)`."""
+    args, depth, start = [], 0, 0
+    for i, ch in enumerate(text):
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                args.append(text[start:i].strip())
+                return [a for a in args if a], i
+            depth -= 1
+        elif ch == "," and depth == 0:
+            args.append(text[start:i].strip())
+            start = i + 1
+    return [], len(text)
+
+
+NO_VALUE = {"void 0", "null", "undefined", "!1", "0", ""}  # a payload argument that carries nothing
+
+
+@cache
+def _deliverers(src: str) -> dict[str, frozenset[tuple[int, int | None]]]:
+    """Methods that end in damage on one of their arguments: name -> (unit position, payload position or None when
+    the damage is the method's own). The damage calls (Dialect.damage) and every method that passes its own parameters
+    on to such positions, followed to a fixed point: a projectile launch damages the unit it is aimed at when it lands,
+    if it carries a damage payload (a launch without one only plays its landing callback, e.g. a heal)."""
+    d = dialect(src)
+    out: dict[str, set[tuple[int, int | None]]] = {name: {(0, 1)} for name in d.damage}
+    methods = []
+    for m in re.finditer(rf"prototype\.({_ID})=function\(([^)]*)\)\{{", src):
+        params = [x.strip() for x in m.group(2).split(",") if x.strip()]
+        if params:
+            methods.append((m.group(1), params, src[m.end():_scope_end(src, m.end())]))
+    changed = True
+    while changed:
+        changed = False
+        names = "|".join(map(re.escape, out))
+        for name, params, body in methods:
+            selves = {"this", *re.findall(rf"(?<![\w$.])({_ID})=this(?![\w$.(])", body)}
+            # a parameter assigned again (here or in a closure: `t=e()`) no longer stands for the caller's argument
+            kept = [x for x in params if not re.search(rf"(?<![\w$.=!<>]){re.escape(x)}=(?!=)", body)]
+            for c in re.finditer(rf"(?<![\w$])({_ID})\.({names})\(", body):
+                if c.group(1) not in selves:
+                    continue
+                args, _ = _split_args(body[c.end():])
+                for t, pay in list(out[c.group(2)]):
+                    if pay is not None and pay < len(args) and args[pay] in params and args[pay] not in kept:
+                        continue
+                    if t >= len(args) or args[t] not in params:
+                        continue
+                    if pay is None:
+                        mine = None
+                    elif pay >= len(args) or args[pay] in NO_VALUE:
+                        continue  # carries no payload: no damage
+                    else:
+                        mine = params.index(args[pay]) if args[pay] in params else None
+                    pair = (params.index(args[t]), mine)
+                    if pair not in out.setdefault(name, set()):
+                        out[name].add(pair)
+                        changed = True
+    return {k: frozenset(v) for k, v in out.items()}
+
+
+def _delivers_to(args: list[str], v: str, pairs: frozenset[tuple[int, int | None]]) -> bool:
+    """A call with `args` damages `v` (one of its (unit, payload) positions holds `v` and a payload)."""
+    return any(t < len(args) and args[t] == v and (pay is None or (pay < len(args) and args[pay] not in NO_VALUE))
+               for t, pay in pairs)
+
+
+def _target_vars(body: str, getter: str) -> list[tuple[str, int]]:
+    """(variable, where its use starts) of each `<v>=x.<getter>()` in `body` (getter: Dialect.target / targets), also
+    as the last value of a comma expression (`v=(..., x.<getter>())`: an ability that puts its effects on its caster
+    first, then takes the target, e.g. the Guardian Cobra's taunt)."""
+    out = [(m.group(1), m.end()) for m in re.finditer(rf"({_ID})=(?:{_ID})\.{re.escape(getter)}\(\)", body)]
+    for m in re.finditer(rf",(?:{_ID})\.{re.escape(getter)}\(\)\)", body):
+        depth, i = 0, m.end() - 1
+        while i > 0:
+            i -= 1
+            if body[i] in ")]}":
+                depth += 1
+            elif body[i] in "([{":
+                if depth == 0:
+                    break
+                depth -= 1
+        if body[i] == "(" and (a := re.search(rf"(?<![\w$.=!<>])({_ID})=$", body[:i])):
+            out.append((a.group(1), m.end()))
+    return out
+
+
 def target_uses(src: str, ability_class: str) -> frozenset[str]:
     """What an ability class does to its target (`<v>=this.<target>()`, until `v` is reassigned or its function ends):
-    'damage' (Dialect.damage on it), 'harmful' / 'helpful' (Dialect.apply_effect of an effect of that kind on it); an
-    effect or damage on the target's formation neighbours (`<team_of>(v)`: the target's own team) counts as on the
+    'damage' (Dialect.damage on it, or a method that ends in it: _deliverers; or units ordered to use their basic
+    attack on it: Dialect.basic_orders), 'harmful' / 'helpful' (Dialect.apply_effect of an effect of that kind on it;
+    Dialect.heal is helpful); damage or a heal dealt to every unit the flags allow (every_target_uses) counts as on the
+    target; an effect, heal or damage on the target's formation neighbours (`<team_of>(v)`: the target's own team) counts as on the
     target."""
     d = dialect(src)
     dmg = "|".join(map(re.escape, d.damage))
+    heal = "|".join(map(re.escape, d.heal))
+    orders = "|".join(map(re.escape, d.basic_orders))
+    deliverers = _deliverers(src)
+    deliver = "|".join(map(re.escape, deliverers))
     out: set[str] = set()
     for cls in _chain(src, ability_class):
         if cls in _shared_bases(src):
             break
         body = _body(src, cls)
-        for m in re.finditer(rf"({_ID})=(?:{_ID})\.{re.escape(d.target)}\(\)", body):
-            v = re.escape(m.group(1))
-            seg = body[m.end():_scope_end(body, m.end())]
+        for name, start in _target_vars(body, d.target):
+            v = re.escape(name)
+            seg = body[start:_scope_end(body, start)]
             if (again := re.search(rf"(?<![\w$.=!<>]){v}=(?!=)", seg)) is not None:
                 seg = seg[:again.start()]
             who = v
@@ -349,15 +499,48 @@ def target_uses(src: str, ability_class: str) -> frozenset[str]:
                 seg_team = seg[team.end():]
                 if re.search(rf"\.(?:{dmg})\({_ID}[,)]", seg_team):
                     out.add("damage")
-            if re.search(rf"\.(?:{dmg})\({v}[,)]", seg):
+                if re.search(rf"\.(?:{heal})\({_ID}[,)]", seg_team):
+                    out.add("helpful")
+            if re.search(rf"\.(?:{heal})\({v}[,)]", seg):
+                out.add("helpful")
+            if re.search(rf"\.(?:{dmg})\({v}[,)]", seg) or re.search(rf"\.(?:{orders})\([\w$.]+,{v}\)", seg):
                 out.add("damage")
-            for e in re.finditer(rf"\.{re.escape(d.apply_effect)}\({who},(?:new ({_ID})\(|({_ID})\))", seg):
+            for c in re.finditer(rf"\.({deliver})\(", seg):  # e.g. a projectile launched at it
+                args, _ = _split_args(seg[c.end():])
+                if _delivers_to(args, name, deliverers[c.group(1)]):
+                    out.add("damage")
+            # `new <Effect>(...)`, or `new <Effect>` with no arguments (JS lets the parentheses be left out)
+            for e in re.finditer(rf"\.{re.escape(d.apply_effect)}\({who},(?:new ({_ID})[(),]|({_ID})\))", seg):
                 effect = e.group(1)
                 if effect is None:  # a variable: its last `x=new <Effect>(` before
-                    made = re.findall(rf"(?<![\w$.]){re.escape(e.group(2))}=new ({_ID})\(", seg[:e.start()])
+                    made = re.findall(rf"(?<![\w$.]){re.escape(e.group(2))}=new ({_ID})[(),;]", seg[:e.start()])
                     effect = made[-1] if made else None
                 if effect and (kind := _effect_kind(src, effect)):
                     out.add(kind)
+    return frozenset(out) | every_target_uses(src, ability_class)
+
+
+def every_target_uses(src: str, ability_class: str) -> frozenset[str]:
+    """What an ability class does to every unit its flags allow (`<v>=this.<targets>()`, the self / allies / enemies
+    its Ability.target_* flags pick, iterated under any name): 'damage' / 'helpful' (a heal) dealt in that scope. Such
+    a class acts on whatever the flags name, so self-only flags make it strike its caster."""
+    d = dialect(src)
+    dmg = "|".join(map(re.escape, d.damage))
+    heal = "|".join(map(re.escape, d.heal))
+    out: set[str] = set()
+    for cls in _chain(src, ability_class):
+        if cls in _shared_bases(src):
+            break
+        body = _body(src, cls)
+        for _, start in _target_vars(body, d.targets):
+            end = _scope_end(body, start)
+            if body[end:end + 2] == "){":  # a loop over them: its body
+                end = _scope_end(body, end + 2)
+            seg = body[start:end]
+            if re.search(rf"\.(?:{dmg})\({_ID}[,)]", seg):
+                out.add("damage")
+            if re.search(rf"\.(?:{heal})\({_ID}[,)]", seg):
+                out.add("helpful")
     return frozenset(out)
 
 

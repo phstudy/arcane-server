@@ -14,6 +14,7 @@ from arcane_server.handlers import (  # noqa: F401
     event_mail,
     events,
     flash_gifts,
+    gift_drops,
     expeditions,
     friends,
     home,

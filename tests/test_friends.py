@@ -200,6 +200,27 @@ async def test_gift_pack_to_server_played_friend_comes_back_by_mail(member, serv
     assert len(gift.additional_parameters) == 1 and gift.additional_parameters[0]  # the friend's name
 
 
+async def test_gift_pack_bought_as_the_client_buys_it(member, server):
+    """The client buys a gem-priced gift pack like any store item: buy_store_item without the gift id (the id only
+    travels with a store-platform purchase). The pack goes to the friend chosen last, and the answer carries the gem
+    charge in inventory_delta: the client's gem purchase path applies the delta and never opens the gift
+    celebration (that popup follows only a store-platform purchase answered without a delta)."""
+    game = _game(server)
+    friends.GIFT_SELECTIONS.clear()
+    friend = next(f for f in (await _list(member)).friends if f.status == pb.FRIEND and friends._is_ai(game, f.profile.id))
+    store = await member.call("store", pb.StoreRequest(), pb.StoreResponse)
+    pack = next(it for t in store.tabs for it in list(t.items) + [x for sh in t.shelves for x in sh.items]
+                if it.is_afriend_gift)
+    grant_item(game.player(USER_ID), 31, 2800)
+    await member.call("friend_gift_select", pb.FriendGiftSelectRequest(
+        sender_id=USER_ID, receiver_id=friend.profile.id, product_id=""), pb.FriendGiftSelectResponse)
+    res = await member.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=pack.id, cost_item_id=31),
+                            pb.BuyStoreItemResponse)
+    assert res.is_afriend_gift and res.gifted_friend_id == friend.profile.id
+    assert res.HasField("inventory_delta") and [(i.id, i.count) for i in res.inventory_delta.items] == [(31, -2800)]
+    again = await member.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=pack.id, cost_item_id=31))
+    assert again.response_code == pb.BAD_REQUEST  # the choice was used up: a second pack needs a new choice
+
 async def test_gift_day_is_pacific_for_everyone_in_multiplayer(server):
     """Since 2022-06: friend gifts reset globally at Pacific midnight (multiplayer: friend_gift_local_day off)."""
     import dataclasses

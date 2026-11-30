@@ -288,7 +288,7 @@ async def buy(session: Session, req: pb.BuyStoreItemRequest) -> pb.BuyStoreItemR
         raise RpcError(pb.BAD_REQUEST, f"festival pack {req.store_item_id} is not on sale")
     res = pb.BuyStoreItemResponse()
     st._pay(session.player, res.inventory_delta, [(it.cost.item_id, it.cost.count)])
-    st._grant(session.player, res.inventory_delta, st._roll_pack(session.game, it, random.Random()))
+    st._grant(session, res.inventory_delta, st._roll_pack(session.game, it, random.Random()))
     st.record_activity(session, "open_pack")
     session.save()
     res.purchase_limits.CopyFrom(it.purchase_limits)

@@ -224,15 +224,18 @@ MINIONS = (
                  "icons_units_kakamora/portrait_kakamora", 4.0),  # Raft Rumble / Kakamora Chief (jY)
     ScriptMinion(8720168900178268, "unit_cave_statue/u_cave_statue", "CAVE_STATUE_UNIT_NAME",
                  "icons_units_cave_statue/portrait_cave_statue"),  # The Cave of Wonders: Treasure Room (hz)
-    # The Queen's Clash card soldiers (the four suits; which model is which suit is not in the client: guessed)
-    ScriptMinion(8574344838966530, "unit_card_soldier_v1/u_card_soldier_v1", "CARD_SOLDIER_UNIT_NAME",
-                 "icons_units_card_soldier/portrait_cardsoldier", 1.0),  # IQ
+    # The Queen's Clash card soldiers. Models / portraits by suit (head and card front of each mesh's UVs, the
+    # portraits): v1 hearts, v2 diamonds, v3 spades, v4 clubs. The tier texts: "HEARTS: Heals allies"; Wtt is the one
+    # class that heals (special ztt: the ally with the lowest health), so it wears hearts. IQ, yJ and E$ are the same
+    # class (no suit of their own in the script): their models are ours.
+    ScriptMinion(8574344838966530, "unit_card_soldier_v4/u_card_soldier_v4", "CARD_SOLDIER_UNIT_NAME",
+                 "icons_units_card_soldier/portrait_cardsoldier4", 1.0),  # IQ
     ScriptMinion(6402017627526517, "unit_card_soldier_v2/u_card_soldier_v2", "CARD_SOLDIER_UNIT_NAME",
                  "icons_units_card_soldier/portrait_cardsoldier2", 1.0),  # yJ
     ScriptMinion(1352955990830639, "unit_card_soldier_v3/u_card_soldier_v3", "CARD_SOLDIER_UNIT_NAME",
                  "icons_units_card_soldier/portrait_cardsoldier3", 1.0),  # E$
-    ScriptMinion(8534259972173715, "unit_card_soldier_v4/u_card_soldier_v4", "CARD_SOLDIER_UNIT_NAME",
-                 "icons_units_card_soldier/portrait_cardsoldier4", 1.0),  # Wtt (SUPPORT: hearts heal allies)
+    ScriptMinion(8534259972173715, "unit_card_soldier_v1/u_card_soldier_v1", "CARD_SOLDIER_UNIT_NAME",
+                 "icons_units_card_soldier/portrait_cardsoldier", 1.0),  # Wtt (SUPPORT: hearts heal allies)
     ScriptMinion(7571174340397587, "unit_imp/u_imp", "IMP_UNIT_NAME",
                  "icons_units_imp/portrait_imp", 1.0),  # Donald Duck vs Hades (F$: the event Hades' imps)
     ScriptMinion(5058125130786168, "unit_silly_symphonies_skeleton/u_silly_symphonies_skeleton",
@@ -306,14 +309,14 @@ SUMMONS = {
     7473260072687503: {0: 1195414538489109},  # Trash Can (its basic): a Unicorn with a field Unicorn's stats
     6845400675393552: {2: 4518135635864306},  # Gabby Gabby: 3 of slot 2's with a field Dummy's stats
     8869970885547499: {2: 209691744164169},  # Kakamora Chief (special B): with a field Kakamora's stats
-    # Cave Statue (its two specials): its guardians (which slot spawns which is a guess)
-    8720168900178268: {1: 1203141047063960, 2: 3267254572192500},
+    # Cave Statue (its two specials): slot 1 copies a field Menacing Cave Guardian, slot 2 a Golden one
+    8720168900178268: {1: 3267254572192500, 2: 1203141047063960},
     4234654631076577: {4: 2406796535291490},  # event Zurg: a Mind Worker with a field one's stats
     5217059940040723: {4: 2406796535291490},  # event Buzz: the same, on the start of his turn
     # event Scar: hyenas, melee or ranged, whichever is fewer (the event's mutator names both)
     3043900226130490: {1: 8992628868600459, 3: 8504390825460539},
     5559371775396751: {4: 7571174340397587},  # event Hades (slot 4): his imps
-    3021632039659421: {3: 541339423403349},  # Guardian Lair Jafar: a Guardian Cobra (guess)
+    3021632039659421: {3: 1494696548715032},  # Guardian Lair Jafar: a field Vicious Cobra's stats
 }
 
 
@@ -428,6 +431,8 @@ def _build(gd: Gamedata, m: ScriptMinion) -> tuple[B.Unit, float] | None:
             n_special += 1
         else:
             a.name_key = f"{stem}_ABILPASSIVEA_NAME"
+            if s.cls:
+                a.target_enemy, a.target_ally, a.target_self = passive_target(src, s.cls)
         if (add := _summon(gd, m.definition_id, slot)) is not None:
             a.add_unit.CopyFrom(add)
             a.add_unit_max_count = SUMMON_MAX_COUNT
@@ -479,14 +484,34 @@ def special_target(gd: Gamedata, ability_class: str, stand_in: Target) -> Target
     return stand_in
 
 
+def passive_target(src: str, ability_class: str) -> Target:
+    """The target flags of a passive slot the server makes itself (a script minion's, a hero variant's slot its hero
+    lacks): a class that strikes every unit its flags allow (raid_kits.every_target_uses) targets enemies only, as
+    every such ability in the gamedata heroes and the content minions does; one that heals them, allies and itself;
+    else self only (a passive the unit triggers on itself)."""
+    uses = raid_kits.every_target_uses(src, ability_class)
+    if "damage" in uses:
+        return True, False, False
+    if "helpful" in uses:
+        return False, True, True
+    return False, False, True
+
+
 def target_problems(src: str, u: B.Unit) -> list[str]:
-    """Specials of `u` whose target flags contradict their class (raid_kits.ability_target): an attack that may be
-    pointed at its own team, or a helping class pointed at enemies."""
+    """Abilities of `u` whose target flags contradict their class: a special that attacks (raid_kits.ability_target)
+    but may be pointed at its own team or helps but is pointed at enemies; any ability striking every unit its flags
+    allow (raid_kits.every_target_uses) with its own side among them, or healing them with enemies among them."""
     slots = raid_kits.ability_slots(src, u.definition_id)
     out = []
     for a in u.abilities:
         s = slots.get(a.id)
-        if a.ability_type != SPECIAL or s is None or not s.cls:
+        if s is None or not s.cls:
+            continue
+        every = raid_kits.every_target_uses(src, s.cls)
+        if ("damage" in every and (a.target_ally or a.target_self)) or ("helpful" in every and a.target_enemy):
+            out.append(f"ability {a.id} ({s.cls}) acts on every unit its flags allow ({sorted(every)}) but targets "
+                       f"enemy={a.target_enemy} ally={a.target_ally} self={a.target_self}")
+        if a.ability_type != SPECIAL:
             continue
         kind = raid_kits.ability_target(src, s.cls)
         if (kind == "enemy" and (a.target_ally or a.target_self or not a.target_enemy)) or \
@@ -554,7 +579,11 @@ def hero_variant(gd: Gamedata, definition_id: int, level: int, rarity: int, gear
     for slot, s in slots.items():
         if slot not in have and s.kind == "passive":
             have[slot] = u.abilities.add(id=slot, level=top, shape=1, geo_id=GEO, ability_type=PASSIVE,
-                                         sort_order=slot, icon=NPC_ICON, target_self=True)
+                                         sort_order=slot, icon=NPC_ICON)
+            if s.cls:
+                have[slot].target_enemy, have[slot].target_ally, have[slot].target_self = passive_target(src, s.cls)
+            else:
+                have[slot].target_self = True
     for slot in SUMMONS.get(definition_id, {}):
         if slot in have and (add := _summon(gd, definition_id, slot)) is not None:
             have[slot].add_unit.CopyFrom(add)

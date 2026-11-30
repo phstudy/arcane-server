@@ -17,7 +17,8 @@ How the client runs it (data: gamedata constants.tutorialBattle / tutorialSkipIn
 - skip_tutorial (offered on the battle results screen below player level tutorialSkipInfo.allowSkippingUntilLevel)
   applies every tutorialSkipInfo.toSkip step at once (game.apply_tutorial_skip).
 
-Server-side pieces of the flow, in order (through the first Grand Campaign chapter):
+Server-side pieces of the flow, in order (through the first Grand Campaign chapter; the tutorial's battles are
+fought at full strength, as on the device):
 the tutorial battle pays 7,500 Grand Coins; the store holds a tutorial Ultimate Chest (5,000 Grand Coins, 10 Sulley
 tokens); the only quest is the tutorial quest (6 Grand Campaign battles) until it is claimed, which completes the
 onboarding (ONBOARDING_COMPLETE: daily quests start, onboarding-locked features open); the map reward chests are
@@ -37,10 +38,9 @@ import sqlite3
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import cache
 from typing import TYPE_CHECKING, Any
 
-from arcane_server import content_data
+from arcane_server import map_chests
 from arcane_server.gamedata import Gamedata
 from arcane_server.inventory import item_count
 from arcane_server.proto import serverproto_pb2 as pb
@@ -129,17 +129,20 @@ class State:
     name_prompted: bool = False
     played: set[BattleKey] = field(default_factory=set)  # battles fought to the end, won or lost ("HasPlayed...")
     surge: set[str] = field(default_factory=set)  # progress Sorcery Surge packs granted: campaign / event / tower
+    # The skip's player XP is settled: granted by skip_player, or checked once (repair_skip_xp) for an account that
+    # was onboarded before the skip granted it.
+    skip_xp: bool = False
 
     def to_json(self) -> str:
         return json.dumps({"completed": sorted(self.completed), "onboarded": self.onboarded,
                            "name_prompted": self.name_prompted, "played": sorted(list(k) for k in self.played),
-                           "surge": sorted(self.surge)})
+                           "surge": sorted(self.surge), "skip_xp": self.skip_xp})
 
     @classmethod
     def from_json(cls, raw: str) -> State:
         d = json.loads(raw)
         return cls(set(d.get("completed", [])), bool(d.get("onboarded")), bool(d.get("name_prompted")),
-                   {tuple(k) for k in d.get("played", [])}, set(d.get("surge", [])))
+                   {tuple(k) for k in d.get("played", [])}, set(d.get("surge", [])), bool(d.get("skip_xp")))
 
 
 _SCHEMA = "CREATE TABLE IF NOT EXISTS tutorial_state (public_id TEXT PRIMARY KEY, data TEXT NOT NULL)"
@@ -203,31 +206,12 @@ def tutorial_units(gd: Gamedata) -> list[int]:
     return [int(u) for u in (gd.single("constants").get("tutorialBattle") or {}).get("playerUnits", [])]
 
 
-DEFAULT_CHEST_PREVIEW = "store_player_activity_reward_global/player_activity_reward_global"  # as most content chests
-
-
-@cache
-def map_chests() -> dict[int, dict[str, Any]]:
-    """activity id -> map chest definition (content/campaigns/map_chests.json)."""
-    data = content_data.doc("campaigns/map_chests.json")
-    return {int(e["activity"]): e for e in data["chests"]}
-
-
 def _stars(player: pb.Player) -> dict[tuple[int, int, int, int], int]:
     out = {}
     for cp in player.campaign_progress:
         ci = cp.campaign_identifier
         out[(ci.campaign_id, ci.map_index, ci.node_index, ci.battle_index)] = cp.star_level
     return out
-
-
-def _map_keys(gd: Gamedata, campaign: int, map_index: int) -> list[tuple[int, int, int, int]]:
-    c = gd.by_id("campaign").get(campaign) or {}
-    maps = c.get("maps") or []
-    if map_index >= len(maps):
-        return []
-    return [(campaign, map_index, ni, bi) for ni, n in enumerate(maps[map_index].get("nodes") or [])
-            for bi in range(len(n.get("battles") or []))]
 
 
 # --- requirements -------------------------------------------------------------------------------------------
@@ -309,7 +293,7 @@ def _chest_claimed(campaign: int, map_index: int) -> Callable[[Ctx], bool]:
         if map_index >= len(maps):
             return False
         aid = int(maps[map_index].get("rewardPlayerActivityId", 0))
-        keys = _map_keys(ctx.gd, campaign, map_index)
+        keys = map_chests.map_battles(ctx.gd, campaign, map_index)
         return bool(keys) and all(ctx.stars.get(k, 0) >= 1 for k in keys) and not any(
             a.definition_id == aid for a in ctx.player.activities)
     return f
@@ -539,7 +523,8 @@ def start(game: Game, public_id: str, player: pb.Player) -> None:
     """Begin the tutorial for a brand-new account (its player is built by game.new_player(tutorial=True))."""
     st = State()
     player.activities.append(tutorial_activity())
-    add_map_chests(game.gamedata, player)
+    map_chests.sync(game.gamedata, player)
+    map_chests.mark_repaired(game, public_id)
     evaluate(game.gamedata, player, st)
     save_state(game, public_id, st)
 
@@ -552,43 +537,6 @@ def tutorial_activity() -> pb.PlayerActivity:
     for item_id, count in TUTORIAL_ACTIVITY_REWARDS:
         a.rewards.add(id=item_id, count=count)
     return a
-
-
-def add_map_chests(gd: Gamedata, player: pb.Player) -> None:
-    """Give a new account the reward chest activity of every campaign map whose chest definition is known."""
-    have = {a.definition_id for a in player.activities}
-    for aid, e in map_chests().items():
-        if aid in have or int(e["campaign"]) not in gd.by_id("campaign"):
-            continue
-        a = pb.PlayerActivity(definition_id=aid, name=e.get("name", ""), type=pb.LIFETIME_CHOOSE_REWARD_PLAYER_ACTIVITY,
-                              required_value=int(e["required"]), sort_order=int(e.get("sort_order", 0)),
-                              deep_link_location=int(e.get("deep_link_location", 0)),
-                              deep_link_sublocation=e.get("deep_link_sublocation", ""))
-        for choice in e["choices"]:
-            # (the choose-reward view loads every choice's preview prefab and crashes on an empty one)
-            c = a.reward_choices.add(preview_asset=choice.get("previewAsset") or DEFAULT_CHEST_PREVIEW)
-            for r in choice.get("rewards", []):
-                c.rewards.add(id=int(r["id"]), count=int(r.get("count", 0)))
-        player.activities.append(a)
-    update_map_chests(gd, player)
-
-
-def update_map_chests(gd: Gamedata, player: pb.Player) -> list[pb.PlayerActivity]:
-    """Map chest progress: battles won on the map (full only when every battle of the map is won). Returns the
-    activities that changed."""
-    stars = _stars(player)
-    changed = []
-    for a in player.activities:
-        e = map_chests().get(a.definition_id)
-        if e is None or a.type != pb.LIFETIME_CHOOSE_REWARD_PLAYER_ACTIVITY or a.current_value >= a.required_value:
-            continue
-        keys = _map_keys(gd, int(e["campaign"]), int(e["map"]))
-        won = sum(1 for k in keys if stars.get(k, 0) >= 1)
-        value = a.required_value if keys and won == len(keys) else min(won, a.required_value - 1)
-        if value != a.current_value:
-            a.current_value = value
-            changed.append(a)
-    return changed
 
 
 def record_grand_battles(session: Session, count: int) -> None:
@@ -655,18 +603,97 @@ def skip(session: Session) -> None:
     skip_player(session.game, session.public_id, session.player)
 
 
+def _skip_activity_rewards() -> dict[int, list[list[tuple[int, int]]]]:
+    """Activity id -> reward choices of the activities tutorialSkipInfo claims (the tutorial quest, map chests)."""
+    rewards = {TUTORIAL_ACTIVITY_ID: [list(TUTORIAL_ACTIVITY_REWARDS)]}
+    for aid, e in map_chests.definitions().items():
+        rewards[aid] = [[(int(r["id"]), int(r.get("count", 0))) for r in c.get("rewards", [])] for c in e["choices"]]
+    return rewards
+
+
+def tutorial_xp(game: Game) -> int:
+    """Player XP the tutorial pays from its first win on: each tutorialSkipInfo battle's guaranteed XP (Grand 1-A..1-F
+    8 each, as handlers.campaign.node_loot serves them; the onboarding event's tier 10) and the skipped activities'
+    XP rewards (the tutorial quest 10): 68, level 4 with 10 XP over (playerLevelTable 8 / 40 / 10)."""
+    from arcane_server import game as g
+    from arcane_server.handlers import campaign as hc
+    from arcane_server.handlers import events
+
+    gd = game.gamedata
+
+    def xp(ranges: Any) -> int:
+        return sum(r.count_min for r in ranges if r.item_id == hc.XP_ITEM and r.guaranteed and not r.vip_exclusive
+                   and r.loot_tag in (pb.NONE_aa8b, pb.FIRST_TIME_REWARD))
+
+    total = 0
+    activity_rewards = _skip_activity_rewards()
+    for step in skip_info(gd).get("toSkip", []):
+        for b in step.get("skipBattles", []):
+            total += xp(hc.node_loot(gd, (int(b["campaign"]), int(b.get("map", 0)), int(b.get("node", 0)),
+                                          int(b.get("battle", 0)))))
+        for eb in step.get("skipEventBattles", []):
+            e = events.catalog(game).events.get(int(eb["eventId"]))
+            tier = next((t for t in e.tiers if t.id.tier_index == int(eb.get("tier", 0))), None) if e else None
+            if tier is not None:
+                total += xp(tier.battle_node.possible_reward_ranges)
+        for sa in step.get("skipActivities", []):
+            choices = activity_rewards.get(int(sa["activity"]))
+            if choices:
+                total += sum(n for i, n in g.skip_reward_choice(sa, choices) if i == hc.XP_ITEM)
+    return total
+
+
+def earned_xp(gd: Gamedata, player: pb.Player) -> int:
+    """Player XP earned so far: what the levels reached consumed plus what is left over."""
+    from arcane_server.handlers.campaign import XP_ITEM
+
+    levels = (gd.single("constants").get("playerLevelTable") or {}).get("levels") or []
+    return sum(int(lv.get("xpRequired", 0)) for lv in levels[1:player.level + 1]) + item_count(player, XP_ITEM)
+
+
+def grant_tutorial_xp(game: Game, player: pb.Player) -> int:
+    """Bring the player's XP up to what the tutorial pays (tutorial_xp) through the level table, each level-up with
+    its energy (handlers.campaign.grant_player_xp); returns the XP granted. The skip's completion text
+    (SKIP_TUTORIAL_COMPLETED) says every tutorial reward was given, and it completes the player level step (after
+    1-A) and the onboarding event (SCHEDULED_EVENTS opens at level 3), so the skipped player ends where the tutorial
+    ends: level 4 with 10 XP over, as measured on the device for the tutorial played through. The level the skip
+    itself gave is not known: an estimate."""
+    from arcane_server import clock
+    from arcane_server.handlers.campaign import Delta, grant_player_xp
+
+    missing = tutorial_xp(game) - earned_xp(game.gamedata, player)
+    if missing > 0:
+        grant_player_xp(game.gamedata, player, missing, Delta(), clock.now())
+    return max(missing, 0)
+
+
+def repair_skip_xp(game: Game, public_id: str, player: pb.Player) -> bool:
+    """One-time repair, on load, of an account that skipped the tutorial before the skip granted its XP (left at
+    level 1): onboarded without having played Grand 1-A (the skip wins it without playing it). Returns True if the
+    player changed."""
+    st = state(game, public_id)
+    if st is None or st.skip_xp or not st.onboarded:
+        return False
+    st.skip_xp = True
+    granted = 0
+    if ("campaign", GRAND, 0, 0, 0) not in st.played:
+        granted = grant_tutorial_xp(game, player)
+        log.info("tutorial skip XP repaired for %s: +%d XP, level %d", public_id, granted, player.level)
+    save_state(game, public_id, st)
+    return granted > 0
+
+
 def skip_player(game: Game, public_id: str, player: pb.Player) -> None:
-    """Every tutorialSkipInfo step (game.apply_tutorial_skip), their message groups completed, messagesToShow
-    unlocked, onboarding done."""
+    """Every tutorialSkipInfo step (game.apply_tutorial_skip), the tutorial's player XP (grant_tutorial_xp), their
+    message groups completed, messagesToShow unlocked, onboarding done."""
     from arcane_server import game as g
 
     gd = game.gamedata
-    rewards = {TUTORIAL_ACTIVITY_ID: [list(TUTORIAL_ACTIVITY_REWARDS)]}
-    for aid, e in map_chests().items():
-        rewards[aid] = [[(int(r["id"]), int(r.get("count", 0))) for r in c.get("rewards", [])] for c in e["choices"]]
     g.apply_tutorial_skip(gd, player, store_packs={TUTORIAL_PACK_ID: [(SULLEY_TOKENS, 10)]},
-                          activity_rewards=rewards)
+                          activity_rewards=_skip_activity_rewards())
+    grant_tutorial_xp(game, player)
     st = state(game, public_id) or State()
+    st.skip_xp = True
     info = skip_info(gd)
     for step in info.get("toSkip", []):
         st.completed.add(int(step.get("message", 0)))
@@ -675,54 +702,8 @@ def skip_player(game: Game, public_id: str, player: pb.Player) -> None:
     for gid in info.get("messagesToShow", []):
         if int(gid) not in player.unlocked_contextual_message_group_ids:
             player.unlocked_contextual_message_group_ids.append(int(gid))
-    update_map_chests(gd, player)
+    map_chests.progress(gd, player)
     save_state(game, public_id, st)
-
-
-# Tutorial battles are made easy (as simple as possible, never a place to get stuck) but not trivial (cutting every
-# enemy to 15% was too easy): each is brought down to the threat
-# (battle_bootstrap.threat: enemy offense x health over the squad's) of the client's own first battle, the
-# tutorial battle at full strength with its two loaner heroes (handlers.campaign.tutorial_threat), measured against the
-# squad the player actually brings, so a stronger squad faces stronger enemies and a weak one still wins. A battle
-# already at or below it stays at full strength. Offense takes the square root of the cut, but the enemies' hits keep
-# at least HIT_SHARE of their damage on the squad (battle_bootstrap.hit_factor: defense is subtracted whole, so half
-# the offense left Sulley taking 1 a hit in Grand 1-A) and never less than MIN_OFFENSE_FACTOR of their offense; health
-# takes the rest. The battles: every battle before the onboarding is done (the tutorial battle, Grand 1-A..1-F, the
-# onboarding Aladdin event), and every battle a guide step leads to (its auto-complete requirement names it, e.g. Heroes
-# 1-C for Trigger's Tower) until it is first won.
-MIN_OFFENSE_FACTOR = 0.5
-HIT_SHARE = 0.5
-
-
-def easy_factors(threat: float, target: float, min_offense: float = MIN_OFFENSE_FACTOR) -> tuple[float, float]:
-    """(offense factor, health factor) that bring a battle of `threat` down to `target`: their product is
-    min(1, target / threat); offense takes its square root, but no less than `min_offense` (nor MIN_OFFENSE_FACTOR),
-    health the rest."""
-    r = min(1.0, target / threat) if threat > 0 else 1.0
-    offense = min(1.0, max(MIN_OFFENSE_FACTOR, min_offense, r ** 0.5))
-    return offense, min(1.0, r / offense)
-
-
-@cache
-def guided_battles(gd: Gamedata) -> frozenset[BattleKey]:
-    """Battles a guide step (that can unlock) is completed by."""
-    return frozenset(k for g in groups(gd) if g.get("unlockRequirement") != "NeverUnlock"
-                     for k in [requirement_battle(g.get("autoCompleteRequirement"))] if k is not None)
-
-
-def easy_battle(game: Game, public_id: str, player: pb.Player, key: BattleKey) -> bool:
-    """Whether a battle the account starts is a tutorial battle (made easy: handlers.campaign.make_easy)."""
-    st = state(game, public_id)
-    if st is None:
-        return False
-    if not st.onboarded:
-        return True
-    if key not in guided_battles(game.gamedata):
-        return False
-    if key[0] == "campaign":
-        return _stars(player).get(tuple(key[1:]), 0) < 1
-    return not any(p.id.event_content_id == key[1] and p.id.tier_index == key[2] and p.star_count >= 1
-                   for p in player.event_progress)
 
 
 def battle_ended(session: Session, key: BattleKey, won: bool) -> None:
@@ -806,7 +787,7 @@ def after_rpc(session: Session, rpc_name: str) -> None:
             session.pending_dynamic.append(cm_message(sorted(now - before), sorted(before - now)))
         save_state(game, session.public_id, st)
         dirty = True
-        for a in update_map_chests(game.gamedata, player):
+        for a in map_chests.progress(game.gamedata, player):
             session.pending_dynamic.append(pb.DynamicMessage(type=pb.PLAYER_ACTIVITY_DYNAMIC_MESSAGE,
                                                              payload=a.SerializeToString()))
         if not st.name_prompted and any(u.definition_id == ALADDIN for u in player.unit_inventory):

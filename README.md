@@ -196,7 +196,9 @@ an imported club keeps its id, name and roles next to the generated ones.
 A built browser client is served at `/play/` when `ARCANE_WEB_CLIENT_DIR` points at its build folder. It needs the
 `multiplayer` profile with a battle server: the browser cannot run the battle engine, so its battles (campaign
 included) run on the battle server, which reports the result and stars. Each player imports their own content set
-in the browser; the server still sends no client files.
+in the browser; the server still sends no client files. `GET /web/release` gives the browser the release's pins
+(from `content/clients/<name>.json`) to check that set against: a set whose localization differs from the pins shows
+those languages in English, as the server serves them to a phone.
 
 On your own computer, open `http://localhost:<port>/play/`; players on other devices need HTTPS (see
 [Players on other devices](#players-on-other-devices)). `python -m arcane_server.local --fetch-web-client [VERSION]`
@@ -224,7 +226,15 @@ address and the page answers loopback host names only.
 | `ARCANE_ENGINE_CMD` | `var/battle_host/` | the battle engine helper's command (shell words) |
 | `ARCANE_WEB_CLIENT_DIR` | | the built browser client served at `/play/` |
 | `ARCANE_GAME_EPOCH` | | the start of the game calendar |
+| `ARCANE_EMAIL_CONNECT` | `off` | Settings > EMAIL: off, the server collects no email addresses and the game shows no EMAIL button; `on` offers it (the server never keeps the address, only whether one was verified) |
+| `ARCANE_EMAIL_DELIVERY` | `smtp` if `ARCANE_SMTP_HOST` is set, else `inbox` | how Settings > EMAIL's verification PIN reaches the player: a real email, or the in-game inbox |
+| `ARCANE_SMTP_HOST`, `ARCANE_SMTP_PORT`, `ARCANE_SMTP_FROM` | `587` for the port | the SMTP server and From address the PIN mail goes out with (STARTTLS) |
+| `ARCANE_SMTP_USER`, `ARCANE_SMTP_PASSWORD` | | the SMTP login (both or neither); an incomplete SMTP setting stops the server at startup |
+| `ARCANE_SMTP_STARTTLS` | `1` | `0` only for a local relay without TLS |
 | `ARCANE_<TOGGLE>` | per profile | any toggle in [docs/settings.md](docs/settings.md), e.g. `ARCANE_SKIP_TUTORIAL=1`, `ARCANE_CLUB_WAR_CLUBS=3` |
+
+Themed PvP seasons, info tiles in the events list, home carousel cards and achievements are scheduled in `content/live/`
+(empty as shipped): [docs/live-content.md](docs/live-content.md).
 
 ## Development
 

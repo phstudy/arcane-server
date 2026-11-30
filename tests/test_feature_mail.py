@@ -219,6 +219,63 @@ async def test_no_round_mail_before_summoner_showdown_unlocks(client, at):
     assert not [m for ms in (await at(r.start + 60)).values() for m in ms if m.id.startswith("lta:")]
 
 
+async def test_season_preview_and_start_mail(client, at):
+    """Each season's own Leaderboard Contest mail: "Coming Soon" while its first round is in preview, "has begun"
+    while it runs, once, gone when it ends; for every served season of the rotation that has one."""
+    veteran(client)
+    toggles = game(client).settings.toggles
+    first = lta._index_near(toggles, inbox_store._now()) // lta.ROUNDS_PER_SEASON + 1
+    seen = set()
+    for i in range(first, first + len(lta.seasons())):
+        code = lta.round_at(toggles, i * lta.ROUNDS_PER_SEASON).season().code
+        start, end = lta.season_bounds(toggles, i)
+        preview_key, start_key = (f"LCA_{code}_INBOX_{x}_SUBJECT" for x in ("PREVIEW", "START"))
+        mine = lambda box, kind: [m for ms in box.values() for m in ms if m.id == f"lta_season:{i}:{kind}"]
+        assert not mine(await at(start - lta.PREVIEW_S - 60), "preview")
+        box = await at(start - 3600)
+        if code in lta.SEASON_MAIL_WITHOUT:
+            assert not mine(box, "preview") and not mine(await at(start + 60), "start")
+            continue
+        (p,) = mine(box, "preview")
+        assert p.subject_key == preview_key and p.expiry_timestamp == end
+        assert shown(client, p)[0] == "Coming Soon: Summoner Showdown Leaderboard Contest"
+        assert not mine(box, "start")
+        box = await at(start + 60)
+        (s,) = mine(box, "start")
+        assert s.subject_key == start_key and s.expiry_timestamp == end
+        assert "has begun!" in shown(client, s)[1]
+        assert len(mine(await at(end - 60), "start")) == 1  # once
+        assert not mine(await at(end + 60), "start")
+        seen.add(code)
+    assert seen == {x.code for x in lta.mailed_seasons()}
+
+
+# Names the season mails use for a character / spell whose localized name differs
+_MAIL_ALIASES = {
+    "jack jack": "jack-jack", "manticore": "the manticore", "scrooge": "scrooge mcduck", "felix": "fix-it felix",
+    "linguini & remy": "linguini and remy", "duke kaboom": "duke caboom", "bruno": "bruno madrigal",
+    "pepa": "pepa madrigal", "beast": "the beast", "cruella de vil": "cruella", "queen of hearts": "the queen of hearts",
+    "peter's shadow spell": "peter's shadow", "horned king": "the horned king", "ms. potts": "mrs. potts",
+    "esmerlada": "esmeralda", "scarab spell": "scarab", "seafarer's treasure spell": "seafarers treasure",
+}
+
+
+def test_each_season_mail_names_its_seasons_roster(client):
+    """A season mail lists exactly the characters and spells the season serves; the seasons left without mail
+    (SEASON_MAIL_WITHOUT) are those whose mail names another roster."""
+    import re
+
+    g = game(client)
+    loc, units, spells = events.catalog(g).loc, g.gamedata.by_id("unit"), g.gamedata.by_id("spell")
+    norm = lambda x: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", x)).strip().lower().replace("wall•e", "wall-e")
+    for s in lta.seasons():
+        served = {norm(loc[units[u]["nameKey"]]) for u in s.units} | {norm(loc[spells[x]["nameKey"]]) for x in s.spells}
+        for kind in ("PREVIEW", "START"):
+            body = re.sub("wall•e", "WALL-E", loc[f"LCA_{s.code}_INBOX_{kind}_BODY"], flags=re.I)
+            listed = {_MAIL_ALIASES.get(n, n) for n in (norm(b) for b in re.findall(r"•([^<]+)", body)) if n}
+            assert (listed == served) == (s.code not in lta.SEASON_MAIL_WITHOUT), (s.code, kind, listed ^ served)
+
+
 # --- passholder seasons --------------------------------------------------------------------------------------------
 
 

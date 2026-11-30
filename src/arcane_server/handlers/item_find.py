@@ -29,7 +29,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable
 from functools import cache
-from arcane_server import energy
+from arcane_server import content_data, energy, live_content
 from arcane_server.gamedata import Gamedata
 from arcane_server.handlers import campaign as campaign_mod
 from arcane_server.handlers import club_dungeon, club_war, events, expeditions, inbox_store, pvp, raids
@@ -222,6 +222,16 @@ def activity_types(player: pb.Player, now: int, item_id: int) -> list[int]:
     return out
 
 
+def map_reward_campaigns(item_id: int) -> list[int]:
+    """The campaigns whose map chest (content/campaigns/map_chests.json) offers the item among its choices."""
+    out: list[int] = []
+    for c in content_data.doc("campaigns/map_chests.json")["chests"]:
+        cid = int(c["campaign"])
+        if cid not in out and any(int(r["id"]) == item_id for ch in c["choices"] for r in ch["rewards"]):
+            out.append(cid)
+    return out
+
+
 # --- RPC --------------------------------------------------------------------------------------------------------
 
 
@@ -229,6 +239,7 @@ def find_item(session: Session, item_id: int, now: int) -> pb.ItemFindResponse:
     gd, player = session.game.gamedata, session.player
     res = pb.ItemFindResponse()
     res.campaigns.extend(campaign_previews(gd, item_id))
+    res.campaigns_with_map_rewards.extend(map_reward_campaigns(item_id))
 
     res.daily_events.extend(event_tiers(events.daily_events(now), item_id))
     cat = events.cat_of(session)
@@ -248,6 +259,9 @@ def find_item(session: Session, item_id: int, now: int) -> pb.ItemFindResponse:
     res.club_war = item_id in _club_war_items()
     res.arena = item_id in _arena_items(gd, now)
     res.koth = item_id in _koth_items()
+    takeover = live_content.takeover(now)
+    if takeover is not None and item_id in takeover.pack_items:  # the takeover's arena pack
+        res.pvp_pack, res.pvp_pack_asset = True, takeover.home.pvp_pack_asset
     res.player_activity_locations.extend(activity_types(player, now, item_id))
     return res
 

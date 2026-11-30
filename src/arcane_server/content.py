@@ -105,6 +105,13 @@ class ClientRelease:
         raw = json.loads(path.read_text())
         return cls(name=path.stem, **{k: raw[k] for k in cls.__dataclass_fields__ if k != "name" and k in raw})
 
+    def content_pins(self) -> dict:
+        """What a client checks its own copy of the content set against (GET /web/release): the release's name and
+        the sha256 pins of the files the client reads. Only English is required; a language not as pinned is shown
+        in English, as the server serves it (Content.languages)."""
+        return {"release": self.name, "metadata_sha256": self.metadata_sha256, "gamedata_sha256": self.gamedata_sha256,
+                "gamedata_json_sha256": self.gamedata_json_sha256, "localization_sha256": dict(self.localization_sha256)}
+
     def to_json(self) -> str:
         d = {k: getattr(self, k) for k in self.__dataclass_fields__ if k != "name"}
         return json.dumps(d, indent=1, ensure_ascii=False) + "\n"

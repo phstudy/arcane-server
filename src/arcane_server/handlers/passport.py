@@ -851,6 +851,32 @@ def is_pass_store_item(it: pb.StoreItem) -> bool:
     return it.name_key in GOLD_STORE_NAMES or it.id in (PLATINUM_STORE_ID, PLATINUM_BOOSTER_STORE_ID)
 
 
+# The Passholder XP packs (STORE_ITEM_PASSHOLDER_XP_SMALL / MEDIUM / LARGE: 2,500 / 6,000 / 12,500 generic XP). The
+# original sold them for real money ($4.99 / $9.99 / $19.99; the client shows the real-money button whenever an item
+# has an IAP product id) without a purchase limit. Here they cost a gem price, so each is limited to
+# XP_PACKS_PER_SEASON per passholder season run: served with the per-occasion granularity, which the client shows
+# like a lifetime limit ("1 / 1 AVAILABLE").
+XP_PACKS_PER_SEASON = 1
+XP_PACK_GRANULARITY = 3  # PurchaseLimitGranularity.Occasional (client): here, per season run
+
+
+def is_xp_pack(it: pb.StoreItem) -> bool:
+    """A store pack of only generic passholder XP (not a pass or booster)."""
+    return (bool(it.item_counts) and all(c.item_id == GENERIC_XP for c in it.item_counts)
+            and not is_pass_store_item(it))
+
+
+def xp_packs_bought(game: "Game", state: dict, key: str, now: int) -> int:
+    """Purchases of the XP pack `key` (store shop state "season_count") in the season run at game time `now`."""
+    used = state.get("season_count", {}).get(key, {})
+    return used.get("n", 0) if used.get("run") == current_slot(game, now).run else 0
+
+
+def count_xp_pack(game: "Game", state: dict, key: str, now: int) -> None:
+    state.setdefault("season_count", {})[key] = {"run": current_slot(game, now).run,
+                                                 "n": xp_packs_bought(game, state, key, now) + 1}
+
+
 @cache
 def platinum_store_items() -> tuple[pb.StoreItem, ...]:
     """The Platinum Booster and Platinum pass store items (content/store/platinum_passes.json), in the content

@@ -192,6 +192,11 @@ def test_roster_mutators_and_video_waves(game, cat):
         assert [sorted(s.content_id for s in w) for w in plan.waves] == [sorted([OOGIE_BOSS] + [CAULDRON_BORN] * 2 + [SATYR] * 2)]
     vii = ev.event_enemy_plan(gd, cat, cat.events[OOGIE_EVENT], cat.events[OOGIE_EVENT].tiers[6])
     assert (vii.level, vii.rarity, vii.gear_tier) == (60, 7, 6)
+    # every tier's enemies at the fan wiki's tier panel ("Recommended: Level n+", "Gear Tier", required "Star Level"),
+    # not the client's older RECOMMENDED text (Level 10+ .. 60+)
+    wiki = [(25, 3, 3), (30, 3, 3), (35, 4, 4), (45, 5, 5), (55, 6, 5), (60, 7, 6), (60, 7, 6)]
+    plans = [ev.event_enemy_plan(gd, cat, cat.events[OOGIE_EVENT], t) for t in cat.events[OOGIE_EVENT].tiers]
+    assert [(p.level, p.rarity, p.gear_tier) for p in plans] == wiki
 
 
 # --- mail -------------------------------------------------------------------------------------------------------

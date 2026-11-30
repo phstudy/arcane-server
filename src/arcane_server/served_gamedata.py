@@ -11,6 +11,11 @@ with the server's rewrites applied.
   none is unclassified): game durations are served in real seconds (/ speed, rounded up; whole hours / days / minutes
   too, rounded up), game timestamps with clock.to_real; battle, network and UI timings stay. The server itself
   computes with the original values in game time, so both agree.
+- Lockable features: the ones game.served_legacy_features names (the club dungeon, Toggles.club_dungeon) get their
+  legacy entry (constants.lockableFeaturesLegacy: its unlock rule, name and texts) in the table in force
+  (`serve_legacy_features`); the server reads the same (Gamedata.with_legacy_features).
+- Campaign map chests: every map's rewardAsset is the 3D chest its tile draws (map_chests.serve_tile_chests: a 2D
+  store option draws nothing there, so a claimed chest of such a map was missing).
 - Stamp cards: stamps.killSwitch off (handlers/stamps.py `enable_in_gamedata`; the 2024-08 gamedata has the feature
   switched off, the end of service).
 
@@ -27,7 +32,8 @@ import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from arcane_server import clock, flatbuf, news
+from arcane_server import clock, flatbuf, map_chests, news
+from arcane_server.game import lockable_feature_ids, served_legacy_features
 from arcane_server.handlers import passport, stamps
 from arcane_server.wire_time import Kind
 
@@ -62,9 +68,10 @@ def served_gamedata(game: "Game", base_url: str, version: str | None = None, now
     run = passport.current_slot(game, now).run
     c = clock.current()  # the real timestamps depend on the calendar's anchor and speed
     lock_off = no_join_lock(game)
+    legacy = sorted(served_legacy_features(game.settings.toggles))
     ver = str(uuid.uuid5(uuid.NAMESPACE_URL, f"arcane-gamedata:{cat.base_version}:passport-run:{run}"
                                              f":clock:{c.anchor_real}:{c.anchor_game}:{c.speed}:news:{base_url}:stamps:on"
-                                             f":joinlock:{'off' if lock_off else 'on'}"))
+                                             f":joinlock:{'off' if lock_off else 'on'}:legacy:{','.join(legacy)}:tilechests:1"))
     if ver not in cache:
         buf = bytearray(cat.gamedata)  # the original .bin
         passport.rotate_seasons(game, buf, now)
@@ -72,6 +79,8 @@ def served_gamedata(game: "Game", base_url: str, version: str | None = None, now
         stamps.enable_in_gamedata(buf)
         if lock_off:
             zero_join_lock(buf)
+        serve_legacy_features(buf, frozenset(legacy))
+        map_chests.serve_tile_chests(buf)
         scale_times(buf)
         cache[ver] = ServedGamedata(ver, bytes(buf))
         while len(cache) > CACHED_VERSIONS:
@@ -90,6 +99,62 @@ def zero_join_lock(buf: bytearray) -> None:
     root = flatbuf.root(buf)
     for t in flatbuf.vector_tables(buf, flatbuf.field(buf, root, _F_CONSTANTS)):
         flatbuf.map_scalar(buf, t, "Constants", "joinClubLockTimeS", lambda v: 0)
+
+
+_F_LOCKABLE_REF = flatbuf.field_index("Constants", "lockableFeaturesRef")
+_F_LOCKABLE_LEGACY = flatbuf.field_index("Constants", "lockableFeaturesLegacy")
+_F_LOCKABLE_TABLES = flatbuf.field_index("StaticGamedata", "lockableFeatures")
+_F_LOCKABLE_ID = flatbuf.field_index("LockableFeatures", "id")
+_F_LOCKABLE_LIST = flatbuf.field_index("LockableFeatures", "lockableFeaturesList")
+_F_ENTRY_FEATURE = flatbuf.field_index("LockableFeatureEntry", "feature")
+_ENTRY_STRINGS = ("unlockRequirement", "nameKey", "lockedDescriptionKey", "lockedShortDescriptionKey")
+
+
+def _entry_values(buf: bytes, entry: int) -> dict[int, str | tuple[str, int]]:
+    """A LockableFeatureEntry's stored fields, as flatbuf.replace_table takes them."""
+    out: dict[int, str | tuple[str, int]] = {}
+    f = flatbuf.field(buf, entry, _F_ENTRY_FEATURE)
+    if f is not None:
+        out[_F_ENTRY_FEATURE] = ("<b", struct.unpack_from("<b", buf, f)[0])
+    for name in _ENTRY_STRINGS:
+        i = flatbuf.field_index("LockableFeatureEntry", name)
+        pos = flatbuf.field(buf, entry, i)
+        if pos is not None:
+            out[i] = flatbuf.read_string(buf, pos)
+    return out
+
+
+def _feature(buf: bytes, entry: int) -> int:
+    f = flatbuf.field(buf, entry, _F_ENTRY_FEATURE)
+    return struct.unpack_from("<b", buf, f)[0] if f is not None else 0
+
+
+def serve_legacy_features(buf: bytearray, features: frozenset[str]) -> None:
+    """The named features' entries of the lockable feature table in force become copies of their legacy entries
+    (constants.lockableFeaturesLegacy), in place: the client reads the unlock rule and the texts (the level-up
+    popup's new features, a locked feature's description) from there."""
+    if not features:
+        return
+    ids = {lockable_feature_ids()[name] for name in features}
+    root = flatbuf.root(buf)
+    constants = flatbuf.vector_tables(buf, flatbuf.field(buf, root, _F_CONSTANTS))[0]
+    ref_pos = flatbuf.field(buf, constants, _F_LOCKABLE_REF)
+    ref = struct.unpack_from("<Q", buf, ref_pos)[0] if ref_pos is not None else 0
+    legacy_vec = flatbuf.field(buf, constants, _F_LOCKABLE_LEGACY)
+    legacy = {_feature(buf, e): _entry_values(buf, e) for e in (flatbuf.vector_tables(buf, legacy_vec) if legacy_vec else [])}
+    missing = ids - legacy.keys()
+    if missing:
+        raise RuntimeError(f"gamedata has no legacy lockable feature entry for {sorted(missing)}")
+    for table in flatbuf.vector_tables(buf, flatbuf.field(buf, root, _F_LOCKABLE_TABLES)):
+        id_pos = flatbuf.field(buf, table, _F_LOCKABLE_ID)
+        if (struct.unpack_from("<Q", buf, id_pos)[0] if id_pos is not None else 0) != ref:
+            continue
+        vec = flatbuf.deref(buf, flatbuf.field(buf, table, _F_LOCKABLE_LIST))
+        for k in range(struct.unpack_from("<I", buf, vec)[0]):
+            slot = vec + 4 + 4 * k
+            fid = _feature(buf, flatbuf.deref(buf, slot))
+            if fid in ids:
+                flatbuf.replace_table(buf, slot, legacy[fid])
 
 
 def point_newsletter(buf: bytearray, base_url: str) -> None:

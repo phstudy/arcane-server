@@ -276,7 +276,10 @@ def current_card(game: "Game", s: dict, now: int) -> Card | None:
 
 
 def progress(card: Card, s: dict, now: int) -> pb.BasicStampProgressInfo:
-    return pb.BasicStampProgressInfo(set_id=card.id, total_slots=len(card.slots), stamped_slots=list(s["slots"]),
+    """stamped_slots lists every slot of the card, unstamped ones as 0 (StampType 0): the client draws one slot per
+    entry and counts the non-zero ones as stamped, so a list of the stamped ones only drew no empty slots."""
+    slots = list(s["slots"]) + [0] * (len(card.slots) - len(s["slots"]))
+    return pb.BasicStampProgressInfo(set_id=card.id, total_slots=len(card.slots), stamped_slots=slots,
                                      end_time=period(now)[2])
 
 
@@ -297,7 +300,7 @@ def stamp(session: Session, count: int, stamp_type: int, now: int | None = None,
 
     now = clock.now() if now is None else now
     rng = rng or random.Random()
-    game, p = session.game, session.player
+    game = session.game
     state = st._load_state(game, session.public_id)
     s = _card_state(state, now)
     out = []
@@ -310,12 +313,12 @@ def stamp(session: Session, count: int, stamp_type: int, now: int | None = None,
         for i in range(len(s["slots"]), len(s["slots"]) + put):
             s["slots"].append(stamp_type)
             if card.slots[i].reward:
-                st._grant(p, info.slot_reward, _roll(game, card.slots[i].reward, rng))
+                st._grant(session, info.slot_reward, _roll(game, card.slots[i].reward, rng))
         count -= put
         info.stamps_awarded_count = put
         if len(s["slots"]) >= len(card.slots):
-            st._grant(p, info.cummulative_reward, [(card.cumulative_item, card.total_tokens)])
-            st._grant(p, info.set_reward, _roll(game, card.chest, rng))
+            st._grant(session, info.cummulative_reward, [(card.cumulative_item, card.total_tokens)])
+            st._grant(session, info.set_reward, _roll(game, card.chest, rng))
             info.progress.CopyFrom(progress(card, s, now))
             s["card"], s["slots"] = s["card"] + 1, []
         else:

@@ -16,8 +16,9 @@ expeditionPointsPerDeployPower, the energy's energyConstants), so it is rebuilt 
   `BATTLES_PER_ROOM` battles; it completes when all are won. The boss room's health persists between attempts
   (damage = the expeditionDamageBattleActivityTrackerId activity value); defeating the boss completes the floor:
   a floor chest (PendingRaidReward) and the next floor unlocks.
-- Deploy rooms: units deployed add their power until the power target is reached; deployed units are spent for
-  the day (ExpeditionUnitStatus, refresh at the local midnight) and earn power * expeditionPointsPerDeployPower XP.
+- Deploy rooms: units deployed add their collection scores (what the client's chamber counts ahead of the answer)
+  until the target is reached; deployed units are spent for the day (ExpeditionUnitStatus, refresh at the local
+  midnight) and earn score * expeditionPointsPerDeployPower XP.
   Multiplayer (as in the live game): units used in battles are spent for the day too
   (Toggles.expedition_battle_unit_cooldown).
 - Difficulties: the 9 tiers of the localization (CLUB_EXPEDITION_TIER_0n_*), enemy level/rarity/gear from the
@@ -45,7 +46,7 @@ from functools import cache
 from typing import TYPE_CHECKING, Any
 
 from arcane_server import battle_bootstrap as bb
-from arcane_server import content_data, clock, energy, remote_pve
+from arcane_server import collection_power, content_data, clock, energy, remote_pve
 from arcane_server.clock import day_end, day_start
 from arcane_server.handlers import clubs, festivals
 from arcane_server.handlers.campaign import MAX_SPELLS, MAX_SQUAD, Delta, grant_rewards
@@ -70,7 +71,7 @@ BATTLE_XP = 100  # club_expedition_battle_end: +100 Club Expedition XP per won b
 LOSS_XP = 25
 BOSS_KILL_XP = 25
 DEPLOY_MAX_UNITS = 10
-DEPLOY_TARGET_UNITS = 6  # power target = this many units of the tier's recommended strength
+DEPLOY_TARGET_UNITS = 6  # target = this many characters at the floor's enemy strength (estimate)
 GAME_MODE_EXPEDITION = 15
 GOLD, TRAINING, GEMS = 13, 26, 31
 MILESTONE_ITEM = 6911782870902533  # MILESTONE_CLUB_EXPEDITION_REWARD_POINT
@@ -89,7 +90,7 @@ TIERS = ((20, 1, 2), (30, 2, 3), (35, 2, 3), (45, 3, 4), (60, 5, 5), (65, 5, 5),
 # 1, 3 and 5; Mulan and the Queen of Hearts only by title. Frollo again 2023-12, Queen of Hearts 2023-06.
 BOSSES = (("CLAUDEFROLLO", 2667239065995313), ("MULAN", 6569997645566663), ("JAFAR", 4505487594415447),
           ("QUEENOFHEARTS", 4655438307398817), ("HORNEDKING", 4996798494226789))
-REF_BOSS = 4505487594415447  # the boss whose strength sets the deploy power targets (_ref_power)
+REF_BOSS = 4505487594415447  # the character whose collection score at the enemy stats sets the chamber targets (_ref_score)
 # Boss battles carry the bosses' battle mutators (the battle script's mutator factory): Power of the Deep (aura
 # EXPEDITION_BOSS_AURA: bosses act twice a turn, crowd-control immunities) and the boss's own (aura
 # EXPEDITION_BOSS_<key>: Jafar's Hourglass, the Horned King's Cauldron Born, ...). Each shows its aura
@@ -107,6 +108,19 @@ BOSS_MUTATORS = {"JAFAR": 8110984863946374, "QUEENOFHEARTS": 4493620729725895, "
 # in room order (estimate; the known floor has exactly four).
 BEACONS = (("OFFENSE", 3863583983314361), ("SPEED", 2415168790346849), ("TENACITY", 2737958661039794),
            ("DAMAGEREDUCTION", 3858666571712655))
+
+# Destined Explorers (the client's expedition info, EXPEDITION_INFO): per tier, the franchise whose characters are
+# the floor's Destined Explorers, floor by floor (none on a floor the info does not list). Each names the gamedata
+# unitRecommendation whose unit filter has exactly these categories: the boss room's recommended_units (the client's
+# DESTINED EXPLORERS panel and squad suggestions) and, in the boss battle, the recommendation's grantMutator for those
+# characters (the battle script's protection against the boss's ruinous powers).
+_A, _I, _F, _T = ("ALADDIN",), ("THE_INCREDIBLES",), ("FROZEN",), ("TANGLED",)
+DESTINED = (
+    (_A, _A, _A, _A), (_A, _A, _A, _A), (_A, _A, _I, _I), (_A, _I, _A, _I, _F), (_A, _I, _A, _F, _T),
+    (_A, _I, _F, _T, ("ADVENTURER",)), (_A, _I, _F, _T, ("JUNGLE_CRUISE",)),
+    (_A, _I, _F, _T, ("ATLANTIS", "JUNGLE_CRUISE")), (_A, _I, _F, _T, ("ATLANTIS", "JUNGLE_CRUISE")),
+)
+EXP_BATTLE_LABEL = "EXP_BATTLE_TEMP"  # BATTLE ENEMIES, above each battle of a battle room (as in the game)
 
 CHEST_MODEL = "store_expedition_chest_room_chest/expedition_chest_room_chest"
 FLOOR_CHEST_MODEL = "store_expedition_floor_chest/expedition_floor_chest"
@@ -272,13 +286,23 @@ def boss_of(season: int, floor: int) -> tuple[str, int]:
     return BOSSES[floor % len(BOSSES)]
 
 
-def _ref_power(game: Game, difficulty: int, floor: int) -> int:
+def _ref_score(game: Game, difficulty: int, floor: int) -> int:
+    """The collection score of a character at the floor's enemy level, stars and gear tier (gear fully equipped,
+    abilities not counted): the strength a chamber's target is measured in (estimate)."""
     level, rarity, gear = enemy_stats(difficulty, floor)
-    return int(bb.gamedata_unit(game.gamedata, REF_BOSS, level, rarity, gear, enemy=True).power_rating)
+    ref = pb.Unit(definition_id=REF_BOSS, level=level, rarity=rarity, gear_tier=gear, gear_slot_equipped=[True] * 6)
+    return collection_power.scores_for(game.gamedata).unit(ref)
 
 
 def deploy_target(game: Game, difficulty: int, floor: int) -> int:
-    return max(1, _ref_power(game, difficulty, floor) * DEPLOY_TARGET_UNITS)
+    return max(1, _ref_score(game, difficulty, floor) * DEPLOY_TARGET_UNITS)
+
+
+def deploy_score(game: Game, units: list[pb.Unit]) -> int:
+    """What characters add to a beacon chamber: their collection scores, as the client's chamber counts the picks
+    ahead of the answer (its progress bar's gain)."""
+    scores = collection_power.scores_for(game.gamedata)
+    return sum(scores.unit(u) for u in units)
 
 
 def boss_unit(game: Game, season: int, difficulty: int, floor: int) -> pb.BattleLib_Bootstrap.Unit:
@@ -560,10 +584,54 @@ def boss_aura_keys(st: dict[str, Any], floor: int) -> list[str]:
             *(f"EXPEDITION_BEACON_{b}" for b in active_beacons(st, floor))]
 
 
+def boss_auras(game: Game, st: dict[str, Any], floor: int) -> list[int]:
+    """The gamedata aura ids of the boss battle's mutators (boss_aura_keys): the battle start's active_auras, which
+    the client shows in the battle's mutator widget (lit) and leaves out of the hand's aura lists."""
+    return [int(_aura(game, k)["id"]) for k in boss_aura_keys(st, floor)]
+
+
+def spent_beacon_auras(game: Game, st: dict[str, Any], floor: int) -> list[int]:
+    """The Beacon auras of the floor's completed beacon chambers, in room order: the battle start's inactive_auras,
+    shown dimmed in the same widget (estimate: the client's widget takes active then inactive auras; which beacons
+    the original listed as inactive is not known)."""
+    done = completed(st, floor)
+    return [int(_aura(game, f"EXPEDITION_BEACON_{beacon_of(floor, r)}")["id"])
+            for r in floor_board(floor).rooms if r.type == DEPLOY and (r.x, r.y) in done]
+
+
 def _aura(game: Game, key: str) -> dict[str, Any]:
     """The gamedata aura row named <key>_NAME (EXPEDITION_BEACON_OFFENSE, ...)."""
     name = key if key.endswith("_NAME") else f"{key}_NAME"
     return next(a for a in game.gamedata.table("aura") if a.get("auraNameLocKey") == name)
+
+
+@dataclass(frozen=True)
+class Destined:
+    recommendation: int  # gamedata unitRecommendation id
+    mutator: int  # its grantMutator
+    units: list[int]  # every character the recommendation's unit filter takes
+
+
+def destined_categories(game: Game, recommendation: int) -> list[int]:
+    """The unit categories of a recommendation's unit filter."""
+    rec = game.gamedata.by_id("unitRecommendation")[recommendation]
+    restriction = game.gamedata.by_id("battleRestriction")[rec["unitRestriction"]]
+    return list((restriction.get("unitFilter") or {}).get("categories") or [])
+
+
+def destined_explorers(game: Game, difficulty: int, floor: int) -> Destined | None:
+    """The Destined Explorers of a floor (DESTINED), None where there are none."""
+    tiers = DESTINED[difficulty] if 0 <= difficulty < len(DESTINED) else ()
+    if floor >= len(tiers):
+        return None
+    cats = {c["nameKey"]: c["id"] for c in game.gamedata.table("unitCategory")}
+    want = {cats[f"UNIT_CATEGORY_{k}"] for k in tiers[floor]}
+    for rec in game.gamedata.table("unitRecommendation"):
+        if set(destined_categories(game, rec["id"])) == want:
+            units = [u["id"] for u in game.gamedata.table("unit") if want & set(u.get("categories") or [])
+                     and u.get("obtainable", True)]
+            return Destined(rec["id"], int(rec["grantMutator"]), units)
+    return None
 
 
 def floor_progress(st: dict[str, Any], floor: int) -> float:
@@ -638,10 +706,12 @@ def club_xp(game: Game, club_id: str, st: dict[str, Any], now: int) -> int:
 
 
 def pending_reward(st: dict[str, Any], p: dict[str, Any]) -> pb.PendingRaidReward:
+    """A floor boss / treasure room chest. tier_index is the chest's 0-based floor: the client titles an expedition
+    chest (source != RAID) with its title_key formatted with tier_index + 1 ("FLOOR {0} COMPLETE")."""
     floor_chest = p["kind"] == "floor"
     return pb.PendingRaidReward(
         id=p["id"], raid_title_key="CLUB_EXPEDITION_NAME",
-        reward_model=FLOOR_CHEST_MODEL if floor_chest else CHEST_MODEL, tier_index=int(st["difficulty"]),
+        reward_model=FLOOR_CHEST_MODEL if floor_chest else CHEST_MODEL, tier_index=int(p["floor"]),
         raid_id=season_id(st["season"]), cinematic_environment=REWARD_ENVIRONMENT, source=pb.EXPEDITION,
         title_key="EXPEDITION_FLOOR_COMPLETE_CHEST_TITLE" if floor_chest else "EXPEDITION_CHEST_REWARD")
 
@@ -720,7 +790,8 @@ def room_info(game: Game, st: dict[str, Any], floor: int, r: Room, now: int) -> 
         minions = {u.definition_id: u for u in _minions()}
         won = rs.get("battles", [])
         for b in range(BATTLES_PER_ROOM):
-            eb = room.battles.add(available_to_join=available and b not in won, completed=b in won)
+            eb = room.battles.add(available_to_join=available and b not in won, completed=b in won,
+                                  enemy_label_str_key=EXP_BATTLE_LABEL)
             # one preview per enemy with its battle state at the same index: the client reads both lists side by side
             # (unit_battle_states[i] for every unit_previews[i]; a shorter list threw and the battle chamber never
             # opened)
@@ -757,6 +828,8 @@ def room_info(game: Game, st: dict[str, Any], floor: int, r: Room, now: int) -> 
         room.available_to_join = available
         room.energy_cost, room.energy_item = ENERGY_COST, energy_item(game)
         room.boss_unit_id = boss.definition_id
+        if (destined := destined_explorers(game, difficulty, floor)) is not None:
+            room.recommended_units = destined.recommendation
         for key in boss_aura_keys(st, floor):
             a = _aura(game, key)
             room.active_mutators.add(icon=a.get("assetId", ""), name_key=a["auraNameLocKey"],
@@ -903,8 +976,11 @@ async def get_expedition_progress(session: Session, req: pb.ExpeditionProgressRe
     for f in range(unlocked_floor(c.game, c.st, c.now) + 1):
         done = completed(c.st, f)
         fp = res.floors.add(floor=f)
+        # the client's room info groups these by room kind and has no text for empty rooms (inferred: the original
+        # server listed only the rooms that count, battle, beacon, chest and boss)
         for r in floor_board(f).rooms:
-            fp.rooms.add(room_type=r.type, requirement=0, visibility=visibility(r, done))
+            if r.type != pb.EMPTY:
+                fp.rooms.add(room_type=r.type, requirement=0, visibility=visibility(r, done))
     return res
 
 
@@ -1027,7 +1103,7 @@ async def deploy_units(session: Session, req: pb.ExpeditionDeployUnitsRequest) -
         raise RpcError(pb.BAD_REQUEST, "a unit was already deployed today")
     if int(rs.get("deployed", 0)) + len(units) > DEPLOY_MAX_UNITS:
         raise RpcError(pb.BAD_REQUEST, "too many units for this room")
-    power = sum(int(owned[u].power_rating) for u in units)
+    power = deploy_score(c.game, [owned[u] for u in units])
     rs["score"] = int(rs.get("score", 0)) + power
     rs["deployed"] = int(rs.get("deployed", 0)) + len(units)
     c.ps["units"].extend(units)
@@ -1166,6 +1242,9 @@ def bootstrap(game: Game, st: dict[str, Any], floor: int, r: Room, battle: int, 
         for m in boss_mutators(st, floor):
             bs.mutators.append(m)
             bs.mutator_data_list.add(mutator=m)
+        if (destined := destined_explorers(game, int(st["difficulty"]), floor)) is not None:
+            bs.mutators.append(destined.mutator)
+            bs.mutator_data_list.add(mutator=destined.mutator, unit_id_list=destined.units)
         pct = float(_room_state_ro(st, floor, r.index).get("health", 1.0))
         for p in bs.players:
             for sq in p.squads:
@@ -1222,6 +1301,9 @@ async def club_expedition_battle_start(
     record_daily(session, "expedition_battle")
     _save(session, c)
     res = pb.ClubExpeditionBattleStartResponse(bootstrap_bytes=bb.bootstrap_bytes(bs), player_id=1)
+    if r.type == BOSS:
+        res.active_auras.extend(boss_auras(c.game, c.st, floor))
+        res.inactive_auras.extend(spent_beacon_auras(c.game, c.st, floor))
     res.inventory_delta.items.add(id=item, count=-ENERGY_COST)
     return res
 

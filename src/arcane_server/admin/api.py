@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
 
-from arcane_server import accounts, clock, join, pending_battles, redemption
+from arcane_server import accounts, clock, email_connect, join, pending_battles, redemption
 from arcane_server.admin import core
 from arcane_server.admin.core import authed
 from arcane_server.admin.names import names, spell_name, unit_name
@@ -162,6 +162,7 @@ def _player_detail(game: "Game", public_id: str) -> dict[str, Any]:
         "id": p.id, "username": p.username, "level": p.level, "power": p.collection_power,
         "vip_expire": clock.to_real(p.vip_expire_timestamp), "vip_forced": game.settings.toggles.vip_forever,
         "created": clock.to_real(p.creation_timestamp),
+        "email_verified": email_connect.verified(game, public_id),
         "anon_id": acc.anon_id, "claimed": acc.claimed, "timezone": acc.timezone, "language": acc.language,
         "online": game.is_online(public_id), "last_save": updated[0] if updated else 0,
         "club": {"id": member.club_id, "name": p.club_name, "role": pb.ClubRole.Name(member.role)
@@ -191,7 +192,11 @@ async def player_items(request: web.Request) -> web.Response:
         raise _bad("delta must not be 0")
     p = game.player(pid)
     before = item_count(p, item_id)
-    if delta > 0:
+    from arcane_server.handlers.campaign import XP_ITEM, Delta, grant_player_xp
+
+    if delta > 0 and item_id == XP_ITEM:  # player XP levels the player up, as when earned
+        grant_player_xp(game.gamedata, p, delta, Delta(), clock.now())
+    elif delta > 0:
         grant_item(p, item_id, delta)
     else:
         if before + delta < 0:

@@ -21,7 +21,9 @@ War model (one war per club, state in club_kv scope=<club id>, key "war"):
     setup still work at any time). When the last phase ends the next war starts immediately.
 - Registration / matchmaking / planning: the club's server-played members (clubs._is_ai: population players no device
   claimed; with config.Toggles.server_played_club_members) register when the war is made if they reached the
-  CLUB_WAR level (gamedata lockableFeatures). At PLANNING (single-player: when the war is made, it starts in BATTLE)
+  CLUB_WAR level (gamedata lockableFeatures). Humans register themselves (club_war_register_member: the war's
+  REGISTER button), for each war anew; opening the war registers nobody (single-player: the player who opens it, as
+  its war has no registration phase). At PLANNING (single-player: when the war is made, it starts in BATTLE)
   the opponent is matched (the club closest in average power of its registered participants, among clubs
   with at least the definition's minClubMembers members who can field squads; rotating among the closest few) and
   every server-played member of both clubs commits defenses like a full club's players do (measured on the device: each
@@ -45,7 +47,8 @@ War model (one war per club, state in club_kv scope=<club id>, key "war"):
 - Battles are remote multiplayer battles in the client (the client recovers them like multiplayer battles), like
   KOTH: the pending battle is registered with the PvP area (`pvp._start_remote`) so a battle server's
   `multiplayer_battle_end` decides the winner; without one the result is taken from the units the client
-  reports (every defender dead = win). A lost fight keeps the defenders' remaining health.
+  reports (every defender dead = win; the engine reports a unit only by its bootstrap persistent id, which
+  pvp_bootstrap gives every squad unit). A lost fight keeps the defenders' remaining health.
 - Simulation (hourly, deterministic per war): during BATTLE phases each team's members fight on their own —
   the player's AI club mates defeat AI_ATTACKS_OWN defenses an hour (preferring the club's node target; only with
   server_played_club_members), each opponent AI_ATTACKS_OPPONENT. Score: pointsPerTick per owned node every
@@ -72,7 +75,7 @@ from functools import cache
 from typing import TYPE_CHECKING, Any
 
 from arcane_server import battle_bootstrap as bb
-from arcane_server import clock
+from arcane_server import clock, loc_text
 from arcane_server.handlers import clubs
 from arcane_server.handlers import pvp
 from arcane_server.inventory import grant_item
@@ -102,7 +105,6 @@ AI_ATTACKS_OWN = 2  # per hour of BATTLE phase
 AI_ATTACKS_OPPONENT = 1
 SIM_STEP_S = 3600
 SIM_MAX_STEPS = 24 * 8
-DEFENDER_UID_BASE = 6  # bootstrap ids: attacker units 1..5, defender units 6..10 (pvp.pvp_bootstrap)
 
 # Mutator nodes (gamedata battles other than the default one). Measured on the device: battle
 # 8722361819467180 (node B12) -> TECH, 325760266965655 (B6, C6) -> ONWARD;
@@ -137,14 +139,15 @@ def battle_mutators(n: dict[str, Any]) -> list[int]:
     return out
 
 
-# Reward chests (our own contents): (name key, image, [(item, count)]) scaled by place.
+# Reward chests (our own contents): (name key, image, [(item, count)]) scaled by place. The image is the client's chest
+# prefab (bundle ui_club_war), which the rewards list and the chest popup instantiate under their chest roots.
 GOLD, GEMS, CLUB_CURRENCY = 13, 31, 3058145459290044
 CHESTS = {
-    "epic": ("CLUB_WAR_EPIC_CHEST_NAME", "store_chest_1x_free_l/chest_1x_free_l",
+    "epic": ("CLUB_WAR_EPIC_CHEST_NAME", "ui_club_war/chest_epic",
              ((GEMS, 500), (GOLD, 100000), (CLUB_CURRENCY, 3000))),
-    "rare": ("CLUB_WAR_RARE_CHEST_NAME", "store_chest_1x_free_m/chest_1x_free_m",
+    "rare": ("CLUB_WAR_RARE_CHEST_NAME", "ui_club_war/chest_rare",
              ((GEMS, 250), (GOLD, 50000), (CLUB_CURRENCY, 1500))),
-    "fill": ("CLUB_WAR_FILL_CHEST_NAME", "store_chest_1x_free_s/chest_1x_free_s",
+    "fill": ("CLUB_WAR_FILL_CHEST_NAME", "ui_club_war/chest_fill",
              ((GEMS, 100), (GOLD, 20000), (CLUB_CURRENCY, 600))),
 }
 PLACE_SCALE = {1: 1.0, 2: 0.7, 3: 0.5}
@@ -795,12 +798,19 @@ def _members_registered(game: Game, club_id: str) -> list[str]:
     return _participants(game, club_id) if not _server_played(game, club_id) else []
 
 
+def _opener(game: Game, pid: str) -> list[str]:
+    """Who a new war registers for opening it: single-player (club_war_always_on) the player, its war starting in
+    BATTLE with no registration phase to register in; on the schedule nobody, as the client has it (a member registers
+    with the war's REGISTER button, for each war anew: the client never asks for auto_register)."""
+    return [pid] if _always_on(game) else []
+
+
 def war_state(game: Game, club_id: str, pid: str, now: int) -> tuple[dict, int]:
     """The club's current war advanced to `now` (created / matched / rolled over / simulated as needed) and the
     club's team in it."""
     st = _load(game, club_id)
     if st is None:
-        st = _new_war(game, club_id, now, 0, _members_registered(game, club_id) + [pid])
+        st = _new_war(game, club_id, now, 0, _members_registered(game, club_id) + _opener(game, pid))
     d = war_def(game, st)
     idx, end, _ = war_phase(d, st, now)
     if idx >= len(d["phases"]) or (not _always_on(game) and now >= int(st.get("until") or 0)):
@@ -809,8 +819,8 @@ def war_state(game: Game, club_id: str, pid: str, now: int) -> tuple[dict, int]:
         team = team_of(st, club_id)
         _save_doc(game, st)
         old_rewards = _per(st, "rewards", team)
-        regs = list(dict.fromkeys(_members_registered(game, club_id)
-                                  + ([pid] if pid in _per(st, "registered", team, []) else [])))
+        stays = _opener(game, pid) if pid in _per(st, "registered", team, []) else []
+        regs = list(dict.fromkeys(_members_registered(game, club_id) + stays))
         st = _new_war(game, club_id, now, st["serial"] + 1, regs)  # with the definition configured now
         d = war_def(game, st)
         if old_rewards:
@@ -867,6 +877,11 @@ def attackable(st: dict, d: dict[str, Any], team: int, nid: str, now: int) -> bo
     if s is None or s["owner"] == team or is_home(nd[nid]) or s["rebuild"] > now:
         return False
     return any(st["nodes"][o]["owner"] == team for o in nb.get(nid, ()))
+
+
+def defender_health(x: dict, unit_id: int) -> float:
+    """A defending unit's health for this war (1.0 = full, 0.0 = beaten), kept from attacks it held off."""
+    return float(x["health"].get(str(unit_id), 0.0 if x["dead"] else 1.0))
 
 
 def node_defenses(st: dict, nid: str) -> list[dict]:
@@ -955,21 +970,12 @@ PHASE_NEWS = {"REGISTRATION": "CLUB_ADMIN_MSG_CLUB_WAR_REGISTRATION_STARTED",
 
 
 def _loc(game: Game, key: str) -> str:
-    table = getattr(game, "_club_war_loc", None)
-    if table is None:
-        table = {}
-        path = game.settings.localization_dir / "Loc_English.txt"
-        for line in path.read_text(encoding="utf-8").splitlines():
-            k, _, v = line.partition("|")
-            if k.startswith(("CLUB_ADMIN_MSG_CLUB_WAR", "CLUB_WAR_")):
-                table[k] = v
-        game._club_war_loc = table
-    return table.get(key, key)
+    return loc_text.english(game).get(key, key)
 
 
 def _news(game: Game, st: dict, club_id: str, key: str, *args: str) -> None:
     if clubs.has_humans(game, club_id):  # nobody reads a server-played club's chat
-        st.setdefault("news", []).append([club_id, _loc(game, key).format(*args)])
+        st.setdefault("news", []).append([club_id, key, *args])
 
 
 def _news_capture(game: Game, st: dict, nid: str, team: int) -> None:
@@ -1191,7 +1197,7 @@ def squad_message(game: Game, session: Session, x: dict, club: pb.Club | None, w
             cu.ClearField(f)
         power += int(u.power_rating)
         if x["health"] or x["dead"]:
-            hp = float(x["health"].get(str(uid), 0.0 if x["dead"] else 1.0))
+            hp = defender_health(x, uid)
             sq.unit_states.add(definition_id=uid, is_enemy=True, is_alive=hp > 0, health_percent=hp)
     for sid in x["spells"]:
         s = spells.get(sid)
@@ -1272,8 +1278,8 @@ async def _war(session: Session):
         news = w.st.pop("news", [])
         rematched = w.st.pop("rematched", False)
         _save(game, ctx.club.id, w.st)
-    for cid, text in news:
-        await clubs.announce(game, cid, text, now)
+    for cid, key, *args in news:
+        await clubs.announce(game, cid, key, *args, now=now)
     if w.notify or rematched:
         # rematched: matchmaking just put the clubs into one war (new teams, clubs, map): every member online,
         # the caller too, refreshes the war it shows before opening a node (a node popup over the old war's teams
@@ -1427,6 +1433,12 @@ async def club_war_delete_defense(session: Session, req: pb.ClubWarDeleteDefense
     return pb.ClubWarDeleteDefenseResponse()
 
 
+def _changed(x: dict, req: pb.ClubWarSetDefenseRequest) -> bool:
+    """The request's units / spells / leader differ from the stored squad's."""
+    return (sorted(req.unit_ids), sorted(req.spell_ids), req.leader_unit_id) != (
+        sorted(x["units"]), sorted(x["spells"]), x["leader"])
+
+
 @rpc("club_war_set_defense", pb.ClubWarSetDefenseRequest)
 async def club_war_set_defense(session: Session, req: pb.ClubWarSetDefenseRequest) -> pb.ClubWarSetDefenseResponse:
     """Put a defense (an existing squad id, or a new one from the given units) on one of the club's nodes: the
@@ -1441,7 +1453,9 @@ async def club_war_set_defense(session: Session, req: pb.ClubWarSetDefenseReques
         if st["nodes"][nid]["rebuild"] > now:
             raise RpcError(pb.CLUB_WAR_UNABLE_TO_EDIT_DEFENSES, "node is rebuilding")
         x = st["defenses"].get(req.squad_id)
-        if x is None or req.unit_ids:
+        # The base popup's Assign sends an existing squad with its own units (ImmediateSet sends units and no squad):
+        # an existing squad is moved as it is; only its owner's changed units rebuild it.
+        if x is None or (req.unit_ids and x["owner"] == w.pid and _changed(x, req)):
             x = _make(w, req.squad_id, req.unit_ids, req.spell_ids, req.leader_unit_id)
         if x["team"] != w.team or x["dead"]:
             raise RpcError(pb.CLUB_WAR_DEFENSE_NOT_AVAILABLE)
@@ -1545,19 +1559,19 @@ async def club_war_battle_start(session: Session, req: pb.ClubWarBattleStartRequ
             raise RpcError(pb.CLUB_WAR_DEFENSE_NOT_AVAILABLE)
         units = {u.definition_id: u for u in opp.unit_inventory}
         spells = {s.definition_id: s for s in opp.spell_inventory}
-        theirs = pvp.Squad([units[u] for u in x["units"] if u in units],
+        # a defender beaten in an earlier (lost) attack stays dead for this war: it is left out of the battle, as a raid
+        # battle leaves out a beaten boss; the survivors keep their remaining health
+        theirs = pvp.Squad([units[u] for u in x["units"] if u in units and defender_health(x, u) > 0],
                            [spells[s] for s in x["spells"] if s in spells], x["leader"])
         bs = pvp.pvp_bootstrap(gd, player, mine, opp, theirs)
         bs.mutators[:] = battle_mutators(nodes(d)[nid])
         for sq in bs.players[1].squads:
             for u in sq.units:
-                hp = x["health"].get(str(u.definition_id))
-                if hp is not None and hp > 0:
-                    u.health_percent = float(hp)
+                u.health_percent = defender_health(x, u.definition_id)
         battle_id, token = await pvp._start_remote("club_war", session, opp, bs)
         _drop_battles_of(st, player.id)
         st["battles"][battle_id] = {"node": nid, "defense": x["id"], "by": player.id, "team": w.team,
-                                    "defenders": {str(u.bootstrap_unique_id): u.definition_id
+                                    "defenders": {str(u.persistent_id): u.definition_id
                                                   for sq in bs.players[1].squads for u in sq.units}}
         st["locks"][x["id"]] = {"by": player.id, "battle": battle_id,
                                 "until": clock.real_now() + int(d.get("inBattleTimeoutSeconds", 900))}
@@ -1619,7 +1633,7 @@ async def club_war_battle_result(session: Session, req: pb.ClubWarBattleResultRe
                     r = reported.get(k)
                     if r is not None:
                         x["health"][str(defn)] = max(0.0, float(r.health_percent)) if r.is_alive else 0.0
-                if x.get("health") and all(v <= 0 for v in x["health"].values()) and len(x["health"]) == len(defenders):
+                if all(defender_health(x, u) <= 0 for u in x["units"]):
                     x["health"] = {}  # nothing survived but the battle was lost: treat as full health
                 # a successful defense scores for the defending team
                 st["scores"][str(x["team"])] += int(d.get("pointsForSuccessfulDefense", 0))

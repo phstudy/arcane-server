@@ -25,7 +25,7 @@ from typing import Awaitable, Callable
 
 from google.protobuf.message import Message
 
-from arcane_server import content_data, clock
+from arcane_server import content_data, clock, live_content
 from arcane_server.inventory import grant_item
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import REGISTRY, RpcError, Session, rpc
@@ -45,14 +45,20 @@ def _now() -> int:
     return clock.now()
 
 
-def _delta(rewards: list[pb.ItemCount] | list[tuple[int, int]], player: pb.Player) -> pb.InventoryDelta:
-    """Grant rewards (ItemCount or (id, count)) and return the delta the client expects (granted amounts)."""
+def _delta(rewards: list[pb.ItemCount] | list[tuple[int, int]], session: Session) -> pb.InventoryDelta:
+    """Grant rewards (ItemCount or (id, count)) to the session's player and return the delta the client expects
+    (granted amounts; player XP through campaign.grant_xp_into: levels up, player_level_up)."""
+    from arcane_server.handlers.campaign import XP_ITEM, grant_xp_into  # (campaign imports this module)
+
     delta = pb.InventoryDelta()
     for r in rewards:
         item_id, count = (r.item_id, r.count) if isinstance(r, pb.ItemCount) else r
         if count <= 0:
             continue
-        grant_item(player, item_id, count)
+        if item_id == XP_ITEM:
+            grant_xp_into(session.game.gamedata, session.player, count, delta, _now())
+            continue
+        grant_item(session.player, item_id, count)
         delta.items.add(id=item_id, count=count)
     return delta
 
@@ -249,7 +255,7 @@ async def _b_home_showcase(session: Session, req: Message, now: int) -> Message:
 
 
 async def _b_home_pvp(session: Session, req: Message, now: int) -> Message:
-    return pb.HomePvpResponse()
+    return live_content.home_pvp(now)
 
 
 async def _b_home_friends(session: Session, req: Message, now: int) -> Message:
@@ -473,7 +479,7 @@ async def claim_daily_login(session: Session, req: pb.ClaimDailyLoginRequest) ->
     rewards = login_calendar().rewards
     if st.days_claimed_this_month >= len(rewards):
         raise RpcError(pb.BAD_REQUEST, "daily login calendar finished for this month")
-    delta = _delta([rewards[st.days_claimed_this_month]], player)
+    delta = _delta([rewards[st.days_claimed_this_month]], session)
     st.days_claimed_this_month += 1
     st.today_claimed = True
     st.today_bonus_eligibility_timestamp = now
@@ -512,7 +518,7 @@ async def buy_expired_daily_login(session: Session, req: pb.BuyExpiredDailyLogin
     from arcane_server.inventory import consume_item
 
     consume_item(player, int(cost["itemId"]), int(cost["count"]))
-    delta = _delta([rewards[st.days_claimed_this_month]], player)
+    delta = _delta([rewards[st.days_claimed_this_month]], session)
     delta.items.add(id=int(cost["itemId"]), count=-int(cost["count"]))
     st.days_claimed_this_month += 1
     session.save()
@@ -538,7 +544,7 @@ async def claim_daily_login_bonus(session: Session, req: pb.ClaimDailyLoginBonus
         raise RpcError(pb.BAD_REQUEST, "no daily login reward to double")
     extra = max(1, cal.vip_multiplier - 1) if g.is_vip(player, now) else 1  # VIP x3; otherwise double (ad)
     reward = cal.rewards[day]
-    delta = _delta([pb.ItemCount(item_id=reward.item_id, count=reward.count * extra)], player)
+    delta = _delta([pb.ItemCount(item_id=reward.item_id, count=reward.count * extra)], session)
     st.today_bonus_granted = True
     session.save()
     return pb.ClaimDailyLoginBonusResponse(inventory_delta=delta, validated=True)
@@ -566,7 +572,7 @@ async def claim_streak_reward(session: Session, req: pb.ClaimStreakRewardRequest
         entry, reward = streak.claim(session.game.gamedata, player, int(req.streak_type), int(req.reward_index))
     except ValueError as e:
         raise RpcError(pb.BAD_REQUEST, str(e)) from None
-    delta = _delta([(int(reward["itemId"]), int(reward["count"]))], player)
+    delta = _delta([(int(reward["itemId"]), int(reward["count"]))], session)
     session.save()
     out = pb.StreakReward()
     out.CopyFrom(entry)
@@ -592,7 +598,7 @@ async def claim_daily_reward(session: Session, req: pb.DailyRewardClaimRequest) 
     if entry.reset_time > now:
         raise RpcError(pb.BAD_REQUEST, "daily reward already claimed today")
     r = rewards[req.reward_index]
-    delta = _delta([(int(r["itemId"]), int(r["count"]))], player)
+    delta = _delta([(int(r["itemId"]), int(r["count"]))], session)
     entry.reward_index += 1
     entry.reset_time = now + DAY
     entry.completed = entry.reward_index >= len(rewards)
@@ -607,5 +613,5 @@ async def claim_daily_reward(session: Session, req: pb.DailyRewardClaimRequest) 
 
 @rpc("get_carousel_items", pb.CarouselItemsRequest)
 async def get_carousel_items(session: Session, req: pb.CarouselItemsRequest) -> pb.CarouselItemsResponse:
-    # The game answered with an empty carousel.
-    return pb.CarouselItemsResponse()
+    # The game answered with an empty carousel; an operator's cards (content/live/carousel.json) besides it.
+    return pb.CarouselItemsResponse(custom_items=live_content.carousel_items(clock.now()))

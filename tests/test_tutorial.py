@@ -9,8 +9,7 @@ import uuid
 import pytest
 from conftest import GameClient
 
-from arcane_server import accounts, energy, tutorial
-from arcane_server import battle_bootstrap as bb
+from arcane_server import accounts, energy, map_chests, raid_kits, script_minions, tutorial
 from arcane_server import game as g
 from arcane_server.app import GAME
 from arcane_server.config import load_settings
@@ -170,7 +169,7 @@ async def test_tutorial_and_early_grand_enemies_have_their_level_stats(client):
     """Phone report "tutorial is far too hard": the minions were high-level units shrunk by level only, which
     kept their gear (Frollo's Soldier of the tutorial battle had 102 offense / 123 health, twice Mickey's offense).
     At level 1, gear tier 0-1 a minion has its base stats (gamedata's Frollo's Soldier: 50 / 4 / 71); the tutorial
-    battle is the yardstick the other tutorial battles are eased to, so it is fought at full strength."""
+    battle is fought at full strength, as every tutorial battle."""
     gd = game(client).gamedata
     await client.call("player", pb.PlayerRequest(), pb.PlayerResponse)
     heroes = tutorial.tutorial_units(gd)
@@ -201,118 +200,29 @@ def _davy(bs: pb.BattleLib_Bootstrap) -> pb.BattleLib_Bootstrap.Unit:
                 if u.name_key == "DAVY_JONES_UNIT_NAME")
 
 
-def _factors(gd, full: pb.BattleLib_Bootstrap) -> tuple[float, float]:
-    return tutorial.easy_factors(bb.threat(full), hc.tutorial_threat(gd), bb.hit_factor(full, tutorial.HIT_SHARE))
-
-
-async def test_tutorial_battles_are_easy_until_won(client):
-    """The onboarding must never get stuck: every battle of the onboarding, and every battle a
-    guide step leads to until it is won, has its enemies' offense and health cut (tutorial.easy_factors), the damage of
-    their abilities (multiples of offense) with offense and the health they give (Dead Man's Chest: a multiple of
-    health) with health."""
-    gd = game(client).gamedata
-    await client.call("player", pb.PlayerRequest(), pb.PlayerResponse)
-    give(client, units=[tutorial.SULLEY, tutorial.HOOK], open_battles=[(GRAND, 0, 5, 0)])
-    squad = [tutorial.MICKEY, tutorial.ARIEL, tutorial.SULLEY, tutorial.HOOK]
-    easy = _davy(await _start(client, (GRAND, 0, 5, 0), squad))
-    await client.call("pve_battle_end", pb.PveBattleEndRequest(win=True, star_level=3), pb.PveBattleEndResponse)
-    st = tutorial.state(game(client), client.public_id)
-    st.onboarded = True  # after the onboarding a won battle is fought at full strength
-    tutorial.save_state(game(client), client.public_id, st)
-    full_bs = await _start(client, (GRAND, 0, 5, 0), squad)
-    full = _davy(full_bs)
-    await client.call("pve_battle_end", pb.PveBattleEndRequest(win=True, star_level=3), pb.PveBattleEndResponse)
-    fo, fh = _factors(gd, full_bs)
-    assert fo < 1 and fh < 1
-    assert (easy.offense, easy.health) == (round(full.offense * fo), round(full.health * fh))
-    basic = lambda u: u.abilities[0].balance_vars[0]  # noqa: E731  SWASHBUCKLE damage = offense
-    assert basic(full) == full.offense and basic(easy) == pytest.approx(full.offense * fo, rel=1e-6)
-    chest = lambda u: next(a for a in u.abilities if a.name_key == "DAVY_JONES_ABILPASSIVEB_NAME").balance_vars[0]  # noqa: E731
-    assert chest(full) == full.health / 2  # also a multiple of offense (67 x 2.8): the closest fit wins
-    assert chest(easy) == pytest.approx(chest(full) * fh, rel=1e-6)
-    # a guide step's battle (Heroes 1-C, Trigger's Tower) is easy until won, also after the onboarding
-    assert ("campaign", tutorial.HEROES, 0, 2, 0) in tutorial.guided_battles(gd)
-    give(client, open_battles=[(HEROES, 0, 2, 0)])
-    assert tutorial.easy_battle(game(client), client.public_id, player(client), ("campaign", HEROES, 0, 2, 0))
-    await battle(client, (HEROES, 0, 2, 0), squad[:3])  # heroes only (no Hook)
-    assert not tutorial.easy_battle(game(client), client.public_id, player(client), ("campaign", HEROES, 0, 2, 0))
-    assert not tutorial.easy_battle(game(client), client.public_id, player(client), ("campaign", GRAND, 3, 0, 0))
-    # accounts without the tutorial (imported, archived, from before it) never get easy battles
-    assert not tutorial.easy_battle(game(client), "NO-TUTORIAL", player(client), ("campaign", GRAND, 0, 5, 0))
-
-
 def _enemy_units(bs: pb.BattleLib_Bootstrap) -> list[pb.BattleLib_Bootstrap.Unit]:
     return [u for p in bs.players if not p.is_human for sq in p.squads for u in sq.units]
 
 
-def _threat(bs: pb.BattleLib_Bootstrap) -> float:
-    """Enemy offense x health / squad offense x health, every wave summed."""
-    en = _enemy_units(bs)
-    hu = [u for p in bs.players if p.is_human for sq in p.squads for u in sq.units]
-    return (sum(u.offense for u in en) * sum(u.health for u in en)
-            / (sum(u.offense for u in hu) * sum(u.health for u in hu)))
-
-
 def _hit(u: pb.BattleLib_Bootstrap.Unit, defense: int) -> int:
-    """Damage of `u`'s basic attack on a hero of `defense` (the battle script: max(1, floor(raw - defense)),
+    """Damage of `u`'s basic attack on a hero of `defense` (CLAUDE.md, battleScript: max(1, floor(raw - defense)),
     no type / category advantage, no pierce, no crit); raw is its first balance var, or its offense without one."""
     v = u.abilities[0].balance_vars if u.abilities else []
     return max(1, math.floor((v[0] if v and v[0] >= 5 else u.offense) - defense))
 
 
-async def test_every_onboarding_battle_is_eased_to_the_tutorial_battle(client, monkeypatch):
-    """Phone report "tutorial 的難度好像也改得太低了吧。怪打都只剩一滴耶" (every enemy at 15%: 1 damage a hit), after
-    "教學關卡儘量簡單，不要造成任何卡住". Against the weakest squad the tutorial can bring (every hero at level 1, gear
-    tier 1, no spell), each onboarding battle and Aladdin's is eased to the threat of the original's own first battle
-    (the tutorial battle at full strength, which itself is not touched): no harder than it, but where the original was
-    harder its enemies keep at least half their offense, and their basic attacks hit every hero of the squad for well
-    over 1 (at least a quarter of what they do at full strength)."""
+async def test_tutorial_battles_fight_the_original_enemies_at_full_strength(client, monkeypatch):
+    """The tutorial's battles are not eased (measured on the device): an archer of the tutorial battle hits Mickey
+    (defense 12) for 38, a Grand 1-A hyena hits Sulley (defense 25) for 25, their full offense of 50. Every onboarding
+    battle (the tutorial battle, Grand 1-A..1-F, the onboarding event's first tier) is the same during the tutorial as
+    after it."""
     gd = game(client).gamedata
-    target = hc.tutorial_threat(gd)
     monkeypatch.setattr(energy, "spend", lambda *a, **k: None)  # every battle is started twice
-    real = tutorial.easy_battle
-
-    async def both(start) -> tuple[pb.BattleLib_Bootstrap, pb.BattleLib_Bootstrap]:
-        monkeypatch.setattr(tutorial, "easy_battle", lambda *a: False)
-        full = await start()
-        monkeypatch.setattr(tutorial, "easy_battle", real)
-        return full, await start()
-
-    def check(name, full, easy) -> None:
-        fo, fh = _factors(gd, full)
-        assert _threat(easy) <= target * 1.05, (name, _threat(easy), target)
-        hu = [u for p in full.players if p.is_human for sq in p.squads for u in sq.units]
-        if _threat(full) <= target:
-            assert (fo, fh) == (1, 1) and easy == full, name
-            return
-        assert _threat(easy) >= target * 0.95, (name, _threat(easy), target)
-        for f, e in zip(_enemy_units(full), _enemy_units(easy), strict=True):
-            assert e.offense >= f.offense * tutorial.MIN_OFFENSE_FACTOR - 0.5, (name, f.name_key)
-            assert (e.offense, e.health) == (max(1, round(f.offense * fo)), max(1, round(f.health * fh))), name
-            for fa, ea in zip(f.abilities, e.abilities, strict=True):
-                for fv, ev in zip(fa.balance_vars, ea.balance_vars, strict=True):
-                    assert any(ev == pytest.approx(fv * k, rel=1e-6) for k in (1, fo, fh)), (name, fa.name_key)
-            if f.abilities and f.abilities[0].balance_vars and f.abilities[0].balance_vars[0] >= 5:  # basic attack
-                assert e.abilities[0].balance_vars[0] == pytest.approx(f.abilities[0].balance_vars[0] * fo), name
-        for h in hu:
-            strongest = max(_hit(u, h.defense) for u in _enemy_units(full))
-            eased = max(_hit(u, h.defense) for u in _enemy_units(easy))
-            assert eased > 1 and eased >= strongest / 4, (name, h.name_key, strongest, eased)
-
     await client.call("player", pb.PlayerRequest(), pb.PlayerResponse)
     give(client, units=[tutorial.SULLEY, tutorial.HOOK], open_battles=[(GRAND, 0, n, 0) for n in range(6)])
     fights = [(TUTORIAL_BATTLE, tutorial.tutorial_units(gd))] + [
         ((GRAND, 0, n, 0), [tutorial.MICKEY, tutorial.ARIEL, tutorial.SULLEY] + ([tutorial.HOOK] if n == 5 else []))
         for n in range(6)]
-    eased = 0
-    for t, squad in fights:
-        full, easy = await both(lambda t=t, squad=squad: _start(client, t, squad))
-        check(t, full, easy)
-        eased += easy != full
-        await client.call("pve_battle_end", pb.PveBattleEndRequest(win=True, star_level=3), pb.PveBattleEndResponse)
-    assert eased == 6  # all of Grand 1-A..1-F; the tutorial battle is the yardstick
-    # EVENT_ONBOARDING_ALADDIN, the onboarding's event battle
-    await client.call("get_scheduled_events", pb.GetScheduledEventsRequest(), pb.GetScheduledEventsResponse)
     squad = [tutorial.MICKEY, tutorial.ARIEL, tutorial.SULLEY, tutorial.HOOK]
 
     async def aladdin() -> pb.BattleLib_Bootstrap:
@@ -321,19 +231,60 @@ async def test_every_onboarding_battle_is_eased_to_the_tutorial_battle(client, m
             leader_unit=squad[0]), pb.EventBattleStartResponse)
         return pb.BattleLib_Bootstrap.FromString(res.bootstrap_bytes)
 
-    full, easy = await both(aladdin)
-    assert _threat(full) > target
-    check("aladdin", full, easy)
+    during = [await _start(client, t, units) for t, units in fights]
+    await client.call("get_scheduled_events", pb.GetScheduledEventsRequest(), pb.GetScheduledEventsResponse)
+    during.append(await aladdin())
+    hero = {u.name_key: u for p in during[1].players if p.is_human for sq in p.squads for u in sq.units}
+    assert {_hit(u, hero["SORCERERSAPPRENTICEMICKEY_UNIT_NAME"].defense) for u in _enemy_units(during[0])} == {38}
+    hyenas = [u for u in _enemy_units(during[1]) if u.name_key == "HYENA_UNIT_NAME"]
+    assert {_hit(u, hero["SULLEY_UNIT_NAME"].defense) for u in hyenas} == {25}
+    st = tutorial.state(game(client), client.public_id)
+    st.onboarded = True
+    tutorial.save_state(game(client), client.public_id, st)
+    after = [await _start(client, t, units) for t, units in fights] + [await aladdin()]
+    for d, a in zip(during, after, strict=True):
+        assert _enemy_units(d) == _enemy_units(a)
 
 
-async def test_a_stronger_squad_meets_stronger_tutorial_enemies(client):
-    """The cut is measured against the squad the player brings: Hook added to Grand 1-A leaves the enemies more."""
+COBRA_GUARDIAN, COBRA_VICIOUS = 541339423403349, 1494696548715032
+GOLDEN_CAVE_GUARDIAN = 1203141047063960
+
+
+@pytest.mark.parametrize(("tier", "waves"), [
+    # two waves of cobras, no Jafar, no boss intro (measured on the device)
+    (0, [{COBRA_GUARDIAN: 2, COBRA_VICIOUS: 1}, {COBRA_GUARDIAN: 2, COBRA_VICIOUS: 2}]),
+    # the cobras with a golden cave guardian
+    (1, [{COBRA_GUARDIAN: 1, GOLDEN_CAVE_GUARDIAN: 1, COBRA_VICIOUS: 1},
+         {COBRA_VICIOUS: 2, COBRA_GUARDIAN: 1, GOLDEN_CAVE_GUARDIAN: 1}]),
+])
+async def test_aladdin_event_first_tiers_have_the_measured_waves(client, tier, waves):
+    """The onboarding event's tiers I and II as measured on the device (each enemy at level 4); before, both were a
+    generated three-wave split with Jafar and the menacing cave guardians."""
+    from collections import Counter
+
     await client.call("player", pb.PlayerRequest(), pb.PlayerResponse)
     give(client, units=[tutorial.SULLEY, tutorial.HOOK])
-    three = [tutorial.MICKEY, tutorial.ARIEL, tutorial.SULLEY]
-    weak = _enemy_units(await _start(client, (GRAND, 0, 0, 0), three))
-    strong = _enemy_units(await _start(client, (GRAND, 0, 0, 0), [*three, tutorial.HOOK]))
-    assert sum(u.offense * u.health for u in strong) > sum(u.offense * u.health for u in weak)
+    p = player(client)
+    if tier:
+        p.event_progress.add(id=pb.EventIdentifier(event_content_id=tutorial.ALADDIN_EVENT), star_count=3)
+        game(client).save(client.public_id)
+    await client.call("get_scheduled_events", pb.GetScheduledEventsRequest(), pb.GetScheduledEventsResponse)
+    squad = [tutorial.MICKEY, tutorial.ARIEL, tutorial.SULLEY, tutorial.HOOK]
+    res = await client.call("event_battle_start", pb.EventBattleStartRequest(
+        event_id=pb.EventIdentifier(event_content_id=tutorial.ALADDIN_EVENT, tier_index=tier), units=squad,
+        leader_unit=squad[0]), pb.EventBattleStartResponse)
+    bs = pb.BattleLib_Bootstrap.FromString(res.bootstrap_bytes)
+    got = [Counter(u.definition_id for u in sq.units) for p in bs.players if not p.is_human for sq in p.squads]
+    assert got == [Counter(w) for w in waves]
+    assert all(u.level == 4 for u in _enemy_units(bs))
+    # every special is aimed as its class acts: the Guardian Cobra's taunt strikes an enemy (sent self-only, the
+    # cobra struck itself for about half its health)
+    for u in _enemy_units(bs):
+        if u.definition_id == COBRA_GUARDIAN:
+            taunt = next(a for a in u.abilities if a.id == 1)
+            assert (taunt.target_enemy, taunt.target_ally, taunt.target_self) == (True, False, False)
+    src = raid_kits.script(game(client).gamedata)
+    assert [p for u in _enemy_units(bs) for p in script_minions.target_problems(src, u)] == []
 
 
 async def test_store_step_can_always_finish(client):
@@ -577,6 +528,92 @@ async def test_skip_tutorial(client):
     assert g.lockable_feature_ids()["PVE_RETREAT"] in p.unlocked_features
 
 
+async def _play_the_tutorial(client) -> pb.Player:
+    """The normal run, every step that pays player XP: the tutorial battle, Grand 1-A..1-F, the map chest, the
+    onboarding event's battle, the tutorial quest (the shop's Sulley and 1-E's Hook given directly)."""
+    gd = game(client).gamedata
+    await client.call("player", pb.PlayerRequest(), pb.PlayerResponse)
+    await battle(client, TUTORIAL_BATTLE, tutorial.tutorial_units(gd))
+    give(client, units=[tutorial.SULLEY, tutorial.HOOK])
+    squad = [tutorial.MICKEY, tutorial.ARIEL, tutorial.SULLEY, tutorial.HOOK]
+    for node in range(6):
+        await battle(client, (GRAND, 0, node, 0), squad)
+        if node == 0:  # the player level step (CmCompletedPlayerLevelBasics) follows Grand 1-A
+            assert (player(client).level, item_count(player(client), hc.XP_ITEM)) == (2, 0)
+    await client.call("claim_activity", pb.ClaimActivityRequest(definition_id=GRAND_MAP1_CHEST, reward_choice=1),
+                      pb.ClaimActivityResponse)
+    assert player(client).level == 3  # events open at 3 (SCHEDULED_EVENTS): the onboarding event
+    await client.call("get_scheduled_events", pb.GetScheduledEventsRequest(), pb.GetScheduledEventsResponse)
+    await client.call("event_battle_start", pb.EventBattleStartRequest(
+        event_id=pb.EventIdentifier(event_content_id=tutorial.ALADDIN_EVENT, tier_index=0), units=squad,
+        leader_unit=squad[0]), pb.EventBattleStartResponse)
+    await client.call("event_battle_end", pb.EventBattleEndRequest(win=True, star_level=3), pb.EventBattleEndResponse)
+    await client.call("claim_activity", pb.ClaimActivityRequest(definition_id=tutorial.TUTORIAL_ACTIVITY_ID),
+                      pb.ClaimActivityResponse)
+    assert not tutorial.in_tutorial(game(client), client.public_id)
+    return player(client)
+
+
+async def test_skip_tutorial_reaches_the_player_level_of_the_tutorial(server, client):
+    """Phone report: after skipping the tutorial the player level did not go up. The skip completes the player level
+    step (after Grand 1-A) and the onboarding event (events open at level 3), and its completion text says every
+    tutorial reward was given, so it leaves the player where the tutorial does: its battles' and the tutorial quest's
+    XP, level 4 with 10 XP, each level-up's energy, the level's features."""
+    played = await _play_the_tutorial(client)
+    assert (played.level, item_count(played, hc.XP_ITEM)) == (4, 10)
+
+    c = await GameClient(server, "test-" + uuid.uuid4().hex).login()
+    gd = server.app[GAME].gamedata
+    await c.call("player", pb.PlayerRequest(), pb.PlayerResponse)
+    await battle(c, TUTORIAL_BATTLE, tutorial.tutorial_units(gd), win=False)
+    before = server.app[GAME].player(c.public_id)
+    energy_before = {k: item_count(before, i) for k, i in energy.energy_ids(gd).items()}
+    await c.call("skip_tutorial", pb.SkipTutorialRequest(), pb.SkipTutorialResponse)
+    skipped = (await c.call("player", pb.PlayerRequest(), pb.PlayerResponse)).player
+    assert (skipped.level, item_count(skipped, hc.XP_ITEM)) == (played.level, item_count(played, hc.XP_ITEM))
+    for key, amount in hc.LEVEL_UP_ENERGY.items():  # three level-ups' energy
+        item = energy.energy_ids(gd)[key]
+        assert item_count(skipped, item) >= energy_before[key] + 3 * amount
+    ids = g.lockable_feature_ids()
+    assert {ids["SCHEDULED_EVENTS"], ids["AUTO_BATTLE"], ids["INBOX"]} <= set(skipped.unlocked_features)
+    await c.ws.close()
+
+
+async def test_an_account_that_skipped_before_the_fix_gets_the_xp_once(server, client):
+    """Accounts that skipped while the skip paid no level (level 1, the tutorial quest's 10 XP lying unspent) are
+    brought to the tutorial's XP once, when next loaded; one that played the tutorial is left as it is."""
+    gd, game_ = server.app[GAME].gamedata, server.app[GAME]
+    await client.call("player", pb.PlayerRequest(), pb.PlayerResponse)
+    await battle(client, TUTORIAL_BATTLE, tutorial.tutorial_units(gd), win=False)
+    await client.call("skip_tutorial", pb.SkipTutorialRequest(), pb.SkipTutorialResponse)
+    pid = client.public_id
+    p = player(client)
+    p.level = 1  # as the old skip left it
+    next(it for it in p.item_inventory if it.id == hc.XP_ITEM).count = 10
+    st = tutorial.state(game_, pid)
+    st.skip_xp = False
+    tutorial.save_state(game_, pid, st)
+    game_.save(pid)
+    game_._players.pop(pid)  # as after a restart
+    tutorial._CACHE.pop(game_, None)
+
+    p = game_.player(pid)
+    assert (p.level, item_count(p, hc.XP_ITEM)) == (4, 10)
+    assert game_.db.load_player(pid).level == 4  # saved
+    p.level = 1  # not repaired twice
+    assert game_.player(pid).level == 1
+
+    played = await GameClient(server, "test-" + uuid.uuid4().hex).login()
+    done = await _play_the_tutorial(played)
+    st = tutorial.state(game_, played.public_id)
+    st.skip_xp = False
+    tutorial.save_state(game_, played.public_id, st)
+    xp = item_count(done, hc.XP_ITEM)
+    assert (game_.player(played.public_id).level, item_count(game_.player(played.public_id), hc.XP_ITEM)) == (4, xp)
+    assert tutorial.state(game_, played.public_id).skip_xp
+    await played.ws.close()
+
+
 async def test_skip_tutorial_toggle_starts_new_accounts_past_it(server, settings):
     game_ = server.app[GAME]
     object.__setattr__(game_, "settings", dataclasses.replace(
@@ -617,8 +654,9 @@ async def test_imported_accounts_are_unaffected(server, tmp_path):
     assert list(p.unlocked_contextual_message_group_ids) == list(before.unlocked_contextual_message_group_ids)
     assert not [m for m in r.dynamic_messages if m.type == pb.CONTEXTUAL_MESSAGE_UNLOCK_DYNAMIC_MESSAGE]
     lifetime = (pb.LIFETIME_PLAYER_ACTIVITY, pb.LIFETIME_CHOOSE_REWARD_PLAYER_ACTIVITY, pb.TUTORIAL_PLAYER_ACTIVITY)
-    assert {a.definition_id for a in p.activities if a.type in lifetime} == {
-        a.definition_id for a in before.activities if a.type in lifetime}
+    chests = set(map_chests.definitions())  # every map chest is served until claimed (test_map_chests.py)
+    assert {a.definition_id for a in p.activities if a.type in lifetime} - chests == {
+        a.definition_id for a in before.activities if a.type in lifetime} - chests
     assert g.lockable_feature_ids()["PVE_RETREAT"] in p.unlocked_features
     await c.call("dismiss_contextual_message", pb.DismissContextualMessageRequest(message_group_id=HOME_HINT),
                  pb.DismissContextualMessageResponse)

@@ -87,9 +87,13 @@ class Check:
 @cache
 def content_checks() -> tuple[Check, ...]:
     """CONTENT_CHECKS (built on first use: the handlers import most of the server)."""
-    from arcane_server import bonus_loot, content_data, content_enemies, news_i18n, summons, video_waves
+    from arcane_server import game as game_rules
+    from arcane_server import (
+        bonus_loot, content_data, content_enemies, email_connect, live_content, map_chests, news_i18n, required_parts, summons,
+        video_waves,
+    )
     from arcane_server.handlers import (
-        campaign, club_quests, event_mail, events, expeditions, feature_mail, festivals, flash_gifts, inbox_store,
+        campaign, club_quests, event_mail, events, expeditions, feature_mail, festivals, flash_gifts, gift_drops, inbox_store,
         leaderboards, login_calendars, mystic_leap, passport, pvp, raid_milestones, raids, sorcery_surge,
         special_offers, stamps, summoner_showdown,
     )
@@ -97,13 +101,24 @@ def content_checks() -> tuple[Check, ...]:
     return (
         Check("content_data", "content files (content/, arcane_server/content_data.py) are missing or not JSON",
               lambda g: content_data.problems()),
+        Check("live_content", "content/live (live_content.py, docs/live-content.md) does not parse",
+              lambda g: live_content.problems()),
         Check("campaign", "content/campaigns does not match gamedata", lambda g: campaign.content_problems(g.gamedata)),
+        Check("hard_maps", "elite map unlocks (game.HARD_MAP_UNLOCK) disagree with the client's locked texts",
+              lambda g: game_rules.hard_map_problems(
+                  g.gamedata, raids._localization(str(g.content.localization_path("English"))))),
+        Check("map_chests", "campaign map chests (map_chests.py, content/campaigns/map_chests.json) are incomplete",
+              lambda g: map_chests.problems(g.gamedata) + map_chests.asset_problems(g.content.bundle_sizes)),
         Check("events", "content-defined events (content/events, content/towers) are not served whole",
               events.content_problems),
         Check("event_mail", "event inbox mail (handlers/event_mail.py) references missing content", event_mail.content_problems),
         Check("feature_mail", "feature inbox mail (handlers/feature_mail.py) references missing texts or content",
               lambda g: feature_mail.content_problems(g) + pvp.mail_problems(g.gamedata) + passport.mail_problems(g)),
+        Check("achievements", "achievements (content/live/achievements.json) use unknown kinds",
+              lambda g: inbox_store.achievement_problems()),
         Check("store", "content store items (content/store/event_store.json) do not resolve", inbox_store.content_problems),
+        Check("required_parts", "a mode instance lacks a part the client shows or needs (required_parts.PARTS)",
+              required_parts.problems),
         Check("video_waves", "battle waves (content/campaigns, content/events) do not resolve", video_waves.content_problems),
         Check("enemies", "PvE enemies the battle code cannot build", content_enemies.problems),
         Check("summons", "summoned units are incomplete", summons.problems),
@@ -116,11 +131,13 @@ def content_checks() -> tuple[Check, ...]:
               lambda g: raids.content_problems(g.gamedata) + raids.asset_problems(g.content.bundle_sizes)
                               + raids.detail_problems(raids._localization(str(g.content.localization_path("English"))))
                               + raid_milestones.content_problems(g)),
-        Check("flash_gifts", "flash gifts / Mystic Leap / Sorcery Surge bundles are inconsistent",
-              lambda g: flash_gifts.content_problems(g) + mystic_leap.content_problems(g)
+        Check("flash_gifts", "flash gifts / gift drops / Mystic Leap / Sorcery Surge bundles are inconsistent",
+              lambda g: flash_gifts.content_problems(g) + gift_drops.content_problems(g) + mystic_leap.content_problems(g)
               + sorcery_surge.content_problems(g)),
         Check("leaderboards", "leaderboard contests are inconsistent", leaderboards.content_problems),
         Check("bonus_loot", "campaign bonus loot (bonus_loot.py) references missing content", bonus_loot.content_problems),
+        Check("email_connect", "Settings > EMAIL (email_connect.py, email_i18n.MESSAGES) is incomplete",
+              email_connect.content_problems),
         Check("news_i18n", "News page messages (news_i18n.MESSAGES) are incomplete", lambda g: news_i18n.problems()),
         Check("club_quests", "club quests (handlers/club_quests.py) reference missing content", club_quests.content_problems),
         Check("calendars_stamps", "login calendars / stamp cards (handlers/login_calendars.py, stamps.py) reference missing content",

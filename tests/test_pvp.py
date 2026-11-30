@@ -165,9 +165,9 @@ async def test_koth_loss_then_attack_again_without_cooldown(client):
     assert item_count(player(client), GEMS) == gems
     res2 = await koth_start(client, lobby, 1)
     assert res2.battle_id
-    ref = await client.call("refresh_koth_attempts", pb.RefreshKothAttemptsRequest(use_free_club_support=True),
-                            pb.RefreshKothAttemptsResponse)
-    assert ref.attempts_remaining == 4  # 5 - 2 + 1
+    # the free attempt of club support needs a fulfilled request (test_clubs); without a club it is refused
+    ref = await client.call_raw("refresh_koth_attempts", pb.RefreshKothAttemptsRequest(use_free_club_support=True))
+    assert ref.response_code == pb.BAD_REQUEST
 
 
 async def test_koth_rank_must_be_offered(client):

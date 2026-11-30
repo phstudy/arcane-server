@@ -854,3 +854,17 @@ async def test_tower_event_enemy_heroes_carry_the_official_abilities(client, gam
         assert enemies(bs) == official, floor
     yzma = OFFICIAL_RAPUNZEL_FLOORS[1][2425318463423019]
     assert (4, 4, 2, 940716692905922) in yzma  # passive B (frogs)
+
+
+def test_an_event_tiers_chest_names_its_tier(cat, monkeypatch):
+    """A tier's reward chest carries the tier's id: the client finds the chest's state (closed / ready / claimed)
+    from the progress of that tier (EventRewardChest.tier_id). No shipped event has chests; one with them gets it."""
+    now = int(time.time())
+    served = ev.served(cat, now).events
+    assert served
+    e = pb.Event()
+    e.CopyFrom(cat.events[served[0].content_id])
+    e.tiers[0].reward_chest.possible_rewards.add(item_id=13, count_min=1, count_max=1)
+    monkeypatch.setitem(cat.events, e.content_id, e)
+    tier = next(x for x in ev.served(cat, now).events if x.content_id == e.content_id).tiers[0]
+    assert tier.reward_chest.tier_id == tier.id

@@ -11,6 +11,7 @@ import json
 import tempfile
 import uuid
 from datetime import UTC, datetime
+from collections.abc import Callable
 from functools import cache
 from pathlib import Path
 
@@ -149,6 +150,29 @@ def _test_accounts_own_every_hero(monkeypatch):
 # Every test starts at this real time (time.time, datetime.now; time then runs on): results never depend on the day
 # the suite runs (weekly rotations, contest days, the end of a club dungeon week). A Wednesday noon UTC, mid-week.
 TEST_NOW = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _battle_results_settle():
+    """A remote battle's result the server could not settle from the battle server's report (battle_settlement.py)
+    fails the test: the client's own result call afterwards would hide it, but a client that never asks loses the
+    result."""
+    import logging
+
+    problems: list[str] = []
+
+    class Catch(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            problems.append(record.getMessage())
+
+    handler = Catch(logging.WARNING)
+    logger = logging.getLogger("arcane_server.battle_settlement")
+    logger.addHandler(handler)
+    try:
+        yield
+    finally:
+        logger.removeHandler(handler)
+    assert not problems, f"remote battle results not settled from the battle server's report: {problems}"
 
 
 @pytest.fixture(autouse=True)
@@ -308,6 +332,22 @@ async def battle_server_reports(client, battle_id: str, winning_team: int = 0, s
         remote_battles.SECRET_HEADER: game.settings.battle_secret, remote_battles.STARS_HEADER: ",".join(map(str, stars)),
         remote_battles.UNITS_HEADER: remote_battles.encode_units(units)})
     assert r.status == 200, f"battle end report: HTTP {r.status}"
+
+
+def engine_unit_results(bootstrap: bytes, alive: Callable[[pb.BattleLib_Bootstrap.Unit, int], float] = lambda u, team: 0.0
+                        ) -> list[pb.UnitBattleResult]:
+    """The units a battle's end reports, as the client's battle engine makes them (BattleEnded.unit_results, which the
+    client sends as its result's units and the battle server as its report): one per squad unit WITH a persistent id
+    in the bootstrap (a unit without one is left out: tests/test_engine_unit_results.py runs the engine), its health
+    `alive(unit, team)` (0 = dead)."""
+    out = []
+    for p in pb.BattleLib_Bootstrap.FromString(bootstrap).players:
+        for sq in p.squads:
+            for u in sq.units:
+                if u.persistent_id:
+                    hp = alive(u, p.team_id)
+                    out.append(pb.UnitBattleResult(persistent_id=u.persistent_id, is_alive=hp > 0, health_percent=hp))
+    return out
 
 
 async def assert_result_pending(client, rpc_name: str, req: Message) -> None:

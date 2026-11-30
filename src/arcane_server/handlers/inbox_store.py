@@ -20,12 +20,13 @@ Content:
     price (else USD x GEMS_PER_USD) with their content purchase limits, gem packs are free once a week, the 2020
     limited-time offers are permanent, the VIP cards (vip.py) and the passholder passes (passport.py, rewritten for
     the current season, plus Platinum) are sold for gems; with the toggle off all of these are hidden. IAP product
-    ids are stripped. Limits: day limits reset at the player's local midnight; the lifetime and "occasional" limits of
-    the now permanent packs reset daily too (our choice; _DAILY_INSTEAD); a pass is limited by owning it.
+    ids are stripped. Limits: day limits reset at the player's local midnight; lifetime limits are kept (once per
+    account); the "occasional" limits of the now permanent packs reset daily (our choice; _DAILY_INSTEAD); a pass is
+    limited by owning it; a Passholder XP pack to one per season (passport.XP_PACKS_PER_SEASON).
   * shipments/exchanges: the server content's shipment offers (content/store/shipments.json). Each shipment rotates
     every `constants.shipmentRefreshTime` seconds (6h): slots get fresh ids and all purchases reset; a paid refresh
     resets them early. Plus the exchange of the active tower event (events.tower_exchanges): listed only while the tower
-    event is on, purchases last for its window, tier-exclusive offers stay locked until that tier was cleared in the
+    event is on, restocked TOWER_EXCHANGE_RESTOCKS times a run, tier-exclusive offers stay locked until that tier was cleared in the
     window.
   * IAP: real-money purchases cannot complete (no Google Play billing for this app any more).
     `iap_catalog` lists exactly the product ids still referenced by the served store (normally none),
@@ -65,7 +66,8 @@ from arcane_server.unit_stats import f32
 from arcane_server.clock import current_timezone, day_end, day_start, local_day
 from arcane_server.unit_stats import MAX_RARITY
 from arcane_server.game import is_vip as game_is_vip, vip_feature_reached
-from arcane_server.inventory import consume_item, grant_item, item_count
+from arcane_server.inventory import PLAYER_XP_ITEM, consume_item, grant_item, item_count
+from arcane_server.handlers import clubs
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import RpcError, Session, rpc
 
@@ -81,7 +83,7 @@ NO_LIMIT_TS = 18446744011573954816
 
 GEMS = 31
 GOLD = 13
-XP_POTION = 30
+PLAYER_XP = PLAYER_XP_ITEM  # player XP (constants.xpIds.player), not an XP potion
 TRAIN_MAT = 26
 
 
@@ -167,10 +169,15 @@ def _add_delta(delta: pb.InventoryDelta, item_id: int, count: int) -> None:
     delta.items.add(id=item_id, count=count)
 
 
-def _grant(player: pb.Player, delta: pb.InventoryDelta, items: Iterable[tuple[int, int]]) -> None:
+def _grant(session: Session, delta: pb.InventoryDelta, items: Iterable[tuple[int, int]]) -> None:
+    """Grant to the session's player; player XP through campaign.grant_xp_into (levels up, player_level_up)."""
+    from arcane_server.handlers.campaign import XP_ITEM, grant_xp_into  # (campaign imports this module)
+
     for item_id, count in items:
-        if item_id and count > 0:
-            grant_item(player, item_id, count)
+        if item_id == XP_ITEM and count > 0:
+            grant_xp_into(session.game.gamedata, session.player, count, delta, _now())
+        elif item_id and count > 0:
+            grant_item(session.player, item_id, count)
             _add_delta(delta, item_id, count)
 
 
@@ -195,7 +202,7 @@ def _reward_items(rewards: Iterable[pb.InventoryItem], vip: bool) -> list[tuple[
 # --- inbox ---------------------------------------------------------------------------------------
 
 WELCOME_ID = "welcome"
-WELCOME_ATTACHMENTS = ((GEMS, 1000), (GOLD, 50000), (XP_POTION, 100), (TRAIN_MAT, 1000))
+WELCOME_ATTACHMENTS = ((GEMS, 1000), (GOLD, 50000), (PLAYER_XP, 100), (TRAIN_MAT, 1000))
 WELCOME_TTL = 30 * DAY
 
 
@@ -282,9 +289,14 @@ def _ensure_welcome(game: Game, public_id: str) -> None:
     _save_state(game, public_id, state)
 
 
+# Message id prefixes of mail the player needs whatever the inbox shows (Toggles.inbox_reward_mail_only): an email
+# verification PIN (email_connect.py).
+ALWAYS_SHOWN: set[str] = set()
+
+
 def _visible_messages(game: Game, public_id: str) -> list[pb.InboxMessage]:
     """The player's unexpired, undeleted mail, newest first; with Toggles.inbox_reward_mail_only only mail with
-    attachments (the rest stays stored, shown again when the toggle is off)."""
+    attachments and ALWAYS_SHOWN mail (the rest stays stored, shown again when the toggle is off)."""
     _ensure_welcome(game, public_id)
     now = _now()
     rows = _conn(game).execute(
@@ -296,7 +308,7 @@ def _visible_messages(game: Game, public_id: str) -> list[pb.InboxMessage]:
     out = []
     for status, blob in rows:
         m = pb.InboxMessage.FromString(blob)
-        if reward_only and not m.attachments:
+        if reward_only and not m.attachments and not m.id.startswith(tuple(ALWAYS_SHOWN)):
             continue
         m.status = status
         out.append(m)
@@ -375,7 +387,7 @@ async def mark_inbox_message_as_claimed(session: Session, req: pb.InboxMarkAsCla
     if msg.expiry_timestamp and msg.expiry_timestamp <= _now():
         raise RpcError(pb.BAD_REQUEST, f"inbox message {req.message_id} expired")
     res = pb.InboxMarkAsClaimedResponse()
-    _grant(session.player, res.inventory_delta, ((a.id, a.count) for a in msg.attachments))
+    _grant(session, res.inventory_delta, ((a.id, a.count) for a in msg.attachments))
     _set_status(session.game, session.public_id, req.message_id, pb.CLAIMED_af10)
     session.save()
     return res
@@ -401,7 +413,7 @@ DAILY_TYPES = {
 
 # Standard daily quest reward, measured on the device (claim_daily_login, instant_battle, buy_store_item activity pushes):
 # 20 player XP, 200 gold, 100 level-up potions, VIP doubles the gold and potions.
-_DAILY_REWARD = ((XP_POTION, 20, False), (GOLD, 200, False), (TRAIN_MAT, 100, False), (GOLD, 200, True), (TRAIN_MAT, 100, True))
+_DAILY_REWARD = ((PLAYER_XP, 20, False), (GOLD, 200, False), (TRAIN_MAT, 100, False), (GOLD, 200, True), (TRAIN_MAT, 100, True))
 # The campaign-tier quests (ELITE / HERO / VILLAIN / GRAND) add 2 gems for VIPs.
 _DAILY_REWARD_VIP_GEMS = _DAILY_REWARD + ((GEMS, 2, True),)
 ARENA_COIN = 6383990733381336
@@ -421,6 +433,16 @@ class DailyQuest:
     type: int = pb.DAILY_PLAYER_ACTIVITY
 
 
+# The "Spend <energy>" quests count the energy spent (battle starts and auto-wins, campaign.py), whatever campaign it
+# is spent in: the official 2021-10-06 update "Adjusted Grand Battles to require Grand Energy Spend instead (side
+# campaigns count!)" next to "Added optional Ascension Energy quest"; the client's texts are "Spend Grand Energy",
+# "(Optional) Spend Ascension Energy", "(Optional) Spend Inferno Energy". Their required amounts after that change are
+# not known (the known GRAND quest is the earlier one: 3 battles): ours, three battles at the campaign's usual price
+# (Grand 12, Ascension and Inferno 14 energy). Keyed by the energy's constants.energyIds name.
+ENERGY_QUEST_KIND = {"grandCampaign": "grand_energy", "ascension": "ascension_energy", "inferno": "inferno_energy"}
+ENERGY_QUEST_REQUIRED = {"grand_energy": 3 * 12, "ascension_energy": 3 * 14, "inferno_energy": 3 * 14}
+
+
 # The daily quest set: ids, required counts, sort orders, deep links and rewards as the server content has them (the
 # activity pushed by the RPC that progresses it, or a PlayerResponse). Only DAILY_COMPLETE_ARENA_NAME (pvp_battle) is
 # not known: its required count, sort order and deep link are ours. DAILY_COMPLETE_TOWER_NAME has a second id with
@@ -437,34 +459,37 @@ DAILY_QUESTS: tuple[DailyQuest, ...] = (
                _DAILY_REWARD_VIP_GEMS),
     DailyQuest("open_pack", 4129999436174124, "DAILY_OPEN_PACK_NAME", "DAILY_OPEN_PACK_DESC", 1, 50, 10),
     DailyQuest("tournament_battle", 1034728672288131, "DAILY_COMPLETE_GRANDARENA_NAME", "DAILY_COMPLETE_GRANDARENA_DESC", 1, 51, 24,
-               ((XP_POTION, 20, False), (GEMS, 10, False), (ARENA_COIN, 250, False), (ARENA_COIN, 250, True))),
+               ((PLAYER_XP, 20, False), (GEMS, 10, False), (ARENA_COIN, 250, False), (ARENA_COIN, 250, True))),
     DailyQuest("pvp_battle", 8959103870163668, "DAILY_COMPLETE_ARENA_NAME", "DAILY_COMPLETE_ARENA_DESC", 1, 52, 11),
     DailyQuest("campaign_battle", 3828392954528029, "PLAYER_ACTIVITY_BATTLE_5_NAME", "PLAYER_ACTIVITY_BATTLE_5_DESC", 5, 60, 3),
     DailyQuest("villain_campaign_battle", 6161851365152565, "DAILY_COMPLETE_VILLAIN_NAME", "DAILY_COMPLETE_VILLAIN_DESC", 3, 70, 3,
                _DAILY_REWARD_VIP_GEMS),
     DailyQuest("exchange_purchase", 1896051017321244, "DAILY_SUPPLY_PURCHASE_NAME", "DAILY_SUPPLY_PURCHASE_DESC", 1, 80, 9,
-               ((XP_POTION, 20, False), (GOLD, 2000, False), (TRAIN_MAT, 100, False), (GOLD, 2000, True),
+               ((PLAYER_XP, 20, False), (GOLD, 2000, False), (TRAIN_MAT, 100, False), (GOLD, 2000, True),
                 (TRAIN_MAT, 100, True), (GEMS, 2, True))),
-    DailyQuest("grand_campaign_battle", 3957030398550985, "DAILY_COMPLETE_GRAND_NAME", "DAILY_COMPLETE_GRAND_DESC", 3, 90, 3,
-               _DAILY_REWARD_VIP_GEMS),
+    DailyQuest("grand_energy", 3957030398550985, "DAILY_COMPLETE_GRAND_NAME", "DAILY_COMPLETE_GRAND_DESC",
+               ENERGY_QUEST_REQUIRED["grand_energy"], 90, 3, _DAILY_REWARD_VIP_GEMS),
     DailyQuest("daily_event_battle", 8100329009199142, "DAILY_COMPLETE_CHALLENGE_NAME", "DAILY_COMPLETE_CHALLENGE_DESC", 1, 100, 7),
     DailyQuest("tower_battle", 4229066509788420, "DAILY_COMPLETE_TOWER_NAME", "DAILY_COMPLETE_TOWER_DESC", 1, 120, 12,
-               ((XP_POTION, 20, False), (GOLD, 200, False), (TRAIN_MAT, 100, False), (TOWER_COIN, 4200, False),
+               ((PLAYER_XP, 20, False), (GOLD, 200, False), (TRAIN_MAT, 100, False), (TOWER_COIN, 4200, False),
                 (ALPHA_RUNE, 100, False), (BETA_RUNE, 30, False), (GAMMA_RUNE, 10, False), (GOLD, 200, True),
                 (TRAIN_MAT, 100, True))),
 )
 # Optional daily quests (DAILY_OPTIONAL_ACTIVITY: not needed for the complete-all chest):
 # 2021-04-01 a PvP wins quest paying gold (20k at level 61+, VIP +10k; scaled per player level: _pvp_win_gold),
 # 2021-10 an Ascension Energy quest and a Club Dungeon quest (now Club Expedition: DAILY_COMPLETE_CLUB_DUNGEON_DESC),
-# 2023-02-14 a daily free Inferno Energy quest. The Club Expedition one is known
-# (id, 1 battle, sort 135, deep link 29, the standard reward; counted when the battle starts). The other three's
+# 2023-02-14 a daily free Inferno Energy quest, 2023-05-05 an Inferno campaign quest ("(Optional) Spend Inferno
+# Energy"). The Club Expedition one is known
+# (id, 1 battle, sort 135, deep link 29, the standard reward; counted when the battle starts). The other four's
 # definition ids, required counts, sort orders and the rewards other than the PvP gold are not known: ours
 # (ids in an unused range).
 OPTIONAL_QUESTS: tuple[DailyQuest, ...] = (
     DailyQuest("pvp_win", 9100000000000001, "DAILY_PVP_OPTIONAL_NAME", "DAILY_PVP_OPTIONAL_DESC", 3, 200, 11,
                rewards=(), type=pb.DAILY_OPTIONAL_ACTIVITY),
-    DailyQuest("ascension_battle", 9100000000000002, "DAILY_COMPLETE_ASCENSION_NAME", "DAILY_COMPLETE_ASCENSION_DESC",
-               3, 210, 3, type=pb.DAILY_OPTIONAL_ACTIVITY),
+    DailyQuest("ascension_energy", 9100000000000002, "DAILY_COMPLETE_ASCENSION_NAME", "DAILY_COMPLETE_ASCENSION_DESC",
+               ENERGY_QUEST_REQUIRED["ascension_energy"], 210, 3, type=pb.DAILY_OPTIONAL_ACTIVITY),
+    DailyQuest("inferno_energy", 9100000000000005, "DAILY_COMPLETE_INFERNO_NAME", "DAILY_COMPLETE_INFERNO_DESC",
+               ENERGY_QUEST_REQUIRED["inferno_energy"], 220, 3, type=pb.DAILY_OPTIONAL_ACTIVITY),
     DailyQuest("expedition_battle", 3773796326350098, "DAILY_COMPLETE_CLUB_DUNGEON_NAME",
                "DAILY_COMPLETE_CLUB_DUNGEON_DESC", 1, 135, 29, type=pb.DAILY_OPTIONAL_ACTIVITY),
     DailyQuest("inferno_energy_gift", 9100000000000004, "INFERNO_ENERGY_DAILY_GIFT_TITLE",
@@ -500,7 +525,7 @@ WATCH_AD_REQUIRED = 3
 WATCH_AD_REWARDS = ((GEMS, 3),)
 # The complete-all-daily-quests chest (measured on the device).
 COMPLETE_ALL_ID = 4274494371632522
-COMPLETE_ALL_REWARDS = ((4252354700696583, 1), (GEMS, 10), (6490301028561825, 1), (XP_POTION, 20))
+COMPLETE_ALL_REWARDS = ((4252354700696583, 1), (GEMS, 10), (6490301028561825, 1), (PLAYER_XP, 20))
 
 
 def _daily_activities(now: int, level: int = 1) -> list[pb.PlayerActivity]:
@@ -556,6 +581,7 @@ def refresh_daily_activities(session: Session) -> bool:
         session.save()
     if tutorial.in_tutorial(session.game, session.public_id):
         return False  # during the tutorial the only quest is MAGICAL BEGINNINGS (tutorial.py)
+    _hand_out_achievements(session)
     now = _now()
     vip.deliver_gifts(session, now)
     today = _day_start(now)
@@ -585,6 +611,30 @@ def refresh_daily_activities(session: Session) -> bool:
     _save_state(session.game, session.public_id, state)
     session.save()
     return True
+
+
+def _hand_out_achievements(session: Session) -> None:
+    """The achievements (content/live/achievements.json) the player has neither been handed nor claimed."""
+    from arcane_server import live_content
+
+    have = {a.definition_id for a in session.player.activities if a.type == pb.LIFETIME_PLAYER_ACTIVITY}
+    new = [a for _, a in live_content.achievements() if a.definition_id not in have]
+    if not new:
+        return
+    claimed = set(_load_state(session.game, session.public_id).get("lifetime_claimed", []))
+    new = [a for a in new if a.definition_id not in claimed]
+    if new:
+        session.player.activities.extend(new)
+        session.save()
+
+
+def achievement_problems() -> list[str]:
+    """Startup check: every achievement is progressed by a kind the daily quests record."""
+    from arcane_server import live_content
+
+    kinds = {q.kind for q in DAILY_QUESTS + OPTIONAL_QUESTS}
+    return [f"content/{live_content.ACHIEVEMENTS}: achievement {a.definition_id} has kind {k!r}, not one of "
+            f"{sorted(kinds)}" for k, a in live_content.achievements() if k not in kinds]
 
 
 def start_daily_quests(session: Session) -> None:
@@ -618,9 +668,25 @@ def record_activity(session: Session, kind: str, amount: int = 1) -> None:
     record_daily(session, kind, amount)
 
 
+def energy_spent(session: Session, energy_item: int, amount: int) -> None:
+    """Campaign energy spent (battle start or auto-win): the "Spend <energy>" daily quests (ENERGY_QUEST_KIND)."""
+    from arcane_server import energy
+
+    name = next((k for k, v in energy.energy_ids(session.game.gamedata).items() if v == energy_item), None)
+    if amount > 0 and (kind := ENERGY_QUEST_KIND.get(name or "")):
+        record_daily(session, kind, amount)
+
+
 def record_daily(session: Session, kind: str, amount: int = 1) -> None:
     """Progress only the daily quest `kind` (for callers that progress passholder quests themselves)."""
     refresh_daily_activities(session)
+    from arcane_server import live_content
+
+    ach = {a.definition_id for k, a in live_content.achievements() if k == kind}
+    for a in session.player.activities:
+        if a.type == pb.LIFETIME_PLAYER_ACTIVITY and a.definition_id in ach and a.current_value < a.required_value:
+            a.current_value += amount
+            _push_activity(session, a)
     quest = next((q for q in DAILY_QUESTS + OPTIONAL_QUESTS if q.kind == kind), None)
     if quest is None:
         log.warning("record_activity: unknown kind %r", kind)
@@ -665,8 +731,12 @@ async def claim_activity(session: Session, req: pb.ClaimActivityRequest) -> pb.C
 
         m = quest_multiplier(p, _now())
         items = [(i, int(n * m)) for i, n in items]
-    _grant(p, res.inventory_delta, items)
+    _grant(session, res.inventory_delta, items)
     del p.activities[idx]  # claimed activities disappear from the player
+    if a.type == pb.LIFETIME_PLAYER_ACTIVITY:  # an achievement: once per account
+        state = _load_state(session.game, session.public_id)
+        state["lifetime_claimed"] = sorted(set(state.get("lifetime_claimed", [])) | {a.definition_id})
+        _save_state(session.game, session.public_id, state)
     passport.apply_level_ups(session, res.inventory_delta)  # passholder XP reward -> tier rewards
     if tutorial.in_tutorial(session.game, session.public_id):
         tutorial.activity_claimed(session, req.definition_id)
@@ -684,7 +754,7 @@ def _claim_watch_ad(session: Session, a: pb.PlayerActivity) -> pb.ClaimActivityR
         raise RpcError(pb.BAD_REQUEST, f"all {a.required_value} videos of today already watched")
     p = session.player
     res = pb.ClaimActivityResponse(definition_id=a.definition_id, validated=True)
-    _grant(p, res.inventory_delta, _reward_items(a.rewards, _is_vip(p, _now())))
+    _grant(session, res.inventory_delta, _reward_items(a.rewards, _is_vip(p, _now())))
     a.current_value += 1
     if a.current_value < a.required_value:
         _push_activity(session, a)
@@ -717,9 +787,10 @@ GEMS_PER_USD = 100
 FRIEND_GIFT_GEMS = 2800
 # Free pack cooldowns (StoreRules.free_no_cooldown off); the content's free ad pack has its own daily limit (10).
 FREE_PACK_COOLDOWN_S = {"STORE_ITEM_FREE_PACK_LARGE_NAME": 24 * 3600, "STORE_ITEM_FREE_PACK_MEDIUM_NAME": 4 * 3600}
-# Lifetime and "occasional" (per offer occasion) limits: the packs are permanent here, so they would be used up for
-# good; they reset daily instead (our choice), served as day limits.
-_DAILY_INSTEAD = (pb.LIFETIME_PURCHASE_LIMIT_GRANULARITY, 3)  # 3 = PurchaseLimitGranularity.Occasional (client)
+# "Occasional" (per offer occasion) limits: the 2020 offers are permanent here, so they would be used up for good; they
+# reset daily instead (our choice), served as day limits. Lifetime limits stay lifetime (a daily reset let the
+# once-only character bundles be bought every day).
+_DAILY_INSTEAD = (3,)  # 3 = PurchaseLimitGranularity.Occasional (client)
 
 
 @dataclass(frozen=True)
@@ -776,8 +847,8 @@ def _gem_price(it: pb.StoreItem) -> int:
 
 
 def _limits_daily(it: pb.StoreItem) -> None:
-    """Lifetime / occasional limits become day limits (_DAILY_INSTEAD); the tightest one wins. Not for the VIP cards
-    and passes, which have their own limits (vip.py, passport.py)."""
+    """Occasional limits become day limits (_DAILY_INSTEAD); the tightest one wins. Not for the VIP cards and passes,
+    which have their own limits (vip.py, passport.py)."""
     if vip.is_vip_card(it) or passport.is_pass_store_item(it):
         return
     data = it.purchase_limits.purchase_data
@@ -815,6 +886,9 @@ def _sanitize_store_item(it: pb.StoreItem) -> None:
     elif _is_real_money(it) and not it.HasField("cost") and _gem_price(it):
         it.cost.item_id, it.cost.count = GEMS, _gem_price(it)
     _limits_daily(it)
+    if passport.is_xp_pack(it):
+        it.purchase_limits.purchase_data.add(granularity=passport.XP_PACK_GRANULARITY,
+                                             remaining_purchases=passport.XP_PACKS_PER_SEASON)
     for f in _OFFER_TIMER_FIELDS:
         it.ClearField(f)
     it.ClearField("iap_product_id_android")
@@ -982,6 +1056,17 @@ def base_store(rules: StoreRules = StoreRules()) -> pb.StoreResponse:
             t.showcase_item.CopyFrom(_filter_items([tab.showcase_item], rules)[0])
         if t.items or t.shelves:
             out.tabs.append(t)
+    # Home's VIP button opens the store on constants.storeTabs.vipTab; the 2020 content store has no such tab (its VIP
+    # cards sit in the Passholder tab), the 2023 store had one (its VIP icon right after the Passholder tab). It holds
+    # the VIP cards in the client's VIP layout (item size 6: the standard-vs-VIP comparison and the cards' gem counts);
+    # the Passholder tab keeps them too. Its name key: the client has no VIP one (every STORE_TAB_NAME_* reads
+    # "STORE"); the Passholder tab's, where the cards were. Only VIP cards fit that layout (the client's store view, item
+    # size 6, shows the VIP perk table and draws each item from its vip_data), and it shows no showcase (the client's
+    # store never does), so the tab gets none.
+    cards = [it for t in out.tabs for it in t.items if vip.is_vip_card(it)]
+    if cards:
+        out.tabs.add(id=VIP_TAB_ID, sort_order=VIP_TAB_SORT_ORDER, name_key="STORE_TAB_NAME_PASSORT",
+                     icon="icons_store/store_tab_vip_icon", item_size=pb.VIP_STORE_ITEM_SIZE, items=cards)
     # Every content store tab has showcase items (mostly real-money gem packs, filtered above); give the
     # emptied ones the first purchasable showcase item (the 10x Ultimate Chest).
     fallback = next(iter(_filter_items((x for t in src.tabs for x in t.showcase_items), rules)), None)
@@ -993,7 +1078,7 @@ def base_store(rules: StoreRules = StoreRules()) -> pb.StoreResponse:
     if fallback is not None:
         ex.items.append(fallback)
         for t in out.tabs:
-            if not t.showcase_items:
+            if not t.showcase_items and t.id != VIP_TAB_ID:
                 t.showcase_items.append(fallback)
     return out
 
@@ -1034,7 +1119,9 @@ def _used(state: dict, key: str, granularity: int, now: int, weekly: bool = Fals
     if granularity == pb.DAY_PURCHASE_LIMIT_GRANULARITY:
         used = state.get("day_count", {}).get(key, {})
         return used.get("n", 0) if used.get("day") == _day_start(now) else 0
-    return state.get("bought", {}).get(key, 0)
+    # Lifetime: a pack bought while its lifetime limit was served as a day limit (until 2026-11-30) left only its last
+    # day's count (day_count): it counts once.
+    return max(state.get("bought", {}).get(key, 0), 1 if key in state.get("day_count", {}) else 0)
 
 
 def _count_purchase(state: dict, key: str, base: pb.StoreItem, now: int) -> None:
@@ -1044,7 +1131,7 @@ def _count_purchase(state: dict, key: str, base: pb.StoreItem, now: int) -> None
         return
     if pb.DAY_PURCHASE_LIMIT_GRANULARITY in grans:
         state.setdefault("day_count", {})[key] = {"day": _day_start(now), "n": _used(state, key, pb.DAY_PURCHASE_LIMIT_GRANULARITY, now) + 1}
-    if grans & set(_DAILY_INSTEAD):  # VIP cards and passes keep theirs
+    if pb.LIFETIME_PURCHASE_LIMIT_GRANULARITY in grans:
         bought = state.setdefault("bought", {})
         bought[key] = bought.get(key, 0) + 1
 
@@ -1104,6 +1191,11 @@ def _personalize(it: pb.StoreItem, state: dict, now: int, rules: StoreRules, ses
     if is_first_time_bonus(it) and _first_time_bonus_bought(state, str(it.id)):
         return False  # the first-time-bonus pack is offered once
     _apply_limits(it, state, now, rules)
+    if session is not None and passport.is_xp_pack(it):
+        del it.purchase_limits.purchase_data[:]
+        it.purchase_limits.purchase_data.add(
+            granularity=passport.XP_PACK_GRANULARITY, remaining_purchases=passport.XP_PACKS_PER_SEASON,
+            count=min(passport.XP_PACKS_PER_SEASON, passport.xp_packs_bought(session.game, state, str(it.id), now)))
     if session is not None and passport.is_pass_store_item(it):
         remaining = passport.personalize_pass_item(session, it)
         if remaining is None:
@@ -1298,7 +1390,9 @@ def _buy(
         state.setdefault("free_claimed", {})[key] = now
     elif any(_left(d) <= 0 for d in item.purchase_limits.purchase_data):
         raise RpcError(pb.BAD_REQUEST, f"store item {base.id} purchase limit reached")
-    if not passport.is_pass_store_item(base):  # a pass is limited by owning it
+    if passport.is_xp_pack(base):  # one per season run
+        passport.count_xp_pack(session.game, state, key, now)
+    elif not passport.is_pass_store_item(base):  # a pass is limited by owning it
         _count_purchase(state, key, base, now)
     if is_first_time_bonus(base):
         state.setdefault("first_time_bonus_bought", {})[key] = now
@@ -1318,7 +1412,7 @@ def _buy(
 
         deliver_gift_pack(session.game, session.public_id, gift_to, items)
     else:
-        passport.grant_bought(session, delta, items, lambda granted: _grant(p, delta, granted))
+        passport.grant_bought(session, delta, items, lambda granted: _grant(session, delta, granted))
         if vip.is_vip_card(base):
             vip.buy(session, base, now)
     _save_state(session.game, session.public_id, state)
@@ -1402,7 +1496,7 @@ async def store_ad_reward(session: Session, req: pb.StoreAdRewardRequest) -> pb.
     res = pb.StoreAdRewardResponse(validated=True)
     res.inventory_delta.SetInParent()
     if chest is not None:
-        _grant(p, res.inventory_delta, _roll_pack(session.game, chest, random.Random()))
+        _grant(session, res.inventory_delta, _roll_pack(session.game, chest, random.Random()))
     p.daily_store_ad_rewards_claimed = n
     res.daily_store_ad_reward_count = n
     session.save()
@@ -1514,6 +1608,9 @@ def iap_catalog_response() -> pb.IapCatalogResponse:
 
 # the store tab the client opens the exchanges in: gamedata constants.storeTabs.shipmentsTab (checked by a test)
 EXCHANGE_TAB_ID, EXCHANGE_TAB_SORT_ORDER = 3092145160469865, 110  # sort order ours: after the gems tab
+# the store tab home's VIP button opens: gamedata constants.storeTabs.vipTab (checked by a test); sort order ours:
+# right after the Passholder tab (80), as the 2023 store's tab column shows it
+VIP_TAB_ID, VIP_TAB_SORT_ORDER = 5918528553057363, 85
 TOKEN_EXCHANGE = 2585045649094447  # the shipment selling for Token Shop tokens (inventory.TOKEN_SHOP)
 _SLOT_NS = uuid.UUID("0f6c55a4-6a43-4c55-9d43-5b6f3c1f6a10")
 
@@ -1580,11 +1677,13 @@ def _shipments(session: Session) -> tuple[list[pb.Shipment], dict, int]:
     from arcane_server.handlers import events
 
     for ex in events.tower_exchanges(session, now):
-        # a tower event's exchange: open while the tower is, purchases reset when the tower rotates back in
-        key = events.run_key(ex.begin)  # game time: survives a game speed change
+        # a tower event's exchange: open while the tower is, restocked TOWER_EXCHANGE_RESTOCKS times a run (purchases
+        # reset at each restock), gone when the tower closes
+        stock, stock_end = ex.stock(now)
+        key = events.run_key(stock)  # game time: survives a game speed change
         s = _shipment_state(state, ex.template.def_id, key)
         sh = _build_shipment(session.public_id, ex.template, s, key, 0)
-        sh.reset_timestamp, sh.occasion_expire_timestamp = ex.end + 1, ex.end
+        sh.reset_timestamp, sh.occasion_expire_timestamp = stock_end, ex.end
         for idx, it in enumerate(sh.items):
             it.is_locked = idx in ex.locked
             if not it.is_locked:
@@ -1610,9 +1709,9 @@ def _buy_slot(session: Session, sh: pb.Shipment, idx: int, state: dict, delta: p
     p = session.player
     _pay(p, delta, [(slot.cost.item_id, slot.cost.count)])
     if slot.HasField("store_item"):
-        _grant(p, delta, _roll_pack(session.game, slot.store_item, random.Random()))
+        _grant(session, delta, _roll_pack(session.game, slot.store_item, random.Random()))
     else:
-        _grant(p, delta, [(slot.item.item_id, slot.item.count)])
+        _grant(session, delta, [(slot.item.item_id, slot.item.count)])
     state["shipments"][str(sh.def_id)]["purchased"].append(idx)
     slot.purchased = True
 
@@ -1673,7 +1772,9 @@ async def refresh_shipment(session: Session, req: pb.RefreshShipmentRequest) -> 
     if not sh.allow_refresh:
         raise RpcError(pb.BAD_REQUEST, f"shipment {sh.def_id} can't be refreshed")
     res = pb.RefreshShipmentResponse()
-    if not req.use_free_club_support:  # club support refreshes are free (clubs are stubbed)
+    if req.use_free_club_support:
+        clubs.claim_support(session, pb.CLUB_SUPPORT_REQUEST_SHIPMENT_REFRESH)
+    else:
         _pay(session.player, res.inventory_delta, [(sh.refresh_cost.item_id, sh.refresh_cost.count)])
     s = state["shipments"][str(sh.def_id)]
     s["gen"] += 1
@@ -1720,7 +1821,7 @@ async def convert_gems_to_currency(session: Session, req: pb.ConvertGemsToCurren
     gems = gems_for_currency(session.game, req.currency_item_id, missing)
     res = pb.ConvertGemsToCurrencyResponse()
     _pay(session.player, res.delta, [(gem_item, gems)])
-    _grant(session.player, res.delta, [(req.currency_item_id, missing)])
+    _grant(session, res.delta, [(req.currency_item_id, missing)])
     session.save()
     return res
 

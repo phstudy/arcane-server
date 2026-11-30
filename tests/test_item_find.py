@@ -98,3 +98,18 @@ async def test_shipment_and_store_sources(client):
 async def test_unknown_item_has_no_sources(client):
     res = await find(client, 1)
     assert res == pb.ItemFindResponse()
+
+
+async def test_campaigns_whose_map_chest_gives_the_item(client):
+    """A campaign whose map chest (content/campaigns/map_chests.json) can give the item is listed
+    (campaigns_with_map_rewards: the FIND popup's map reward row); one whose chests never give it is not."""
+    from arcane_server import content_data
+
+    chests = content_data.doc("campaigns/map_chests.json")["chests"]
+    giving = {int(c["campaign"]) for c in chests
+              if any(int(r["id"]) == GEMS for ch in c["choices"] for r in ch["rewards"])}
+    assert giving
+    res = await find(client, GEMS)
+    assert set(res.campaigns_with_map_rewards) == giving
+    assert len(res.campaigns_with_map_rewards) == len(giving)
+    assert not (await find(client, 999)).campaigns_with_map_rewards

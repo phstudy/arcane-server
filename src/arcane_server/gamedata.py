@@ -19,8 +19,9 @@ _SHARED: dict[tuple[str, int, int], Gamedata] = {}
 
 
 class Gamedata:
-    def __init__(self, json_path: Path):
+    def __init__(self, json_path: Path, locked_features: frozenset[str] = frozenset()):
         self.path = json_path
+        self.locked_features = locked_features  # lockable features this server does not offer (with_legacy_features)
 
     @classmethod
     def shared(cls, json_path: Path) -> Gamedata:
@@ -58,3 +59,41 @@ class Gamedata:
         if name not in cache:
             cache[name] = {int(row["id"]): row for row in self.table(name) if "id" in row}
         return cache[name]
+
+    def lockable_feature_entries(self) -> list[dict[str, Any]]:
+        """The lockable features in force (constants.lockableFeaturesRef's table, else the legacy list in constants)."""
+        constants = self.single("constants")
+        table = self.by_id("lockableFeatures").get(constants.get("lockableFeaturesRef", 0), {})
+        return table.get("lockableFeaturesList") or constants.get("lockableFeaturesLegacy", [])
+
+    def with_legacy_features(self, features: frozenset[str], locked: frozenset[str] = frozenset()) -> Gamedata:
+        """This gamedata with the named lockable features' entries in force replaced by their entries in
+        constants.lockableFeaturesLegacy (the rule an older release shipped), as served_gamedata.serve_legacy_features
+        rewrites the .bin clients get, so the server evaluates what the clients were told; the `locked` features'
+        entries never unlock (NeverUnlock: a feature this server does not offer; the client reads only the player's
+        unlocked features). One instance per feature set (cached here): what is derived from it is built once."""
+        if not features and not locked:
+            return self
+        variants = self.__dict__.setdefault("_legacy_variants", {})
+        if (features, locked) not in variants:
+            variants[(features, locked)] = self._legacy_variant(features, locked)
+        return variants[(features, locked)]
+
+    def _legacy_variant(self, features: frozenset[str], locked: frozenset[str] = frozenset()) -> Gamedata:
+        constants = self.single("constants")
+        legacy = {e.get("feature"): e for e in constants.get("lockableFeaturesLegacy", [])}
+        missing = sorted(features - legacy.keys())
+        if missing:
+            raise ValueError(f"no legacy lockable feature entry for {', '.join(missing)}")
+        ref = constants.get("lockableFeaturesRef", 0)
+        tables = []
+        for t in self.table("lockableFeatures"):
+            if t.get("id") == ref:
+                t = {**t, "lockableFeaturesList": [
+                    dict(legacy[e["feature"]]) if e.get("feature") in features
+                    else {**e, "unlockRequirement": "NeverUnlock"} if e.get("feature") in locked else e
+                    for e in t.get("lockableFeaturesList", [])]}
+            tables.append(t)
+        out = Gamedata(self.path, locked)
+        out.__dict__["raw"] = {**self.raw, "lockableFeatures": tables}
+        return out

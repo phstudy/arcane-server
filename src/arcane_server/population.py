@@ -16,7 +16,8 @@ The document (`load()`):
      "players": [{"taken_at", "club": {"id", "name", "role"}, "player": pb.Player JSON,
                   "z": place in the daily growth's distribution (population_growth.py)}],          by player id
      "board_clubs": [{"id", "name", "avatar_id", "score"}],       clubs seen only on contest leaderboards
-     "grown_day", "human_power": the last daily growth (population_growth.py)}
+     "grown_day", "human_power": the last daily growth (population_growth.py),
+     "needs_kept": true once growth keeps what the modes need (opponent_needs.py; population_growth.restore_needs)}
 
 Rosters (ids, names, roles, levels) come from one random stream per seed and each player's collection from its own
 stream. Every generated snapshot is dated
@@ -162,6 +163,12 @@ def _generate(gd: Gamedata, seed: int) -> dict[str, Any]:
     from arcane_server.population_growth import assign_places
 
     assign_places(doc, gd)  # each player's place in the daily growth's distribution
+    from arcane_server import opponent_needs
+    from arcane_server.content import ContentError
+
+    if problems := opponent_needs.problems(gd, [parse_player(e) for e in players]):
+        raise ContentError(f"the population of seed {seed} cannot field every mode:\n  - " + "\n  - ".join(problems))
+    doc[NEEDS_KEPT] = True
     return doc
 
 
@@ -180,6 +187,7 @@ def save(db: Database, doc: dict[str, Any]) -> None:
 
 
 OFF = "off"  # Settings.population_seed: no population
+NEEDS_KEPT = "needs_kept"  # doc key: every player still fields what it could when generated (opponent_needs.py)
 
 
 def stored(db: Database, gd: Gamedata, chosen: int | str | None = None) -> dict[str, Any]:

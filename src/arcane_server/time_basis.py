@@ -286,6 +286,7 @@ TABLES: dict[str, Converter | None] = {
     "account_link": _REAL,  # account-link verification TTL
     "redemption_code": _REAL,  # admin-set expiry, creation time
     "redemption_claim": _REAL,  # when a code was redeemed: provenance
+    "email_connect": _REAL,  # PIN TTL (infrastructure), when an address was verified: provenance
     "game_clock": _REAL,  # the clock itself
     "time_basis": _REAL,
     "population": _REAL,  # the generated population: snapshots dated population.GENERATED_AT, like an import source
@@ -296,6 +297,7 @@ TABLES: dict[str, Converter | None] = {
     "admin_audit": _REAL,  # audit log
     "pending_battle": _REAL,  # battles in flight: expiry is an infrastructure TTL
     "tutorial_state": None,  # no times
+    "map_chest_repair": None,  # account ids only
     "lta_state": None,  # keyed by round index
     "passport_state": None,  # keyed by run number
     "lc_score": None,  # keyed by the contest's start: game time already (leaderboards ran on game time)

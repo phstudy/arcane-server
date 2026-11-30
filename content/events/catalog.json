@@ -14513,6 +14513,78 @@
   },
   {
    "event": 1180288022434680,
+   "tier": 0,
+   "name_key": "EVENT_ONBOARDING_ALADDIN_TIER_0_NAME",
+   "no_boss": true,
+   "waves": [
+    {
+     "enemies": [
+      {
+       "id": 541339423403349,
+       "count": 2
+      },
+      {
+       "id": 1494696548715032,
+       "count": 1
+      }
+     ]
+    },
+    {
+     "enemies": [
+      {
+       "id": 1494696548715032,
+       "count": 2
+      },
+      {
+       "id": 541339423403349,
+       "count": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "event": 1180288022434680,
+   "tier": 1,
+   "name_key": "EVENT_ONBOARDING_ALADDIN_TIER_1_NAME",
+   "no_boss": true,
+   "waves": [
+    {
+     "enemies": [
+      {
+       "id": 541339423403349,
+       "count": 1
+      },
+      {
+       "id": 1203141047063960,
+       "count": 1
+      },
+      {
+       "id": 1494696548715032,
+       "count": 1
+      }
+     ]
+    },
+    {
+     "enemies": [
+      {
+       "id": 1494696548715032,
+       "count": 2
+      },
+      {
+       "id": 541339423403349,
+       "count": 1
+      },
+      {
+       "id": 1203141047063960,
+       "count": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "event": 1180288022434680,
    "tier": 3,
    "name_key": "EVENT_ONBOARDING_ALADDIN_TIER_3_NAME",
    "waves": [

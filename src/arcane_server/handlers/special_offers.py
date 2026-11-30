@@ -219,7 +219,7 @@ async def buy(session: Session, req: pb.BuyStoreItemRequest) -> pb.BuyStoreItemR
     item = a.offer.item
     if not item.is_free:
         st._pay(session.player, res.inventory_delta, [(item.cost.item_id, item.cost.count)])
-    st._grant(session.player, res.inventory_delta, st._roll_pack(session.game, item, random.Random()))
+    st._grant(session, res.inventory_delta, st._roll_pack(session.game, item, random.Random()))
     keep = current_index(now, session.game.settings.toggles) - session.game.settings.toggles.special_offer_slots
     counts = {n: c for n, c in state.get(STATE_KEY, {}).items() if int(n) > keep}
     counts[str(a.n)] = bought + 1

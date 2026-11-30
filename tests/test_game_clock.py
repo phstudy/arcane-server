@@ -43,6 +43,17 @@ def test_conversion_round_trips_and_rounds_up():
     assert one.to_real(one.to_game(10**9)) == 10**9 and one.to_game(10**9) == 10**9 + 333
 
 
+def test_frozen_clock_stands_still_and_puts_the_epoch_on_the_wire(monkeypatch):
+    frozen = clock.frozen_at(THURSDAY_3PM)
+    assert frozen.current(time.time()) == frozen.current(time.time() + 3600) == THURSDAY_3PM
+    assert frozen.to_real(THURSDAY_3PM + 90) == THURSDAY_3PM + 90 and frozen.to_game(THURSDAY_3PM + 90) == THURSDAY_3PM + 90
+    s = load_settings()
+    assert not settings_problems(dataclasses.replace(s, game_frozen=True, game_epoch=THURSDAY_3PM))
+    assert any("ARCANE_GAME_FROZEN" in p for p in settings_problems(dataclasses.replace(s, game_frozen=True, game_epoch=None)))
+    monkeypatch.setenv("ARCANE_GAME_FROZEN", "1")
+    assert load_settings().game_frozen
+
+
 def test_rebase_keeps_the_calendar_continuous():
     c = GameClock(1_000_000, 500_000, 1)
     at = 1_000_000 + 3 * DAY

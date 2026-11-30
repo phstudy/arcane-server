@@ -142,3 +142,38 @@ async def test_at_most_two_of_each_card_run_at_once(client, monkeypatch):
     assert _held((await _cards(client))["STORE_ITEM_VIP_STANDARD_NAME"])[:2] == (1, 2)
     await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=std.id), pb.BuyStoreItemResponse)
     assert player_of(client).vip_expire_timestamp == now + 90 * DAY
+
+
+async def test_home_vip_button_opens_a_tab_of_the_cards(client):
+    """Home's VIP button opens the store on constants.storeTabs.vipTab; a store without that tab opens on its first
+    tab. The 2020 content store has none: the served store adds it, in the client's VIP layout (item size 6), holding
+    the VIP cards, right after the Passholder tab, which keeps them too."""
+    g = game_of(client)
+    player_of(client).level = 12
+    store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
+    want = int(g.gamedata.single("constants")["storeTabs"]["vipTab"])
+    tab = next(t for t in store.tabs if t.id == want)
+    assert want == inbox_store.VIP_TAB_ID and tab.item_size == pb.VIP_STORE_ITEM_SIZE and not tab.hidden
+    assert [it.name_key for it in tab.items] == ["STORE_ITEM_VIP_DELUXE_NAME", "STORE_ITEM_VIP_STANDARD_NAME"]
+    assert all(vip.is_vip_card(it) and it.vip_data.total_reward.count for it in tab.items)
+    # the VIP layout draws every item from its vip_data and shows no showcase: nothing but the cards, no showcase
+    assert not tab.showcase_items and not tab.HasField("showcase_item") and not tab.shelves
+    passholder = next(t for t in store.tabs if t.id == int(g.gamedata.single("constants")["storeTabs"]["passportTab"]))
+    assert {it.id for it in tab.items} <= {it.id for it in passholder.items}
+    order = [t.id for t in sorted(store.tabs, key=lambda t: t.sort_order)]  # the client sorts by sort_order
+    assert order.index(want) == order.index(passholder.id) + 1
+    # its icon and name are the client's
+    assert tab.icon.split("/")[0] in g.content.bundle_sizes
+    from arcane_server.handlers.leaderboards import _loc_keys
+    assert tab.name_key in _loc_keys(g)
+
+
+async def test_no_vip_tab_without_cards(client):
+    """Below the VIP level (or while everyone is VIP) there is no card: the tab is empty and the client drops it."""
+    player_of(client).level = 11
+    store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
+    assert not [it for t in store.tabs if t.id == inbox_store.VIP_TAB_ID for it in t.items]
+    g = game_of(client)
+    g.settings = dataclasses.replace(g.settings, toggles=dataclasses.replace(g.settings.toggles, vip_forever=True))
+    store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
+    assert inbox_store.VIP_TAB_ID not in {t.id for t in store.tabs}

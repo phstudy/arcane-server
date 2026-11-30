@@ -140,7 +140,8 @@ async def test_exchange_sells_the_listed_offers_for_tower_coins(client, game, sp
     player = game.player(client.public_id)
     sh = await _exchange(client)
     assert sh is not None and len(sh.items) == len(spec["exchange"]) == 44
-    assert sh.occasion_expire_timestamp == sh.reset_timestamp - 1 and not sh.allow_refresh
+    # open until the tower closes; the stock is renewed TOWER_EXCHANGE_RESTOCKS times before that
+    assert sh.reset_timestamp <= sh.occasion_expire_timestamp + 1 and not sh.allow_refresh
     assert all(it.cost.item_id == STITCH_COINS for it in sh.items)
     # offers in this order: Cobra Bubbles 3/5/5, Gantu 5/3/5/3
     assert [(it.item.item_id, it.item.count) for it in sh.items[3:10]] == [

@@ -11,7 +11,10 @@ who logged in within RECENT_DAYS game days. The median player is as strong as H.
   it by at most DAILY_STEP of its own power: unit levels (with the rarity and gear tier that go with them), new
   heroes, player levels.
 * Down: when H falls (a new or weaker account, the strongest human gone), every player above its target drops to it
-  at that login: unit levels, gear, rarity, spare heroes (never one in a saved squad), player level.
+  at that login: unit levels, gear, rarity, spare heroes (never one in a saved squad), player level. It never takes
+  away what the modes that pick generated opponents need (opponent_needs.NEEDS: e.g. a Summoner Showdown squad of
+  3-star, gear tier 3 characters for every season the player could enter): those heroes stay, at or above the need's
+  stars and gear tier, so every mode still finds opponents when the population follows a new account.
 Changes come from a per (player, day) random stream. The adjusted population is stored in the database
 (population.save), so a restart keeps it.
 
@@ -122,7 +125,9 @@ def _grow_player(gd: Gamedata, p: pb.Player, goal: int, rng: random.Random) -> b
 
 def _shrink_player(gd: Gamedata, p: pb.Player, goal: int, rng: random.Random) -> bool:
     """Lower p until its collection power is at most `goal` (or it is at the floor: MIN_UNITS heroes at level 1,
-    player level 1). True if it changed."""
+    player level 1; the heroes the modes need (opponent_needs.kept) kept at their stars and gear tier). True if it
+    changed."""
+    from arcane_server import opponent_needs
     from arcane_server.collection_power import scores_for
     from arcane_server.unit_stats import rules_for
 
@@ -130,9 +135,11 @@ def _shrink_player(gd: Gamedata, p: pb.Player, goal: int, rng: random.Random) ->
     power = cs.player(p)
     if power <= goal:
         return False
-    in_squad = {uid for sq in p.squad_selections for uid in sq.unit_ids}
-    spare = [u for u in p.unit_inventory if u.definition_id not in in_squad]
-    above = [u for u in p.unit_inventory if u.level > 1 or u.gear_tier > 1]
+    needed = opponent_needs.kept(gd, p)
+    floor = {u.definition_id: needed.get(u.definition_id, (1, 1)) for u in p.unit_inventory}
+    keep = {uid for sq in p.squad_selections for uid in sq.unit_ids} | set(needed)
+    spare = [u for u in p.unit_inventory if u.definition_id not in keep]
+    above = [u for u in p.unit_inventory if u.level > 1 or u.gear_tier > floor[u.definition_id][1]]
     for step in range(50000):
         if power <= goal:
             break
@@ -154,11 +161,12 @@ def _shrink_player(gd: Gamedata, p: pb.Player, goal: int, rng: random.Random) ->
             u = above[i]
             before = cs.unit(u)
             far = power > 2 * goal  # far from the goal: bigger steps
+            stars, gear = floor[u.definition_id]
             u.level = max(1, u.level - (max(1, u.level // 4) if far else rng.randint(1, 3)))
-            u.rarity = max(_unlock_rarity(rules, u.definition_id), min(u.rarity, 1 + u.level // 14))
-            u.gear_tier = max(1, min(u.gear_tier, 1 + u.level // 9))
+            u.rarity = max(_unlock_rarity(rules, u.definition_id), stars, min(u.rarity, 1 + u.level // 14))
+            u.gear_tier = max(1, gear, min(u.gear_tier, 1 + u.level // 9))
             power += cs.unit(u) - before
-            if u.level == 1 and u.gear_tier == 1:
+            if u.level == 1 and u.gear_tier == gear:
                 above[i] = above[-1]
                 above.pop()
             continue
@@ -175,6 +183,58 @@ def _shrink_player(gd: Gamedata, p: pb.Player, goal: int, rng: random.Random) ->
         rules.refresh_spell(s)
     _finish(gd, p)
     return True
+
+
+def restore_needs(db, gd: Gamedata) -> int:
+    """Startup, once per database: a population adjusted before growth kept what the modes need (no
+    population.NEEDS_KEPT; its players may have lost every Summoner Showdown squad) gets back, from the population its
+    seed generates, every hero of a squad the player could field then (opponent_needs.kept), at the need's stars and
+    gear tier at least; the next login adjusts it again. The number of players changed."""
+    doc = population.load()
+    if not doc["players"] or doc.get(population.NEEDS_KEPT):
+        return 0
+    out, changed = {**doc, "players": list(doc["players"]), population.NEEDS_KEPT: True}, 0
+    if "human_power" in doc and isinstance(doc.get("seed"), int):
+        original = {e["player"]["id"]: e for e in population.generate(gd, doc["seed"])["players"]}
+        for i, e in enumerate(out["players"]):
+            if (o := original.get(e["player"]["id"])) is None:
+                continue
+            p = population.parse_player(e)
+            if _restore(gd, p, population.parse_player(o)):
+                out["players"][i] = {**e, "player": json_format.MessageToDict(p)}
+                changed += 1
+        out.pop("grown_day", None)  # the next login adjusts again (the restored heroes down to the target)
+    population.save(db, out)
+    population.install(out)
+    return changed
+
+
+def _restore(gd: Gamedata, p: pb.Player, original: pb.Player) -> bool:
+    """Give `p` back the heroes `original` kept for the modes (missing ones as they were; stars / gear tier raised to
+    the need's). True if it changed."""
+    from arcane_server import opponent_needs
+    from arcane_server.unit_stats import rules_for
+
+    rules = rules_for(gd)
+    have = {u.definition_id: u for u in p.unit_inventory}
+    was = {u.definition_id: u for u in original.unit_inventory}
+    moved = False
+    for uid, (stars, gear) in opponent_needs.kept(gd, original).items():
+        u = have.get(uid)
+        if u is None:
+            p.unit_inventory.append(was[uid])
+            moved = True
+            continue
+        if u.rarity < stars:
+            u.rarity = stars
+            rules.unlock_abilities(u)
+            moved = True
+        if u.gear_tier < gear:
+            u.gear_tier = gear
+            moved = True
+    if moved:
+        _finish(gd, p)
+    return moved
 
 
 def _finish(gd: Gamedata, p: pb.Player) -> None:

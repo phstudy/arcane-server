@@ -32,6 +32,7 @@ from pathlib import Path
 from arcane_server import content_data
 
 GOLDEN_GUARDIAN, MENACING_GUARDIAN = 1203141047063960, 3267254572192500  # cave guardians (script minions)
+GUARDIAN_COBRA, VICIOUS_COBRA = 541339423403349, 1494696548715032  # cobras (script minions)
 MIND_WORKER = 2406796535291490
 KAKAMORAS = (209691744164169, 889442866646246)  # two Kakamora classes (the Kakamora Chief's class looks for both)
 SECURITY_SNT, SECURITY_JJ = 5168849938429057, 6158746963335681
@@ -73,24 +74,28 @@ EVENT_ROSTERS: dict[int, Roster] = {
     1156881387706621: Roster((640417862299850,), (SECURITY_SNT,)),
     4179587105432432: Roster((), (SECURITY_SNT,)),
     312475709934296: Roster((), (SECURITY_JJ,)),  # Flight or Fight: the other event Security class
-    # The Cave of Wonders: Treasure Room: the tier text names the Cave Statue (its own class and mutator; it spawns
-    # the guardians)
-    2888864911071481: Roster((8720168900178268,)),
+    # The Cave of Wonders: Treasure Room: the tier text names the Cave Statue (its own class and mutator), with the
+    # cave guardians whose stats its spawns copy (raid_kits.spawn_stat_sources: nothing spawns without one on the
+    # field), as in tier III
+    2888864911071481: Roster((8720168900178268,), (GOLDEN_GUARDIAN, MENACING_GUARDIAN)),
     # The Guardian Lair: its mutator (aura EVENT_ALADDIN_LEGENDARY_B) looks for a Jafar and a Genie class, as the
-    # Jafar and Genie of tier III; their team: the guardians (guess)
-    5690402817139380: Roster((3021632039659421, 7605712917452499), (GOLDEN_GUARDIAN, MENACING_GUARDIAN)),
+    # Jafar and Genie of tier III; their team: the cobras of tier III (Vicious and Guardian). This Jafar's special
+    # spawns a cobra with a field Vicious Cobra's stats (raid_kits.spawn_stat_sources): without one it spawns nothing
+    5690402817139380: Roster((3021632039659421, 7605712917452499), (GUARDIAN_COBRA, VICIOUS_COBRA)),
     # Lamp Chamber: the tier text names an empowered Jafar: his class (its mutator empowers his team, the battle ends
     # when he falls);
     # his team: the cave guardians (guess)
     824459308071843: Roster((2808455732321530,), (GOLDEN_GUARDIAN,)),
     # The Diamond in the Rough (no named boss, no mutator in the script): the playable Jafar with the cave
-    # guardians and cobras of tiers IV / V (guess)
+    # guardians and cobras of tiers IV / V (guess, for the tiers without measured waves; I, II, IV and V have theirs:
+    # content/events/catalog.json "waves")
     1180288022434680: Roster((4505487594415447,), (MENACING_GUARDIAN, GOLDEN_GUARDIAN)),
     # Coconut Crackdown: the empowered Kakamora (KAKAMORAS), the Kakamora Chief summons Kakamora teammates
     6509295448613065: Roster((), KAKAMORAS),
     7092802954430213: Roster((8869970885547499,), KAKAMORAS),
     # Into the Unknown: the tier texts name the Arendelle Memory Soldiers (Elsa too from tier IV): two classes run
-    # Elsa's (Elsa the Fifth Spirit's) kit; which is the prestige one is a guess
+    # Elsa's (Elsa the Fifth Spirit's) kit; the main event's one charges the Memory Soldiers at the start, its tier
+    # texts' "Elsa grants Charge to the Soldiers" (EVENT_202005_FROZEN2_A_TIER_3..6_DESC): the other is the prestige one
     4816291935296672: Roster((5955019119988617,), MEMORY_SOLDIERS, boss_from_tier=3),
     2120263135446269: Roster((4372620401308922,), MEMORY_SOLDIERS),
     # Sorcerer stone events: the playable Horned King / Davy Jones (guess: no mutator of the script names these
@@ -106,7 +111,7 @@ EVENT_ROSTERS: dict[int, Roster] = {
     # Goofy vs Scar: Scar (aura EVENT_202010_SENSATIONALSIX_1_B: a defeated hyena buffs Scar); the hyenas: the tower
     # ones the other event Scar calls (guess)
     5294044306083562: Roster((8435117305040257,), (8992628868600459, 8504390825460539)),
-    1284646027873280: Roster((221403608613517,), (541339423403349, 1494696548715032)),  # Jafar + cobras (guess)
+    1284646027873280: Roster((221403608613517,), (GUARDIAN_COBRA, VICIOUS_COBRA)),  # Jafar + cobras (guess)
     5209236775002059: Roster((5559371775396751,), (7571174340397587,)),  # Hades + his imps
     # The Path of Peril: the tier texts name the Pixie Dusters (Bouncer, Brawler; Pixie Dusters Party adds the
     # Helpful one) and, in Trash Clash, the Trash Can (its mutator ends the battle when it falls) with the

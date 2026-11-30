@@ -15,10 +15,11 @@ Party $19.99, Interstellar $29.99. The card's LEVEL 70 / STAR 7 / GEAR TIER 7 / 
 are the client's own art (the 2023-12 values; the same in v28). The purchase and the level gate are not known.
 
 Reconstructed:
-- Price: USD price x inbox_store.GEMS_PER_USD. The first three (1000 / 2000 / 3000 gems); of the 2024-01 three
-  (prices not known), Zero to Hero
-  $14.99 and the Snow White dwarfs $19.99 (estimates). Big Hero 6 has no price: USD_FALLBACK ($19.99, the first
-  three's middle price). One purchase per bundle per appearance.
+- Price: the gem value of what the bundle grants (pack_value.pack_gems: the tokens of its characters from zero to
+  7 stars; the USD x 100 price let one free weekly gem pack buy several). The original's real-money prices stay for
+  the stamps (stamps.original_usd): the first three $9.99 / $19.99 / $29.99; of the 2024-01 three (prices not
+  known), Zero to Hero $14.99 and the Snow White dwarfs $19.99 (estimates). Big Hero 6 has no price: USD_FALLBACK
+  ($19.99, the first three's middle price). One purchase per bundle per appearance.
 - Schedule: all six bundles are on sale for WINDOW (30 days, the first run) every PERIOD from EPOCH (the
   launch); runs in the game: 2023-12-15, 2024-01-17..22, 2024-03.
 - Upgrade per stat: level -> max(level, 70), rarity -> max(rarity, 7), gear tier -> max(tier, 8) (a raised tier
@@ -38,18 +39,20 @@ from arcane_server.rpc import RpcError, Session
 
 if TYPE_CHECKING:
     from arcane_server.game import Game
+    from arcane_server.gamedata import Gamedata
 
 DAY = 86400
 EPOCH = 1702656000  # 2023-12-15 16:00 UTC (08:00 PST), the launch
 WINDOW = 30 * DAY  # 29d 17h left on launch morning
 PERIOD = 42 * DAY
 GEMS = 31
-GEMS_PER_USD = 100  # inbox_store.GEMS_PER_USD
 USD_FALLBACK = 19.99  # Big Hero 6, the only bundle without a known price: the first three's middle price
 LEVEL, RARITY, GEAR_TIER, ABILITY = 70, 7, 8, 4
 PLAYER_LEVEL = 70
 PACK_TYPE = 8  # client StorePackType.MagicLeapBundle
-TAB_ID = 4972750404268091
+# The store tab's id is the client's: the Mystic Leap guide (contextual message group 8690726824110271,
+# CM_TUTORIAL_MAGIC_LEAP_*) deep-links STORE_TAB 3816125252386374 and then talks about the tab's info button.
+TAB_ID = 3816125252386374
 TAB_SORT_ORDER = 61  # the last tab of the special-offer row, after the store's special tab (60)
 TAB_ICON = "icons_store/store_tab_magic_bundle"
 STICKER = "SPECIAL_OFFER_LIMITED_TIME"  # the limited-time-offer sticker
@@ -63,11 +66,7 @@ class Bundle:
     art: str  # store_special_offer_<art> / store_char_2x_<box>
     box: str
     units: tuple[int, ...]
-    usd: float = USD_FALLBACK  # real-money price, sold for usd x GEMS_PER_USD gems
-
-    @property
-    def price(self) -> int:
-        return round(self.usd) * GEMS_PER_USD
+    usd: float = USD_FALLBACK  # the original's real-money price (stamps), not what it costs here (price)
 
     @property
     def id(self) -> int:
@@ -105,18 +104,25 @@ def window(now: int) -> tuple[int, int] | None:
     return (start, start + WINDOW) if start <= g < start + WINDOW else None
 
 
+def price(gd: Gamedata, b: Bundle) -> int:
+    """Gems: the value of what the bundle grants (pack_value)."""
+    from arcane_server.pack_value import pack_gems
+
+    return pack_gems(gd, b.units, RARITY, ())
+
+
 def is_item(store_item_id: int) -> bool:
     return store_item_id in BY_ID
 
 
-def store_item(b: Bundle, end: int, bought: bool) -> pb.StoreItem:
+def store_item(gd: Gamedata, b: Bundle, end: int, bought: bool) -> pb.StoreItem:
     it = pb.StoreItem(
         id=b.id, name_key=f"STORE_ITEM_MAGIC_LEAP_{b.key}_NAME", subtitle_key=f"STORE_ITEM_MAGIC_LEAP_{b.key}_DESC",
         main_image=f"store_special_offer_{b.art}/special_offer_{b.art}",
         box_back_asset=f"store_char_2x_{b.box}/char_2x_{b.box}", store_pack_type=PACK_TYPE,
         magic_leap_desc=f"STORE_ITEM_MAGIC_LEAP_{b.key}_202401_INFO", expiry=end, special_offer_end_timestamp=end,
         popup_item_size=pb.MAGIC_LEAP, show_details_for_purchase_confirm=True, sticker_key=STICKER)
-    it.cost.CopyFrom(pb.ItemCount(item_id=GEMS, count=b.price))
+    it.cost.CopyFrom(pb.ItemCount(item_id=GEMS, count=price(gd, b)))
     it.purchase_limits.limit_elapsed_timestamp = NO_LIMIT_TS
     it.purchase_limits.purchase_data.add(granularity=3, count=1 if bought else 0, remaining_purchases=1)
     return it
@@ -138,7 +144,7 @@ def items(session: Session, now: int, state: dict | None = None) -> list[pb.Stor
     if w is None or session.player.level < PLAYER_LEVEL:
         return []
     bought = _bought(_state(session) if state is None else state, w[0])
-    return [store_item(b, w[1], b.id in bought) for b in BUNDLES]
+    return [store_item(session.game.gamedata, b, w[1], b.id in bought) for b in BUNDLES]
 
 
 def current_item(session: Session, store_item_id: int) -> pb.StoreItem | None:
@@ -197,7 +203,7 @@ async def buy(session: Session, req: pb.BuyStoreItemRequest) -> pb.BuyStoreItemR
     if b.id in bought:
         raise RpcError(pb.BAD_REQUEST, f"Mystic Leap bundle {b.key} already bought")
     res = pb.BuyStoreItemResponse()
-    st._pay(p, res.inventory_delta, [(GEMS, b.price)])
+    st._pay(p, res.inventory_delta, [(GEMS, price(session.game.gamedata, b))])
     owned = {u.definition_id: u for u in p.unit_inventory}
     power = p.collection_power
     for uid in b.units:
@@ -214,7 +220,7 @@ async def buy(session: Session, req: pb.BuyStoreItemRequest) -> pb.BuyStoreItemR
     session.save()
     if p.collection_power != power:
         session.pending_dynamic.append(collection_power_message(p.collection_power))
-    it = store_item(b, w[1], True)
+    it = store_item(session.game.gamedata, b, w[1], True)
     res.purchase_limits.CopyFrom(it.purchase_limits)
     res.next_free_store_item_timestamp = p.next_free_store_item_timestamp
     res.refreshed_store.CopyFrom(st.player_store(session, now))
@@ -222,7 +228,9 @@ async def buy(session: Session, req: pb.BuyStoreItemRequest) -> pb.BuyStoreItemR
 
 
 def content_problems(game: Game) -> list[str]:
-    """Units, texts and images of every bundle exist."""
+    """Units, texts and images of every bundle exist; every unit's tokens have a gem price (pack_value)."""
+    from arcane_server.pack_value import problems as value_problems
+
     from arcane_server.handlers.leaderboards import _loc_keys
 
     problems = []
@@ -230,7 +238,8 @@ def content_problems(game: Game) -> list[str]:
     keys = _loc_keys(game)
     bundles = game.content.bundle_sizes
     for b in BUNDLES:
-        it = store_item(b, 0, False)
+        it = store_item(game.gamedata, b, 0, False)
+        problems += value_problems(game.gamedata, f"Mystic Leap {b.key}", b.units, ())
         for k in (it.name_key, it.subtitle_key, it.magic_leap_desc):
             if k not in keys:
                 problems.append(f"Mystic Leap {b.key}: missing localization {k}")

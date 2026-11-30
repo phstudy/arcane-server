@@ -45,10 +45,32 @@ def granted() -> Counter[int]:
     return _GRANTED.get() or Counter()
 
 
+# Player XP (gamedata constants.xpIds.player). Every level of playerLevelTable is reached by spending it, so it is
+# granted only by handlers.campaign.grant_player_xp (grant_rewards and grant_xp_into call it), which levels up, pays
+# each level-up's energy and reports player_level_up; granted any other way it would sit there without raising the
+# level (the skipped tutorial left players at level 1).
+PLAYER_XP_ITEM = 30
+
+
 def grant_item(player: pb.Player, item_id: int, count: int) -> pb.InventoryItem:
     """Add `count` (may be negative only via consume_item) of an item; returns the inventory entry."""
     if count < 0:
         raise ValueError("use consume_item to remove items")
+    if item_id == PLAYER_XP_ITEM and count:
+        raise ValueError("player XP raises the player level: grant it with handlers.campaign.grant_player_xp "
+                         "(or grant_rewards / grant_xp_into), which levels the player up, pays the level-up energy "
+                         "and reports player_level_up, not with grant_item")
+    return _put(player, item_id, count)
+
+
+def grant_player_xp_item(player: pb.Player, xp: int) -> None:
+    """Only for handlers.campaign.grant_player_xp, which settles the levels right after."""
+    if xp < 0:
+        raise ValueError("use consume_item to remove items")
+    _put(player, PLAYER_XP_ITEM, xp)
+
+
+def _put(player: pb.Player, item_id: int, count: int) -> pb.InventoryItem:
     if count and (counter := _GRANTED.get()) is not None:
         counter[item_id] += count
     for it in player.item_inventory:

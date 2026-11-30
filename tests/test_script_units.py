@@ -185,6 +185,7 @@ def test_expedition_boss_mutators_show_their_auras(game):
 
 GRAND = 7495537894870835
 GRASSHOPPER, TOWER_GRASSHOPPER = 2484121334851183, 2940201677595372  # class mq / yq, special slot 2 = Iq
+STEEL_CLAN_ROBOT = 5411986143930567  # campaign enemy (STEEL_GARGOYLE), special slot 2 fires a projectile
 TOWER_JOLLY_ROGER = 2019480900514920  # its specials IN / yN are the reference Jolly Roger's
 
 
@@ -224,6 +225,95 @@ def test_grasshopper_taunt_strikes_an_enemy(game):
     for gid in (GRASSHOPPER, TOWER_GRASSHOPPER):
         special = next(a for a in script_minions.templates(game.gamedata)[gid].abilities if a.id == 2)
         assert (special.target_enemy, special.target_ally, special.target_self) == (True, False, False)
+
+
+def test_steel_clan_robot_fires_its_strike_at_an_enemy(game):
+    """The Steel Clan Robot's second special fires a projectile whose payload damages the unit it lands on: read as
+    acting on nothing, it kept its stand-in's self-only flags and the robot shot itself. A launch without a payload
+    (a healer's, whose landing callback heals) is no damage."""
+    src = raid_kits.script(game.gamedata)
+    cls = raid_kits.ability_slots(src, STEEL_CLAN_ROBOT)[2].cls
+    assert raid_kits.target_uses(src, cls) == frozenset({"damage"})
+    special = next(a for a in script_minions.templates(game.gamedata)[STEEL_CLAN_ROBOT].abilities if a.id == 2)
+    assert (special.target_enemy, special.target_ally, special.target_self) == (True, False, False)
+
+
+GUARDIAN_COBRA, MR_BIG_BODYGUARD, PIXIE_DUSTER_GREY = 541339423403349, 2429308545686747, 6793504973620608
+
+
+@pytest.mark.parametrize(("uid", "uses"), [
+    (GUARDIAN_COBRA, {"damage"}),  # taunts itself, then strikes the target
+    (PIXIE_DUSTER_GREY, {"harmful"}),  # buffs itself, then debuffs the target and its neighbours
+    (MR_BIG_BODYGUARD, {"damage"}),  # orders its allies to use their basic attack on the target
+])
+def test_specials_that_take_their_target_late_aim_at_an_enemy(game, uid, uses):
+    """Specials that act on the caster first and take the target as the last value of a comma expression, or order
+    basic attacks at it, were read as acting on nothing and kept the stand-in's self-only flags: the client pointed
+    them at the caster, so the tutorial's Guardian Cobra struck itself for about half its health with its taunt, the
+    grey Pixie Duster debuffed its own team and Mr. Big's Bodyguard had its team attack it."""
+    src = raid_kits.script(game.gamedata)
+    cls = raid_kits.ability_slots(src, uid)[1].cls
+    assert raid_kits.target_uses(src, cls) == frozenset(uses)
+    special = next(a for a in script_minions.templates(game.gamedata)[uid].abilities if a.id == 1)
+    assert (special.target_enemy, special.target_ally, special.target_self) == (True, False, False)
+
+
+PIXIE_DUSTER_GREEN = 5671264099414844
+
+
+def test_green_pixie_duster_heals_its_own_team(game):
+    """The green Pixie Duster's second special heals its target and gives it and its neighbours a helpful effect built
+    with no argument list (`new <Effect>` without parentheses). The reader knew neither the heal call nor that form,
+    so the class read as acting on nothing and kept its stand-in's enemy flags: every cast healed and buffed the
+    player's units in the battle engine."""
+    src = raid_kits.script(game.gamedata)
+    cls = raid_kits.ability_slots(src, PIXIE_DUSTER_GREEN)[2].cls
+    assert raid_kits.target_uses(src, cls) == frozenset({"helpful"})
+    special = next(a for a in script_minions.templates(game.gamedata)[PIXIE_DUSTER_GREEN].abilities if a.id == 2)
+    assert (special.target_enemy, special.target_ally, special.target_self) == (False, True, True)
+
+
+SUNNYSIDE_JESSIE = 4879121793058316
+
+
+def test_sunnyside_jessie_strikes_the_enemies_with_her_added_passive(game):
+    """The Sunnyside Playtime Jessie's class has a passive slot (4) her hero's kit lacks; it strikes every unit its
+    flags allow. Added with self-only flags it struck Jessie herself, about a fifth of her health per cast in the
+    battle engine. Every gamedata ability of such a class targets enemies only; the startup check now refuses any
+    ability of that kind aimed at its own side."""
+    gd = game.gamedata
+    src = raid_kits.script(gd)
+    cls = raid_kits.ability_slots(src, SUNNYSIDE_JESSIE)[4].cls
+    assert raid_kits.every_target_uses(src, cls) == frozenset({"damage"})
+    jessie = script_minions.hero_variant(gd, SUNNYSIDE_JESSIE, 50, 4, 6)
+    passive = next(a for a in jessie.abilities if a.id == 4)
+    assert (passive.target_enemy, passive.target_ally, passive.target_self) == (True, False, False)
+    passive.target_enemy, passive.target_self = False, True
+    assert any(p.startswith(f"ability 4 ({cls}) acts on every unit") for p in script_minions.target_problems(src, jessie))
+
+
+SEA_TURTLE = 2975027518208340
+
+
+def test_content_minions_aim_their_attacks_at_enemies(game):
+    """The content Sea Turtle's basic is self-only (from an older client), but the class strikes its target: every
+    basic attack hit the turtle itself in the battle engine. script_aligned aims every content basic and special as its
+    class acts; no content minion is left with flags its class contradicts."""
+    gd = game.gamedata
+    src = raid_kits.script(gd)
+    turtle = bb.known_minion_templates(gd)[SEA_TURTLE].unit
+    basic = next(a for a in turtle.abilities if a.id == 0)
+    assert (basic.target_enemy, basic.target_ally, basic.target_self) == (True, False, False)
+    wrong = []
+    for uid, t in bb.known_minion_templates(gd).items():
+        slots = raid_kits.ability_slots(src, uid)
+        for a in t.unit.abilities:
+            if a.ability_type in (1, 3) and (s := slots.get(a.id)) and s.cls:
+                kind = raid_kits.ability_target(src, s.cls)
+                if (kind == "enemy" and (a.target_ally or a.target_self or not a.target_enemy)) or \
+                        (kind == "ally" and a.target_enemy):
+                    wrong.append((uid, a.id, s.cls, kind))
+    assert wrong == []
 
 
 def test_script_minion_specials_take_the_official_flags_of_their_class(game):
@@ -267,3 +357,29 @@ async def test_campaign_grasshoppers_aim_their_specials_at_the_player(client, ga
         special = next(a for a in u.abilities if a.id == 2)
         assert (special.target_enemy, special.target_ally, special.target_self) == (True, False, False)
     assert [p for u in enemies for p in script_minions.target_problems(src, u)] == []
+
+
+def test_summoners_copy_the_stats_of_the_minion_they_summon(game):
+    """The Cave Statue's specials and the Guardian Lair Jafar's spawn with the stats of a unit of one class on the
+    field: that class is what they summon (the script, not a guess), and summons.spawn_problems holds SUMMONS to it."""
+    from arcane_server import raid_kits
+
+    src = raid_kits.script(game.gamedata)
+    assert raid_kits.spawn_stat_sources(src, CAVE_STATUE) == {1: {3267254572192500}, 2: {1203141047063960}}
+    assert raid_kits.spawn_stat_sources(src, 3021632039659421) == {3: {1494696548715032}}
+    assert not [p for p in summons.spawn_problems(game.gamedata) if "SUMMONS" in p]
+
+
+def test_every_event_tier_with_a_stat_copying_summoner_fields_the_unit_it_copies(game, cat):
+    """A summon that copies a field unit's stats spawns nothing without one (raid_kits.spawn_stat_sources): every
+    event tier fighting such a summoner (the Cave Statue, the Guardian Lair Jafar) fields that unit too."""
+    src = raid_kits.script(game.gamedata)
+    bad = []
+    for eid, e in cat.events.items():
+        for t, tier in enumerate(e.tiers):
+            ids = set(_plan_ids(game, cat, eid, t))
+            for uid in ids:
+                for slot, source in raid_kits.spawn_stat_sources(src, uid).items():
+                    if not ids & source:
+                        bad.append((eid, t, uid, slot, sorted(source)))
+    assert not bad

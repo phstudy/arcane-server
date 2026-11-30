@@ -179,3 +179,43 @@ def test_every_calendar_resolves(server):
     from arcane_server.app import GAME
 
     assert lc.content_problems(server.server.app[GAME]) == []
+
+
+async def _inbox(client) -> list[pb.InboxMessage]:
+    return list((await client.call("get_inbox_messages", pb.InboxMessagesRequest(), pb.InboxMessagesResponse)).messages)
+
+
+ANNIVERSARY = next(c for c in lc.CALENDARS if c.key == "anniversary_y4_aladdin")  # 2024-03-08, 24 days
+
+
+async def test_anniversary_calendar_is_announced_by_its_mail_while_on_sale(clock, client, game):
+    """The 4-year anniversary calendar's own mail (content/client_keys.json anniversary_calendar_mail_*) arrives once
+    when its sale is on and leaves with the sale."""
+    clock["t"] = at(2025, 3, 9)
+    _level_up(game, client)
+    mails = [m for m in await _inbox(client) if m.id.startswith("login_calendar:anniversary_y4_aladdin:")]
+    assert [(m.subject_key, m.body_key) for m in mails] == [ANNIVERSARY.mail]
+    sale = lc.active(at(2025, 3, 9))[0]
+    assert sale.calendar is ANNIVERSARY and mails[0].expiry_timestamp == sale.end
+    # "Claim before March 31": on sale 3/8 - 3/30 (Pacific)
+    assert datetime.fromtimestamp(sale.end, lc.zone(lc.TZ)).strftime("%m-%d %H") == "03-31 00"
+    assert len([m for m in await _inbox(client) if m.id == mails[0].id]) == 1  # once
+    clock["t"] = at(2025, 4, 2)
+    assert not [m for m in await _inbox(client) if m.id.startswith("login_calendar:anniversary_y4_aladdin:")]
+
+
+async def test_no_calendar_mail_below_the_calendars_level(clock, client, game):
+    _level_up(game, client, level=10)  # Haunted: level 15
+    assert not [m for m in await _inbox(client) if m.id.startswith("login_calendar:haunted:")]
+    _level_up(game, client, level=20)
+    assert [m.subject_key for m in await _inbox(client) if m.id.startswith("login_calendar:haunted:")] == [
+        "INBOX_EVENT_202210_HAUNTED_CALENDAR_SUBJECT"]
+
+
+def test_every_calendar_mail_text_exists(server):
+    from arcane_server.app import GAME
+    from arcane_server.handlers import feature_mail
+
+    game = server.server.app[GAME]
+    assert [k for k in feature_mail.declared(game) if k[0] == "login_calendar"]
+    assert not [p for p in feature_mail.content_problems(game) if p.startswith("login_calendar")]

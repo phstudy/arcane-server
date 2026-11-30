@@ -39,13 +39,14 @@ import hashlib
 import json
 import logging
 import random
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import cache
 from typing import TYPE_CHECKING
 
 from arcane_server import battle_bootstrap as bb
-from arcane_server import clock, opponents, remote_battles, remote_pve
+from arcane_server import clock, live_content, opponents, remote_battles, remote_pve
 from arcane_server.battle_restrictions import restriction_problem, unsatisfiable
 from arcane_server.clock import zone
 from arcane_server.config import PROJECT_ROOT
@@ -656,18 +657,43 @@ def bolstered_squad(gd: Gamedata, squad: pvp.Squad, r: Round) -> pvp.Squad:
 
 
 def eligible(u: pb.Unit, r: Round) -> bool:
-    return u.definition_id in r.season().units and u.rarity >= MIN_RARITY and u.gear_tier >= MIN_GEAR
+    return eligible_in(u, r.season())
+
+
+def eligible_in(u: pb.Unit, s: SeasonDef) -> bool:
+    return u.definition_id in s.units and u.rarity >= MIN_RARITY and u.gear_tier >= MIN_GEAR
 
 
 def opponent_squad(gd: Gamedata, p: pb.Player, r: Round) -> pvp.Squad | None:
     """An server-played player's strongest whitelisted characters and spells, or None if they have too few."""
-    units = sorted((u for u in p.unit_inventory if eligible(u, r) and u.definition_id in gd.by_id("unit")),
+    return season_squad(gd, p, r.season())
+
+
+def season_squad(gd: Gamedata, p: pb.Player, s: SeasonDef) -> pvp.Squad | None:
+    """`p`'s strongest characters and spells eligible in season `s`, or None if they have too few."""
+    units = sorted((u for u in p.unit_inventory if eligible_in(u, s) and u.definition_id in gd.by_id("unit")),
                    key=lambda u: (-u.power_rating, u.definition_id))[:SQUAD_SIZE]
-    spells = sorted((s for s in p.spell_inventory if s.definition_id in r.season().spells),
-                    key=lambda s: (-s.power_rating, s.definition_id))[:SPELLS]
+    spells = sorted((x for x in p.spell_inventory if x.definition_id in s.spells),
+                    key=lambda x: (-x.power_rating, x.definition_id))[:SPELLS]
     if len(units) < SQUAD_SIZE or len(spells) < SPELLS:
         return None
     return pvp.Squad(units, spells, units[0].definition_id)
+
+
+def season_codes() -> tuple[str, ...]:
+    """Every served season (opponent_needs: a generated player keeps its squad for each one it can enter)."""
+    return tuple(s.code for s in seasons())
+
+
+def server_played_squads(gd: Gamedata, p: pb.Player) -> dict[str, tuple[int, ...]]:
+    """Season code -> five eligible characters of `p`, for every served season it can enter (opponent_needs: what a
+    generated player keeps). Characters eligible in more of those seasons first, so the fewest are kept."""
+    known = gd.by_id("unit")
+    can = {s.code: [u.definition_id for u in p.unit_inventory if eligible_in(u, s) and u.definition_id in known]
+           for s in seasons() if season_squad(gd, p, s) is not None}
+    seasons_of = Counter(uid for uids in can.values() for uid in uids)
+    return {code: tuple(sorted(uids, key=lambda uid: (-seasons_of[uid], uid))[:SQUAD_SIZE])
+            for code, uids in can.items()}
 
 
 # --- stamina ------------------------------------------------------------------------------------------------------
@@ -1079,6 +1105,8 @@ async def limited_time_arena_battle_result(session: Session, req: pb.LimitedTime
     lines = combat_points(r.rules(), squad, won, survivors, defeated)
     total = sum(c.points for c in lines)
     res = pb.LimitedTimeArenaBattleResultResponse(profile=pvp.profile_simple(player), is_bot=bool(info.get("bot")))
+    if (takeover := live_content.takeover_result(now)) is not None:
+        res.pvp_takeover_response.CopyFrom(takeover)
     res.combat_points.extend(lines)
     res.inventory_delta.SetInParent()
     if now < r.end:  # points only for battles that end before the round does (round info texts)
@@ -1302,10 +1330,51 @@ def _round_mail_keys(game: Game) -> list[tuple[str, str, int]]:
             for n in range(1, ROUNDS_PER_SEASON + 1) for kind in ("PREVIEW", "START")]
 
 
+# --- season announcement mail (feature_mail) ---------------------------------------------------------------------
+# Each season's own "Coming Soon: Summoner Showdown Leaderboard Contest" (LCA_<code>_INBOX_PREVIEW: "... is starting
+# soon! ... The following Characters will be featured in battles this season: • ...") while its first round is in
+# preview, and "Summoner Showdown Leaderboard Contest" (LCA_<code>_INBOX_START: "... has begun! ...") while the season
+# runs; once per season, both expire when it ends (when the original sent them is not known: ours, like the rounds').
+# Sent only where the mail names the season's roster (tests/test_feature_mail.py): LTA_SE_202302's mail lists
+# another roster than its season text (official 2023-03-01 "Summoner Showdown: Round 2 (with New Characters)": the
+# roster changed during that season; the served season is the one of its season text), so it has none.
+SEASON_MAIL_WITHOUT = frozenset({"LTA_SE_202302"})
+_SEASON_MAIL = "LCA_{code}_INBOX_{kind}"
+
+
+def mailed_seasons() -> tuple[SeasonDef, ...]:
+    return tuple(s for s in seasons() if s.code not in SEASON_MAIL_WITHOUT)
+
+
+def _season_mail(session: Session, now: int) -> list:
+    from arcane_server.handlers.feature_mail import Mail, pair
+
+    toggles, out = session.game.settings.toggles, []
+    month = _index_near(toggles, now) // ROUNDS_PER_SEASON
+    for i in range(max(0, month - 1), month + 2):
+        season = round_at(toggles, i * ROUNDS_PER_SEASON).season()
+        if season.code in SEASON_MAIL_WITHOUT:
+            continue
+        start, end = season_bounds(toggles, i)
+        kind = "PREVIEW" if start - PREVIEW_S <= now < start else "START" if start <= now < end else ""
+        if kind:
+            out.append(Mail(f"lta_season:{i}:{kind.lower()}", *pair(_SEASON_MAIL.format(code=season.code, kind=kind)),
+                            end))
+    return out
+
+
+def _season_mail_keys(game: Game) -> list[tuple[str, str, int]]:
+    from arcane_server.handlers.feature_mail import pair
+
+    return [(*pair(_SEASON_MAIL.format(code=s.code, kind=kind)), 0)
+            for s in mailed_seasons() for kind in ("PREVIEW", "START")]
+
+
 def _register() -> None:
     from arcane_server.handlers import feature_mail
 
     feature_mail.register("summoner_showdown", _round_mail, _round_mail_keys, feature="LIMITED_TIME_ARENA")
+    feature_mail.register("summoner_showdown_season", _season_mail, _season_mail_keys, feature="LIMITED_TIME_ARENA")
 
 
 _register()

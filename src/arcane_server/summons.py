@@ -128,13 +128,20 @@ def built_units(gd: Gamedata) -> Iterator[tuple[str, int, set[int]]]:
 def spawn_problems(gd: Gamedata) -> list[str]:
     """Built units whose battle script class spawns the template of a slot (raid_kits.spawn_slots) that carries none:
     the ability would spawn nothing."""
-    from arcane_server import raid_kits
+    from arcane_server import raid_kits, script_minions
 
     src = raid_kits.script(gd)
     out = []
     for what, uid, have in built_units(gd):
         if missing := sorted(raid_kits.spawn_slots(src, uid) - have):
             out.append(f"{what} ({uid}): its class spawns the summon template of slot(s) {missing}, which it lacks")
+    for uid, slots in script_minions.SUMMONS.items():
+        for slot, source in raid_kits.spawn_stat_sources(src, uid).items():
+            if slots.get(slot) not in source:
+                out.append(f"script_minions.SUMMONS[{uid}][{slot}] = {slots.get(slot)}: the battle script copies the "
+                           f"spawned unit's stats from a unit of {sorted(source)} on the field (raid_kits."
+                           f"spawn_stat_sources), so that slot summons one of those: name it there, and put one in the "
+                           f"line-up (without one on the field the slot spawns nothing)")
     return out
 
 

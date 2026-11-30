@@ -124,6 +124,30 @@ async def test_two_human_clubs_share_one_war(two_clubs, clock_shift):
     assert [(n.gd_node_id, n.owner_team_id) for n in wa.nodes] == [(n.gd_node_id, n.owner_team_id) for n in wb.nodes]
 
 
+async def test_opening_the_war_registers_nobody(server):
+    """The client registers a member only with its REGISTER button (club_war_register_member; opening a war sends
+    club_war alone, and the home tile badges a registration the player has not answered), for each war anew (the client
+    never asks for auto_register): opening the club's scheduled war registers nobody, and the next war starts without
+    last war's registrations."""
+    game = _game(server)
+    a = await _player(server, "Open Club")
+    cid = _club(game, a)
+    war = await _war(a)
+    assert _phase(game, war) == "REGISTRATION" and not war.registered_player_ids
+    tile = await a.call("home_club_war", pb.HomeClubWarRequest(), pb.HomeClubWarResponse)
+    assert not tile.is_player_registered
+    await a.call("club_war_register_member", pb.ClubWarRegisterMemberRequest(), pb.ClubWarRegisterMemberResponse)
+    assert list((await _war(a)).registered_player_ids) == [a.public_id]
+    # the next scheduled war: everybody registers again
+    st = cw._load(game, cid)
+    old = st["war_id"]
+    st["until"] = cw.now_s() - 1
+    cw._save(game, cid, st)
+    war = await _war(a)
+    assert cw._load(game, cid)["war_id"] != old and not war.registered_player_ids
+    await a.ws.close()
+
+
 async def _defend_front(game, c: GameClient, shift) -> str:
     """`c` puts a squad on one of its club's front nodes; returns the node."""
     st = cw._load(game, _club(game, c))

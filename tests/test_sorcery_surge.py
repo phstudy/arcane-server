@@ -5,6 +5,7 @@ details popup, stamps and the contextual messages."""
 from __future__ import annotations
 
 import pytest
+from conftest import GameClient
 
 from arcane_server import tutorial
 from arcane_server.app import GAME
@@ -14,6 +15,7 @@ from arcane_server.handlers import stamps
 from arcane_server.handlers.campaign import find_progress
 from arcane_server.inventory import grant_item, item_count
 from arcane_server.proto import serverproto_pb2 as pb
+from arcane_server.unit_stats import rules_for
 
 GEMS = 31
 DAY = 86400
@@ -42,7 +44,7 @@ async def store(client) -> pb.StoreResponse:
 
 
 async def buy(client, pack: ss.Pack) -> pb.BuyStoreItemResponse:
-    grant_item(player(client), GEMS, pack.price)
+    grant_item(player(client), GEMS, ss.price(game(client).gamedata, pack))
     return await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=pack.id), pb.BuyStoreItemResponse)
 
 
@@ -50,10 +52,44 @@ def items_by_id(s: pb.StoreResponse) -> dict[int, pb.StoreItem]:
     return {it.id: it for t in s.tabs if t.item_size == pb.HYPER_DRIVE for it in t.items}
 
 
-def test_prices():
-    """SS I $19.99 / $39.99 / $49.99, SS II $9.99 / $24.99, SS III $14.99 / $29.99, as gems (USD x 100)."""
-    assert [p.price for p in ss.PACKS] == [2000, 4000, 5000, 1000, 2500, 1500, 3000]
+def test_original_prices():
+    """The original's real-money prices (stamps): SS I $19.99 / $39.99 / $49.99, SS II $9.99 / $24.99, SS III $14.99 /
+    $29.99."""
+    assert [p.usd for p in ss.PACKS] == [19.99, 39.99, 49.99, 9.99, 24.99, 14.99, 29.99]
     assert len({p.id for p in ss.PACKS}) == len(ss.PACKS)
+
+
+async def test_price_is_the_value_of_what_it_grants(client, clock):
+    """A pack costs the gem value of what it grants: its squad's tokens from zero to the
+    target stars at the token's gem price, plus each item at its gem value (gems 1, gold / potions at the game's
+    conversion, materials at their gamedata gem price, Ultimate Chest tickets at the exchange's), rounded up to a
+    hundred; levels, gear tiers, ability levels, progress and the quest multiplier are not counted."""
+    gd = game(client).gamedata
+    rules = rules_for(gd)
+    recipes = rules.promotion_table["rarityLevelRecipe"]
+    units, inv = gd.by_id("unit"), gd.by_id("inventoryItem")
+
+    def gem_cost(item_id: int) -> float:
+        return next((c["count"] for c in inv[item_id].get("costs") or [] if int(c["itemId"]) == GEMS), 0)
+
+    # S2 Super: 80 Beast tokens, 30 Golden Hammers, 100 gems, 200,000 gold, 100,000 potions, 32 T4 cloths,
+    # 280 T5 droplets, runes
+    beast = 80 * gem_cost(ss.BEAST_TOKENS)
+    assert beast == 32_000
+    items = sum(n * gem_cost(i) for i, n in S2_SUPER.grants if i not in (ss.GEMS, ss.GOLD, ss.POTIONS))
+    gems = items + 100 + 200_000 * 0.001 + 100_000 * 0.005
+    assert ss.price(gd, S2_SUPER) == -(-gems // 100) * 100 == 50_700
+    # S1 Super: 15 characters to 3 stars, or the stars they unlock at (no items of unknown value besides passholder
+    # coins; loyalty coins at the exchange's 180,000 gold for 3)
+    def tokens(u: int) -> int:
+        stars = max(3, int(units[u].get("unlockRarity", 1)))
+        return sum(int(r["promotionMaterialCount"]) for r in recipes[1:stars + 1])
+
+    squad = sum(tokens(u) * gem_cost(int(units[u]["promotionMaterial"])) for u in S1_SUPER.units)
+    rest = 100 + 250_000 * 0.001 + 100_000 * 0.005 + 10 * 180_000 * 0.001 / 3
+    assert ss.price(gd, S1_SUPER) == -(-(squad + rest) // 100) * 100
+    served = items_by_id(await store(client))
+    assert {i: it.cost.count for i, it in served.items()} == {p.id: ss.price(gd, p) for p in ss.PACKS}
 
 
 async def test_store_has_the_group_and_three_pages(client, clock):
@@ -69,7 +105,7 @@ async def test_store_has_the_group_and_three_pages(client, clock):
     assert pages[0].id == ss.CM_DEEP_LINK_TAB  # the "Check out SORCERY SURGE" hint links to it
     assert [len(t.items) for t in pages] == [3, 2, 2]
     it = items_by_id(s)[S1_SUPREME.id]
-    assert it.cost.item_id == GEMS and it.cost.count == 5000 and it.store_pack_type == 9
+    assert it.cost.item_id == GEMS and it.cost.count == ss.price(game(client).gamedata, S1_SUPREME) and it.store_pack_type == 9
     assert it.magic_leap_desc == "STORE_ITEM_SORCERY_SURGE_S1_INFO"
     assert it.name_key == "STORE_ITEM_SORCERY_SURGE_S1_V3_NAME_FRONT"
     assert it.main_image == "store_special_offer_ff_sale bundle_3/special_offer_ff_sale bundle_3"
@@ -87,7 +123,7 @@ async def test_pages_lock_by_player_level(client, clock, level, locked):
 
 async def test_locked_pack_cannot_be_bought(client, clock):
     player(client).level = 44
-    grant_item(player(client), GEMS, S2_SUPER.price)
+    grant_item(player(client), GEMS, ss.price(game(client).gamedata, S2_SUPER))
     res = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=S2_SUPER.id))
     assert res.response_code != pb.OK
 
@@ -97,7 +133,7 @@ async def test_lifetime_limit(client, clock):
     res = await buy(client, S2_SUPER)
     assert [d.count for d in res.purchase_limits.purchase_data] == [1]
     assert [d.count for d in items_by_id(res.refreshed_store)[S2_SUPER.id].purchase_limits.purchase_data] == [1]
-    grant_item(player(client), GEMS, S2_SUPER.price)
+    grant_item(player(client), GEMS, ss.price(game(client).gamedata, S2_SUPER))
     again = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=S2_SUPER.id))
     assert again.response_code != pb.OK
 
@@ -105,9 +141,9 @@ async def test_lifetime_limit(client, clock):
 async def test_super_bundle_raises_squads_level_and_grand_campaign(client, clock):
     g, p = game(client), player(client)
     p.level = 10
-    gems = item_count(p, GEMS) + S1_SUPER.price
+    gems = item_count(p, GEMS) + ss.price(game(client).gamedata, S1_SUPER)
     res = await buy(client, S1_SUPER)
-    assert item_count(p, GEMS) == gems - S1_SUPER.price + S1_SUPER.grant_count(GEMS)
+    assert item_count(p, GEMS) == gems - ss.price(game(client).gamedata, S1_SUPER) + S1_SUPER.grant_count(GEMS)
     assert p.level == 45
     raised = {u.definition_id: u for u in res.inventory_delta.units}
     assert set(raised) <= set(S1_SUPER.units)
@@ -223,4 +259,40 @@ def test_post_purchase_hints_follow_what_was_granted(client):
 
 
 def test_content_problems(client):
+    assert ss.content_problems(game(client)) == []
+
+
+async def test_dismissed_campaign_hint_stays_gone_after_a_relaunch(client, clock):
+    """The post-purchase campaign hint has no auto-complete requirement: it ends when the client dismisses it (the
+    player taps the battle node it points at). Dismissed, it is complete for good: a relaunch does not bring it back."""
+    player(client).level = 10
+    await buy(client, S1_SUPER)
+    assert ss.CAMPAIGN_CM in player(client).unlocked_contextual_message_group_ids
+    await client.call("dismiss_contextual_message", pb.DismissContextualMessageRequest(message_group_id=ss.CAMPAIGN_CM),
+                      pb.DismissContextualMessageResponse)
+    await client.ws.close()
+    again = await GameClient(client.http, client.anon_id).login()
+    try:
+        res = await again.call_raw("player", pb.PlayerRequest())
+        assert ss.CAMPAIGN_CM not in pb.PlayerResponse.FromString(res.payload).player.unlocked_contextual_message_group_ids
+        await again.call("store", pb.StoreRequest(), pb.StoreResponse)
+        unlocked = {g for m in again.last_envelope.dynamic_messages if m.type == pb.CONTEXTUAL_MESSAGE_UNLOCK_DYNAMIC_MESSAGE
+                    for g in pb.ContextualMessageUnlockedMessage.FromString(m.payload).unlocked_message_group_ids}
+        assert ss.CAMPAIGN_CM not in unlocked
+    finally:
+        await again.ws.close()
+
+
+def test_an_item_without_a_gem_price_must_be_listed(client):
+    """pack_value.problems (startup check): a granted item the game sells nowhere for gems would be priced 0 unnoticed
+    unless pack_value.NO_GEM_PRICE lists it."""
+    from arcane_server import pack_value
+
+    gd = game(client).gamedata
+    unpriced = next(iter(pack_value.NO_GEM_PRICE))
+    assert pack_value.unit_gems(gd, unpriced) is None
+    assert pack_value.problems(gd, "x", (), ((unpriced, 1),)) == []
+    other = next(int(i["id"]) for i in gd.table("inventoryItem")
+                 if pack_value.unit_gems(gd, int(i["id"])) is None and int(i["id"]) not in pack_value.NO_GEM_PRICE)
+    assert pack_value.problems(gd, "x", (), ((other, 1),))
     assert ss.content_problems(game(client)) == []

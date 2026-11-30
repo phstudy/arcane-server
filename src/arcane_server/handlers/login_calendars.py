@@ -16,7 +16,7 @@ What the v29 client does with them:
 
 The calendars of the 2023-24 game (the calendar each one names from the client's data: its name /
 subtitle text and rewards) are offered every year on the game calendar, from their day (Pacific, the schedule's zone)
-for SALE_DAYS days. Known facts and estimates per calendar: CALENDARS below. Free
+for SALE_DAYS days (or until its mail's "Claim before" date). Known facts and estimates per calendar: CALENDARS below. Free
 calendars are free; a calendar sold for real money in the game costs its USD price x GEMS_PER_USD gems, like every
 real-money item here. Owning one never expires: it is claimed to its end even after the sale is over
 (LOGIN_CALENDAR_INFO_BODY_1). A calendar that comes back the next year can be taken again
@@ -68,7 +68,11 @@ class Calendar:
     name_key: str  # the row's tier name / subtitle (client fields 3 / 4; the flatc JSON shifts them by one)
     subtitle_key: str
     image: str  # store card art "<bundle>/<texture>" (the store look is not known: ours)
+    # the client's mail announcing it (subject, body), sent when its sale starts (feature_mail); None: the client has
+    # no text for it. Every calendar states it (no default), so a new one cannot forget its mail.
+    mail: tuple[str, str] | None
     usd: float = 0.0  # real-money price (0: free)
+    days: int = SALE_DAYS  # how long it can be taken (its mail's "Claim before <date>" where it names one)
 
     @property
     def store_item_id(self) -> int:
@@ -82,30 +86,37 @@ class Calendar:
 CALENDARS = (
     # 2023-01-24: a free T7-T8 gear calendar from Jan 25 on: the T7/T8 one.
     Calendar("free_gear_t7_t8", 8709343198477587, 1, 25, "LOGIN_FREE_GEAR_NAME", "LOGIN_FREE_GEAR_SUBTITLE",
-             "store_2x_gear_generic_calendar/2x_gear_generic_calendar"),
+             "store_2x_gear_generic_calendar/2x_gear_generic_calendar", None),
     # 2024-03-07: an outfit calendar from 3/8 for the 4th anniversary; 2024-03-13: a 24-day calendar whose last day
     # unlocks an outfit; free (its subtitle LOGIN_D24_ANNIVERSARY_Y4_SUBTITLE).
     Calendar("anniversary_y4_aladdin", 60821654219632, 3, 8, "LOGIN_D7_ANNIVERSARY_Y1_NAME",
-             "LOGIN_D24_ANNIVERSARY_Y4_SUBTITLE", client_key("anniversary_calendar_art")),
-    # 2023-06-20: a free calendar from 6/26.
+             "LOGIN_D24_ANNIVERSARY_Y4_SUBTITLE", client_key("anniversary_calendar_art"),
+             (client_key("anniversary_calendar_mail_subject"), client_key("anniversary_calendar_mail_body")),
+             days=23),  # its mail: "Claim before March 31"
+    # 2023-06-20: a free calendar from 6/26. No mail: the client's only one (INBOX_EVENT_202106_STITCHDAY_*) also sends
+    # players to a Stitch Day Bundle the store does not sell.
     Calendar("stitch_day", 5245510764631995, 6, 26, "LOGIN_D7_STITCH_DAY_NAME", "LOGIN_D7_STITCH_DAY_SUBTITLE",
-             "store_char_2x_stitch_calendar/char_2x_stitch_calendar"),
+             "store_char_2x_stitch_calendar/char_2x_stitch_calendar", None),
     # 2023-09-19: a 7-day calendar with spell tokens from 9/19, sold (its subtitle). Price not known:
     # $9.99, the one calendar price stated (a 2021 calendar at $10).
     Calendar("pixar_fest", 6308863402409583, 9, 19, "LOGIN_D7_PIXAR_FEST_NAME", "LOGIN_D7_PIXAR_FEST_SUBTITLE",
-             "store_spell_2x_bucket_of_soldiers/spell_2x_bucket_of_soldiers", 9.99),
+             "store_spell_2x_bucket_of_soldiers/spell_2x_bucket_of_soldiers",
+             ("INBOX_EVENT_202309_PIXARFEST_CALENDAR_SUBJECT", "INBOX_EVENT_202309_PIXARFEST_CALENDAR_BODY"), 9.99),
     # 2023-09 (the week before 10/3): a free calendar that week for the Friendly Brawl launch; no date given, so
     # from the Tuesday of that week, 9/26.
     Calendar("friendly_brawls", 115136912567901, 9, 26, "LOGIN_D7_FRIENDLY_BRAWL_NAME",
-             "LOGIN_D7_FRIENDLY_BRAWL_SUBTITLE", "store_coins_2x_m_calendar/coins_2x_m_calendar"),
+             "LOGIN_D7_FRIENDLY_BRAWL_SUBTITLE", "store_coins_2x_m_calendar/coins_2x_m_calendar", None),
     # 2023-10-03: a free 7-day Haunted calendar from 10/8. The client has three Haunted calendars (2021, 2022,
     # 2023): the last row.
     Calendar("haunted", 8519557213811099, 10, 8, "LOGIN_D7_HAUNTED_NAME", "LOGIN_D7_HAUNTED_SUBTITLE",
-             "store_cal_haunted_2x/cal_haunted_2x"),
+             "store_cal_haunted_2x/cal_haunted_2x",
+             ("INBOX_EVENT_202210_HAUNTED_CALENDAR_SUBJECT", "INBOX_EVENT_202310_HAUNTED_CALENDAR_BODY")),
     # The Realm of Infinite Desires raid went live 2023-12-19; this free calendar celebrates its launch
     # (LOGIN_FREE_JAFAR_RAID_SUBTITLE).
     Calendar("jafar_raid", 602179480523585, 12, 19, "LOGIN_FREE_JAFAR_RAID_NAME", "LOGIN_FREE_JAFAR_RAID_SUBTITLE",
-             "store_2x_jafar_raid_pack/2x_jafar_raid_pack"),
+             "store_2x_jafar_raid_pack/2x_jafar_raid_pack",
+             ("INBOX_EVENT_202312_JAFAR_RAID_CALENDAR_SUBJECT", "INBOX_EVENT_202312_JAFAR_RAID_CALENDAR_BODY"),
+             days=13),  # its mail: "Claim before January 01"
 )
 BY_ITEM = {c.store_item_id: c for c in CALENDARS}
 BY_REWARD = {c.reward_id: c for c in CALENDARS}
@@ -124,7 +135,7 @@ def _now() -> int:
 
 def _sale(c: Calendar, year: int) -> Sale:
     first = datetime(year, c.month, c.day, tzinfo=zone(TZ))
-    return Sale(c, int(first.timestamp()), int((first + timedelta(days=SALE_DAYS)).timestamp()))
+    return Sale(c, int(first.timestamp()), int((first + timedelta(days=c.days)).timestamp()))
 
 
 def sales_between(lo: int, hi: int) -> list[Sale]:
@@ -292,6 +303,31 @@ async def buy(session: Session, req: pb.BuyStoreItemRequest) -> pb.BuyStoreItemR
     res.next_free_store_item_timestamp = p.next_free_store_item_timestamp
     res.refreshed_store.CopyFrom(st.player_store(session, now))
     return res
+
+
+# --- mail ------------------------------------------------------------------------------------------------------
+
+
+def _due_mail(session: Session, now: int) -> list:
+    """The announcing mail of every calendar on sale that the player can take, until its sale ends."""
+    from arcane_server.handlers.feature_mail import Mail
+
+    gd, p = session.game.gamedata, session.player
+    return [Mail(f"login_calendar:{s.calendar.key}:{s.begin}", *s.calendar.mail, s.end) for s in active(now)
+            if s.calendar.mail is not None and eligible(gd, p, s.calendar)]
+
+
+def _mail_keys(game: "Game") -> list[tuple[str, str, int]]:
+    return [(*c.mail, 0) for c in CALENDARS if c.mail is not None]
+
+
+def _register_mail() -> None:
+    from arcane_server.handlers import feature_mail
+
+    feature_mail.register("login_calendar", _due_mail, _mail_keys, feature=FEATURE)
+
+
+_register_mail()
 
 
 def content_problems(game: "Game") -> list[str]:

@@ -71,7 +71,8 @@ class Outcome:
 
 
 def unit_results(ended: pb.BattleLib_UpdateResult.BattleEnded) -> tuple[tuple[int, bool, float], ...]:
-    """The engine's UnitResults, as the client hands them to a battle end (UnitBattleResult)."""
+    """The engine's UnitResults, as the client hands them to a battle end (UnitBattleResult): one per unit with a
+    persistent id in the bootstrap (a unit without one is not reported)."""
     return tuple((int(u.persistent_id), bool(u.is_alive), float(u.health_percent)) for u in ended.unit_results)
 
 
@@ -89,14 +90,14 @@ def stars(ended: pb.BattleLib_UpdateResult.BattleEnded) -> tuple[int, ...]:
 
 
 def survivors(bootstrap: bytes, ended: pb.BattleLib_UpdateResult.BattleEnded) -> tuple[int, ...]:
-    """Surviving squad characters per team: the bootstrap's squad units (bootstrap_unique_id = the result's
-    persistent_id) that are alive at the end. Summoned units are not in the bootstrap."""
+    """Surviving squad characters per team: the bootstrap's squad units alive at the end, matched by persistent id
+    (the engine reports only units that have one). Summoned units are not in the bootstrap."""
     bs = pb.BattleLib_Bootstrap.FromString(bootstrap)
     teams: dict[int, set[int]] = {}
     for p in bs.players:
         ids = teams.setdefault(int(p.team_id), set())
         for sq in p.squads:
-            ids.update(int(u.bootstrap_unique_id) for u in sq.units)
+            ids.update(int(u.persistent_id) for u in sq.units if u.persistent_id)
     alive = {int(u.persistent_id) for u in ended.unit_results if u.is_alive}
     return tuple(len(teams[t] & alive) for t in sorted(teams))
 
