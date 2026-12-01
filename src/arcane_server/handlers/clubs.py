@@ -1114,6 +1114,20 @@ async def get_club(session: Session, req: pb.ClubRequest) -> pb.ClubResponse:
     return pb.ClubResponse(club=view)
 
 
+def found_club(game: Game, player: pb.Player, name: str, settings: pb.ClubSettings, now: int) -> pb.Club:
+    """A new club led by `player` (create_club after its checks and costs; the caller saves the player)."""
+    while True:
+        cid = uuid.uuid4().hex[:8].upper()
+        if load_club(game, cid) is None:
+            break
+    club = pb.Club(id=cid, name=name, settings=settings, created_timestamp=now)
+    save_club(game, club)
+    _set_member(game, Member(player.id, cid, pb.LEADER_ROLE, now, 0))
+    _apply_player_fields(player, club, pb.LEADER_ROLE)
+    player.create_club_timestamp = now
+    return club
+
+
 @rpc("create_club", pb.CreateClubRequest)
 async def create_club(session: Session, req: pb.CreateClubRequest) -> pb.CreateClubResponse:
     game, player, now = session.game, session.player, now_s()
@@ -1134,18 +1148,10 @@ async def create_club(session: Session, req: pb.CreateClubRequest) -> pb.CreateC
     for cost in game.gamedata.single("constants").get("createClubCost") or []:
         consume_item(player, int(cost["itemId"]), int(cost["count"]))
         res.inventory_delta.items.add(id=int(cost["itemId"]), count=-int(cost["count"]))
-    while True:
-        cid = uuid.uuid4().hex[:8].upper()
-        if load_club(game, cid) is None:
-            break
     settings = pb.ClubSettings()
     settings.CopyFrom(req.settings)
     _validate_settings(game, settings)
-    club = pb.Club(id=cid, name=name, settings=settings, created_timestamp=now)
-    save_club(game, club)
-    _set_member(game, Member(player.id, cid, pb.LEADER_ROLE, now, 0))
-    _apply_player_fields(player, club, pb.LEADER_ROLE)
-    player.create_club_timestamp = now
+    club = found_club(game, player, name, settings, now)
     session.save()
     res.club.CopyFrom(_with_roster(game, club, now))
     res.create_club_timestamp = now

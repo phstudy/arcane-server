@@ -825,6 +825,7 @@ class Game:
         self.remotes: dict[str, str] = {}
         # PvP / Summoner Showdown battle starts held until the client is ready for them (matchmaking.py)
         self.matchmaking = Matchmaking()
+        self.scenario_applied = False  # Settings.scenario is applied once per process (scenarios.on_login)
 
     @property
     def gamedata(self) -> Gamedata:
@@ -904,6 +905,10 @@ class Game:
             log.info("created account %s for anon_id=%s", acc.public_id, anon_id)
         self._timezones[acc.public_id] = timezone
         self.db.update_session(acc.public_id, language, timezone)
+        if self.settings.scenario:  # a quick-entry scenario for a test device (scenarios.py)
+            from arcane_server import scenarios
+
+            scenarios.on_login(self, acc.public_id)
         return acc
 
     def account_for_token(self, token: str) -> Account | None:

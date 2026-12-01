@@ -223,6 +223,8 @@ address and the page answers loopback host names only.
 | `ARCANE_PUBLIC_BASE_URL` | from the request | the address clients reach the server at |
 | `ARCANE_CLIENT_PACKAGE` | from the release | the app the News page's links open |
 | `ARCANE_BATTLE_SERVER`, `ARCANE_BATTLE_PORT`, `ARCANE_BATTLE_SECRET`, `ARCANE_MAX_BATTLES` | | multiplayer battle server |
+| `ARCANE_SCENARIO` | | a quick-entry scenario (`name[:param=value,...]`, `scenarios.py`) applied to the first account that logs in: test servers only, refused on `multiplayer` |
+| `ARCANE_SCENARIO_ROUTE` | off | `1`: `GET /scenarios` and `POST /scenarios/apply {"scenario", "player" \| "anon_id"}` for test scripts; loopback `ARCANE_HOST` only, refused on `multiplayer` |
 | `ARCANE_ENGINE_CMD` | `var/battle_host/` | the battle engine helper's command (shell words) |
 | `ARCANE_WEB_CLIENT_DIR` | | the built browser client served at `/play/` |
 | `ARCANE_GAME_EPOCH` | | the start of the game calendar |

@@ -219,9 +219,14 @@ async def test_stop_terminates_both_cleanly():
     assert "  game | game bye" in out and "battle | battle bye" in out
 
 
-async def test_a_child_that_dies_stops_the_other_and_sets_the_exit_code():
-    dies = "print('cannot start', flush=True)\nraise SystemExit(3)\n"
-    rc, out = await _supervise([_child("game", SERVE), _child("battle", dies)], stop_when_ready=99)
+async def test_a_child_that_dies_stops_the_other_and_sets_the_exit_code(tmp_path):
+    # The dying child waits (a FIFO: no timer) until the other has its SIGTERM handler, else on a busy machine the
+    # stop could reach it before the handler exists and "game bye" never prints.
+    fifo = tmp_path / "ready"
+    os.mkfifo(fifo)
+    game = SERVE.replace("signal.pause()", f"open({str(fifo)!r}, 'w').close()\nsignal.pause()")
+    dies = f"open({str(fifo)!r}).read()\nprint('cannot start', flush=True)\nraise SystemExit(3)\n"
+    rc, out = await _supervise([_child("game", game), _child("battle", dies)], stop_when_ready=99)
     assert rc == 3
     assert "battle | cannot start" in out
     assert "the battle server exited (3): stopping" in out

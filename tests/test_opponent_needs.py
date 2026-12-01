@@ -18,6 +18,8 @@ from arcane_server.gamedata import Gamedata
 from arcane_server.handlers import summoner_showdown as ss
 from arcane_server.proto import serverproto_pb2 as pb
 
+pytestmark = pytest.mark.requires_client_data
+
 
 @pytest.fixture(scope="module")
 def gd() -> Gamedata:

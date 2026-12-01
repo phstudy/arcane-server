@@ -221,6 +221,10 @@ class Settings:
     smtp_password: str = field(default="", repr=False)  # secret: never logged or shown (admin settings view)
     smtp_from: str = ""  # the From address ("Name <addr>" or addr)
     smtp_starttls: bool = True  # STARTTLS after connecting (off only for a local relay without TLS)
+    # --- quick-entry scenario for a test device (scenarios.py): "<name>[:k=v,...]", "" = none; refused on multiplayer
+    scenario: str = ""
+    # the scenarios' HTTP route (/scenarios, scenarios.setup): loopback ARCANE_HOST only, refused on multiplayer
+    scenario_route: bool = False
 
     @property
     def app_package(self) -> str:
@@ -280,6 +284,8 @@ def load_settings() -> Settings:
         web_client_dir=Path(d) if (d := os.environ.get("ARCANE_WEB_CLIENT_DIR", "").strip()) else None,
         account_picker=os.environ.get("ARCANE_ACCOUNT_PICKER", "").strip().lower() in ("1", "true", "yes", "on"),
         population_seed=_population_seed(os.environ.get("ARCANE_POPULATION_SEED", "")),
+        scenario=os.environ.get("ARCANE_SCENARIO", "").strip(),
+        scenario_route=os.environ.get("ARCANE_SCENARIO_ROUTE", "").strip().lower() in ("1", "true", "yes", "on"),
         **_email_settings(),
         **_admin_settings(),
         **_profile_settings(port),
@@ -357,6 +363,10 @@ def settings_problems(s: Settings) -> list[str]:
         problems.append(f"ARCANE_BATTLE_SERVER={s.battle_server!r} must be host:port (pinned) or :port (host: the one "
                         "each client reached the game server at), port 1..65535")
     problems += email_problems(s)
+    if s.scenario or s.scenario_route:
+        from arcane_server import scenarios
+
+        problems += scenarios.problems(s)
     if s.profile == "multiplayer" and s.public_base_url and not _server_root(s.public_base_url):
         problems.append(f"ARCANE_PUBLIC_BASE_URL={s.public_base_url!r} must be http(s)://host[:port] without a path in the "
                         "multiplayer profile: the Multiplayer app connects to a server root (the join page hands it out)")

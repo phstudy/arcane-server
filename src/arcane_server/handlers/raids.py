@@ -1035,6 +1035,48 @@ def _finish(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], now: i
     clubs.kv_put_json(game, club_id, "raid_victory_points", {**vp, "month": leaderboard_month(now_s())})
 
 
+def record_win(game: Game, club_id: str, info: RaidInfo, tier: int, player_id: str, now: int) -> None:
+    """A whole attempt of `tier` started and won now, every boss felled by `player_id` (a full clear's damage): the
+    state a won raid leaves, through the same `_finish` (reward chests, mail, chat line, victory points). For the
+    quick-entry scenario raid-reward (scenarios.py)."""
+    st = load_state(game, club_id, info.id)
+    enemies = _new_enemies(game.gamedata, info, tier)
+    for e in enemies:
+        e["hp"] = 0.0
+    st.update(attempt_id=str(uuid.uuid4()), tier=tier, state=pb.IN_PROGRESS, start=now,
+              end=now + info.spec(tier).duration_days * 86400, last_tier=tier, enemies=enemies,
+              damage={player_id: full_clear_health(game.gamedata, info, tier)}, last_tick=now, won=False,
+              fallen=battle_indices(info), members=[m.public_id for m in clubs.club_members(game, club_id)],
+              unlocked=max(st.get("unlocked", 1), tier + 1))
+    _finish(game, club_id, info, st, now)
+    save_state(game, club_id, info.id, st)
+
+
+def start_in_progress(game: Game, club_id: str, info: RaidInfo, tier: int, now: int, health: float,
+                      defeated: int) -> None:
+    """An attempt of `tier` started now and under way: every boss at `health` (0..1 of its max), the first `defeated`
+    groups felled (a non-sequential raid's battles in battle index order, a sequential raid's encounters in order;
+    fewer than all of them). For the quick-entry scenario raid-in-progress (scenarios.py); the start as `_start` leaves
+    it (no ticket spent, no mail or chat line)."""
+    st = load_state(game, club_id, info.id)
+    enemies = _new_enemies(game.gamedata, info, tier)
+    key = "bi" if info.raid_type == pb.NON_SEQUENTIAL else "enc"
+    groups = sorted({e[key] for e in enemies}, key=int)
+    if not 0 <= defeated < len(groups):
+        raise ValueError(f"defeated must be 0..{len(groups) - 1} for this raid, not {defeated}")
+    down = set(groups[:defeated])
+    for e in enemies:
+        e["hp"] = 0.0 if e[key] in down else health
+    st.update(attempt_id=str(uuid.uuid4()), tier=tier, state=pb.IN_PROGRESS, start=now,
+              end=now + info.spec(tier).duration_days * 86400, last_tier=tier, enemies=enemies, damage={},
+              last_tick=now, won=False, fallen=[],
+              members=[m.public_id for m in clubs.club_members(game, club_id)],
+              unlocked=max(st.get("unlocked", 1), tier + 1))
+    st.pop("cooldown_end", None)
+    _note_fallen(st)
+    save_state(game, club_id, info.id, st)
+
+
 def on_cooldown(game: Game, st: dict[str, Any], now: int) -> bool:
     """The raid's last won tier rests (cooldown_s) until cooldown_end (cooldowns on only)."""
     return not game.settings.toggles.no_cooldowns and st["state"] == pb.FINISHED and st.get("cooldown_end", 0) > now
@@ -1781,11 +1823,13 @@ def _pending_rewards(game: Game, player_id: str) -> list[pb.PendingRaidReward]:
         if info is None:
             continue
         label = _tier_label(info, r["tier"])
+        # The chest screen (RaidRewardsView.SetData): the banner is loc(title_key), the line above "DIFFICULTY: TIER n"
+        # loc(raid_title_key). The original read "RAID COMPLETE!" (VICTORY_REWARD) and the tier ("RAID HEROIC TIER",
+        # RAID_REWARDS_TIER_HEROIC's text of the time) there (a 2020 video of a heroic raid's end).
         out.append(pb.PendingRaidReward(
-            id=r["id"], raid_title_key=f"RAID_{info.key}_NAME", reward_model=info.chest_model,
+            id=r["id"], raid_title_key=f"{info.reward_tier_key}_{label}", reward_model=info.chest_model,
             tier_index=r["tier"], raid_id=info.id, cinematic_environment=info.reward_cinematic_environment,
-            cinematic_asset=info.reward_cinematic,
-            title_key=f"{info.reward_tier_key}_{label}"))
+            cinematic_asset=info.reward_cinematic, title_key="VICTORY_REWARD"))
     return out
 
 

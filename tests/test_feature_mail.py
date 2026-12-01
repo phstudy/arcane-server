@@ -230,7 +230,9 @@ async def test_season_preview_and_start_mail(client, at):
         code = lta.round_at(toggles, i * lta.ROUNDS_PER_SEASON).season().code
         start, end = lta.season_bounds(toggles, i)
         preview_key, start_key = (f"LCA_{code}_INBOX_{x}_SUBJECT" for x in ("PREVIEW", "START"))
-        mine = lambda box, kind: [m for ms in box.values() for m in ms if m.id == f"lta_season:{i}:{kind}"]
+        def mine(box, kind, i=i):
+            return [m for ms in box.values() for m in ms if m.id == f"lta_season:{i}:{kind}"]
+
         assert not mine(await at(start - lta.PREVIEW_S - 60), "preview")
         box = await at(start - 3600)
         if code in lta.SEASON_MAIL_WITHOUT:
@@ -267,7 +269,9 @@ def test_each_season_mail_names_its_seasons_roster(client):
 
     g = game(client)
     loc, units, spells = events.catalog(g).loc, g.gamedata.by_id("unit"), g.gamedata.by_id("spell")
-    norm = lambda x: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", x)).strip().lower().replace("wall•e", "wall-e")
+    def norm(x):
+        return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", x)).strip().lower().replace("wall•e", "wall-e")
+
     for s in lta.seasons():
         served = {norm(loc[units[u]["nameKey"]]) for u in s.units} | {norm(loc[spells[x]["nameKey"]]) for x in s.spells}
         for kind in ("PREVIEW", "START"):

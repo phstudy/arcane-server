@@ -9,6 +9,8 @@ from arcane_server import battle_bootstrap as bb
 from arcane_server.config import load_settings
 from arcane_server.gamedata import Gamedata
 
+pytestmark = pytest.mark.requires_client_data
+
 
 @pytest.fixture(scope="module")
 def gamedata() -> Gamedata:

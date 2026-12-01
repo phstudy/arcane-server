@@ -181,7 +181,8 @@ async def test_a_new_account_is_in_the_middle_at_its_first_login(aiohttp_client,
     c = await _login(server)  # (its first login: the population follows it)
     power = collection_power(game.gamedata, game.player(c.public_id))
     monkeypatch.setattr(pg, "DAILY_STEP", 100.0)  # the population had followed an account 3 times as strong
-    strong = pg.adjust(population.load(), game.gamedata, 3 * power, 1000)
+    # (in a thread, as the server runs it: seconds of work would stall the event loop and its sockets)
+    strong = await asyncio.to_thread(pg.adjust, population.load(), game.gamedata, 3 * power, 1000)
     monkeypatch.undo()
     monkeypatch.setattr(pg, "game_day", lambda: 1000)
     assert statistics.median(_powers(game.gamedata, strong).values()) > 2 * power

@@ -136,6 +136,13 @@ def raid_reward_cinematic(reward: pb.PendingRaidReward) -> tuple[str, str] | Non
     return reward.cinematic_environment, reward.cinematic_asset
 
 
+def raid_reward_texts(reward: pb.PendingRaidReward, loc: dict[str, str]) -> tuple[str, str, str]:
+    """The reward chest screen's texts for a raid chest: the banner = loc(title_key), the line above the difficulty =
+    loc(raid_title_key), the difficulty = RAID_REWARD_TIER_LEVEL(tier_index + 1)."""
+    return (loc.get(reward.title_key, reward.title_key), loc.get(reward.raid_title_key, reward.raid_title_key),
+            loc["RAID_REWARD_TIER_LEVEL"].replace("{0}", str(reward.tier_index + 1)))
+
+
 def avatar_drawn(items: dict[int, dict], avatar_id: int) -> bool:
     """A player avatar (a friend row, a club roster, an opponent): the client loads nothing for avatar id 0 or for an
     id whose inventory item is missing or has no icon, and the circle stays empty."""

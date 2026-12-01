@@ -16,7 +16,9 @@ async def test_server_pings_the_client(server, client, monkeypatch):
 
     from arcane_server import app as app_mod
 
-    assert app_mod.WS_PING_INTERVAL_S == 10.0  # what the client gets; the test pings sooner, not waiting 10 s
+    from conftest import SERVER_PING_INTERVAL_S
+
+    assert SERVER_PING_INTERVAL_S == 10.0  # what the client gets; the test pings sooner, not waiting 10 s
     monkeypatch.setattr(app_mod, "WS_PING_INTERVAL_S", 0.2)
     ws = await server.ws_connect(f"/?auth_token={client.auth_token}", autoping=False)
     msg = await asyncio.wait_for(ws.receive(), timeout=5)

@@ -5,7 +5,7 @@ defeat cinematic in the client plays it on every tier, in its last phase's scene
 
 from __future__ import annotations
 
-from client_model import raid_reward_cinematic
+from client_model import raid_reward_cinematic, raid_reward_texts
 from arcane_server.handlers import clubs, raids
 from arcane_server.proto import serverproto_pb2 as pb
 from test_raids import USER_ID, _game, member  # noqa: F401
@@ -36,3 +36,20 @@ async def test_every_raid_reward_plays_its_defeat_cinematic(member, server):
                 assert all(p.split("/", 1)[0] in bundles for p in plays)
                 sent.add(plays[1].split("/", 1)[0])
     assert sent == defeat_bundles  # every defeat cinematic the client has is played by its raid
+
+
+async def test_the_chest_screen_reads_raid_complete_and_the_tier(member, server):
+    """As the original's chest screen after a raid (a 2020 video of a heroic raid's end): banner "RAID COMPLETE!", the
+    tier and "DIFFICULTY: TIER n" on the left."""
+    from test_raids import _english
+
+    game = _game(server)
+    loc = dict(ln.split("|", 1) for ln in _english().read_text(encoding="utf-8").splitlines() if "|" in ln)
+    for raid_id, info in raids.RAIDS.items():
+        for tier in range(info.tiers):
+            clubs.kv_put_json(game, USER_ID, "raid_rewards", [{"id": f"t-{raid_id}-{tier}", "raid": raid_id, "tier": tier}])
+            (reward,) = (await member.call("get_pending_raid_rewards", pb.GetPendingRewardsRequest(),
+                                           pb.GetPendingRewardsResponse)).pending_rewards
+            want = "HEROIC TIER" if tier == info.tiers - 1 else f"TIER {tier + 1}"
+            assert raid_reward_texts(reward, loc) == ("RAID COMPLETE!", want, f"DIFFICULTY: TIER {tier + 1}"), (
+                raid_id, tier)

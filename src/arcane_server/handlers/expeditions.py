@@ -905,10 +905,94 @@ def _add_xp(c: Ctx, player: pb.Player, xp: int, delta: Delta) -> None:
     c.ps["xp"] += xp
 
 
-def _add_pending(c: Ctx, kind: str, floor: int, index: int, items: list[tuple[int, int]]) -> dict[str, Any]:
+def _add_pending(ps: dict[str, Any], kind: str, floor: int, index: int, items: list[tuple[int, int]]) -> dict[str, Any]:
     p = {"id": str(uuid.uuid4()), "kind": kind, "floor": floor, "room": index, "items": [list(i) for i in items]}
-    c.ps["pending"].append(p)
+    ps["pending"].append(p)
     return p
+
+
+def _begin(game: Game, st: dict[str, Any], player: pb.Player, difficulty: int, now: int) -> int:
+    """The club starts this season's expedition at `difficulty`: a fresh board, the starting expedition energy for
+    `player` (returned: how much was granted)."""
+    st.update(started=True, started_at=now, difficulty=difficulty, highest=0, rooms={}, marked={})
+    item = energy_item(game)
+    return energy.grant(game.gamedata, player, item, int(_const(game, "expeditionStartEnergyCount", 24)), now)
+
+
+def _clear_floor(st: dict[str, Any], floor: int) -> Room:
+    """Every battle / beacon room of `floor` and its boss done (the boss's health 0); the next floor reached.
+    Returns the boss room."""
+    boss = None
+    for r in floor_board(floor).rooms:
+        if r.type in (BATTLE, DEPLOY, BOSS):
+            room_state(st, floor, r.index)["done"] = True
+        if r.type == BOSS:
+            room_state(st, floor, r.index)["health"] = 0.0
+            boss = r
+    assert boss is not None, f"floor {floor} has no boss room"
+    st["highest"] = max(int(st["highest"]), min(floor + 1, NUM_FLOORS - 1))
+    return boss
+
+
+def _scenario_season(game: Game, club_id: str, player: pb.Player, difficulty: int, floor: int,
+                     now: int) -> dict[str, Any]:
+    """This season's expedition of the club, started at `difficulty` (if it was not) with every floor before `floor`
+    cleared."""
+    st = load(game, club_id, season_of(game, now)[0])
+    if not st["started"] or int(st["difficulty"]) != difficulty:
+        _begin(game, st, player, difficulty, now)
+    for f in range(floor):
+        _clear_floor(st, f)
+    return st
+
+
+def scenario_floor_chest(game: Game, club_id: str, player: pb.Player, difficulty: int, floor: int, now: int) -> None:
+    """Quick-entry scenario (scenarios.py): the club's expedition at `difficulty` with `floor`'s boss just defeated
+    by `player`: the floor chest waits (the floor select screen opens it), as club_expedition_battle_end leaves it."""
+    st = _scenario_season(game, club_id, player, difficulty, floor, now)
+    boss = _clear_floor(st, floor)
+    _add_pending(player_state(st, player.id), "floor", floor, boss.index,
+                 floor_rewards(difficulty, floor) + festivals.chest_coins(now, boss=True))
+    store(game, club_id, st)
+
+
+def scenario_treasure_room(game: Game, club_id: str, player: pb.Player, difficulty: int, floor: int,
+                           now: int, spent: int = 0) -> int:
+    """Quick-entry scenario (scenarios.py): the club's expedition at `difficulty` with the battle / beacon rooms on the
+    shortest path from `floor`'s entrance to its nearest unclaimed treasure room done, so that room's chest waits to
+    be opened on the board (claim_chest_room); the player's `spent` strongest units used in the expedition today (the
+    squad select lists them with their cooldown). Returns the room index."""
+    st = _scenario_season(game, club_id, player, difficulty, floor, now)
+    ps = player_state(st, player.id)
+    strongest = sorted(player.unit_inventory, key=lambda u: (-u.power_rating, u.definition_id))[:spent]
+    ps["units_day"], ps["units"] = day_start(now), [u.definition_id for u in strongest]
+    board = floor_board(floor)
+    claimed = set(player_state(st, player.id)["chests"])
+    cells = {(r.x, r.y): r for r in board.rooms}
+    prev: dict[tuple[int, int], tuple[int, int] | None] = {ENTRANCE: None}
+    queue, target = [ENTRANCE], None
+    while queue and target is None:
+        cur = queue.pop(0)
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nxt = (cur[0] + dx, cur[1] + dy)
+            r = cells.get(nxt)
+            if r is None or nxt in prev or r.type == BOSS:
+                continue
+            prev[nxt] = cur
+            if r.type == CHEST and f"{floor}:{r.index}" not in claimed:
+                target = r
+                break
+            queue.append(nxt)
+    if target is None:
+        raise ValueError(f"floor {floor} has no treasure room left to open")
+    step = prev[(target.x, target.y)]
+    while step is not None and step != ENTRANCE:
+        r = cells[step]
+        if r.type in (BATTLE, DEPLOY):
+            room_state(st, floor, r.index)["done"] = True
+        step = prev[step]
+    store(game, club_id, st)
+    return target.index
 
 
 # =====================================================================================
@@ -955,13 +1039,11 @@ async def start_expedition(session: Session, req: pb.StartExpeditionRequest) -> 
     # the client lets a co-leader pick the difficulty too (below co-leader it shows its "must be a club leader" text)
     if member is None or member.role not in (pb.LEADER_ROLE, pb.CO_LEADER_ROLE):
         raise RpcError(pb.UNAUTHORIZED, "only the club leader or a co-leader can start an expedition")
-    c.st.update(started=True, started_at=c.now, difficulty=int(req.difficulty), highest=0, rooms={}, marked={})
     player = session.player
-    item = energy_item(c.game)
-    granted = energy.grant(c.game.gamedata, player, item, int(_const(c.game, "expeditionStartEnergyCount", 24)), c.now)
+    granted = _begin(c.game, c.st, player, int(req.difficulty), c.now)
     res = pb.StartExpeditionResponse()
     if granted:
-        res.start_energy.items.add(id=item, count=granted)
+        res.start_energy.items.add(id=energy_item(c.game), count=granted)
     res.status.CopyFrom(status(c.game, c.st, player.id, c.now, c.club_id))
     _save(session, c)
     return res
@@ -1054,7 +1136,7 @@ async def claim_chest_room(session: Session, req: pb.ExpeditionClaimChestRoomReq
     if r.index not in _unclaimed_chests(c.st, session.player.id, req.floor, completed(c.st, req.floor)):
         raise RpcError(pb.BAD_REQUEST, "no chest to claim in this room")
     c.ps["chests"].append(f"{req.floor}:{r.index}")
-    p = _add_pending(c, "chest", req.floor, r.index,
+    p = _add_pending(c.ps, "chest", req.floor, r.index,
                      chest_rewards(int(c.st["difficulty"]), req.floor) + festivals.chest_coins(c.now, boss=False))
     res = pb.ExpeditionClaimChestRoomResponse(updated_layout=layout(c.st, session.player.id, req.floor))
     res.reward.CopyFrom(pending_reward(c.st, p))
@@ -1346,7 +1428,7 @@ async def club_expedition_battle_end(session: Session, req: pb.ClubExpeditionBat
             rs["done"] = True
             res.room_completed = True
             _add_xp(c, player, BOSS_KILL_XP, delta)
-            p = _add_pending(c, "floor", floor, index,
+            p = _add_pending(c.ps, "floor", floor, index,
                              floor_rewards(int(c.st["difficulty"]), floor) + festivals.chest_coins(c.now, boss=True))
             res.reward.CopyFrom(pending_reward(c.st, p))
             if floor == int(c.st["highest"]) and floor + 1 < NUM_FLOORS:

@@ -394,10 +394,11 @@ def test_a_first_version_table_loses_its_addresses(tmp_path):
 @pytest.fixture
 async def off_client(aiohttp_client, frozen, tmp_path):
     """A server with the default settings: Settings > EMAIL off."""
-    from conftest import GameClient
+    from conftest import GameClient, require_client_data
 
     from arcane_server.app import create_app
 
+    require_client_data()  # the server loads the content set (the `settings` fixture's skip, without its settings)
     base = load_settings()
     assert base.toggles.email_connect is False  # the default, every profile
     assert load_settings().toggles.email_connect is False

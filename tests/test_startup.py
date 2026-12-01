@@ -169,26 +169,49 @@ async def test_caches_warm_in_the_background_and_rpcs_wait_for_them(tmp_path, mo
     RPCs wait until it is done."""
     import threading
 
-    from conftest import GameClient
+    from conftest import TEST_POPULATION_SEED, GameClient
 
     from arcane_server import app as app_mod
     from arcane_server.config import load_settings
     from arcane_server.handlers import events
     from arcane_server.proto import serverproto_pb2 as pb
 
-    s = dataclasses.replace(load_settings(), db_path=tmp_path / "t.sqlite3", seed_player=None)
+    # No wall-clock bound anywhere (a loaded machine made a 30 s one time out): the warming is held by `gate` until
+    # the test opens it, the server is seen holding RPCs in `ready`, and no RPC is dispatched before the gate opens.
+    s = dataclasses.replace(load_settings(), db_path=tmp_path / "t.sqlite3", seed_player=None,
+                            population_seed=TEST_POPULATION_SEED)
     monkeypatch.setattr(startup, "validate", lambda *a: "skipped: validated stamp")  # as on a phone: no checks run
     gate = threading.Event()
     real = app_mod.warm_caches
-    monkeypatch.setattr(app_mod, "warm_caches", lambda game: (gate.wait(30), real(game)))
-    http = await aiohttp_client(app_mod.create_app(s))
-    game = http.app[app_mod.GAME]
-    assert (await http.get("/status/maintenance.json")).status == 200  # answered while the caches are warming
-    c = await GameClient(http, "test-warm").login()
-    call = asyncio.create_task(c.call("player", pb.PlayerRequest(), pb.PlayerResponse))
-    await asyncio.sleep(0.3)
-    assert not call.done()  # the RPC waits for the caches
-    gate.set()
-    await asyncio.wait_for(call, 30)
-    assert game in events._CATALOGS
+    monkeypatch.setattr(app_mod, "warm_caches", lambda game: (gate.wait(), real(game)))
+    holding = asyncio.Event()
+    real_ready = app_mod.ready
+
+    async def ready(app):
+        holding.set()
+        await real_ready(app)
+
+    monkeypatch.setattr(app_mod, "ready", ready)
+    dispatched: list[str] = []
+    real_dispatch = app_mod.dispatch
+
+    async def dispatch(session, req):
+        dispatched.append(req.rpc_name)
+        return await real_dispatch(session, req)
+
+    monkeypatch.setattr(app_mod, "dispatch", dispatch)
+    try:
+        http = await aiohttp_client(app_mod.create_app(s))
+        game = http.app[app_mod.GAME]
+        assert (await http.get("/status/maintenance.json")).status == 200  # answered while the caches are warming
+        c = await GameClient(http, "test-warm").login()
+        call = asyncio.create_task(c.call("player", pb.PlayerRequest(), pb.PlayerResponse))
+        await holding.wait()
+        for _ in range(100):  # every ready task of the loop runs (no timer)
+            await asyncio.sleep(0)
+        assert not call.done() and dispatched == []  # the RPC waits for the caches
+    finally:
+        gate.set()
+    await call
+    assert dispatched == ["player"] and game in events._CATALOGS
     await c.ws.close()

@@ -833,7 +833,7 @@ async def test_jafar_three_phases_escape_rewards(member, server):
     end = await _jafar_battle(member, game, 0, s.attempt_id, {GENIE_JAFAR})
     assert end.raid_status.current_state == pb.UNSTARTED and len(end.pending_rewards) == 1
     reward = end.pending_rewards[0]
-    assert reward.raid_title_key == "RAID_JAFAR_NAME" and reward.reward_model == "store_jafar_raid_chest/jafar_raid_chest"
+    assert reward.raid_title_key == "RAID_REWARDS_TIER_01" and reward.reward_model == "store_jafar_raid_chest/jafar_raid_chest"
     claim = await member.call("claim_pending_raid_reward", pb.ClaimRewardRequest(reward_id=reward.id),
                               pb.ClaimRewardResponse)
     assert {i.id: i.count for i in claim.inventory_delta.items}[JAFAR_COINS] == 8000

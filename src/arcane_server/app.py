@@ -15,7 +15,7 @@ from aiohttp import WSMsgType, web
 from google.protobuf.internal import api_implementation
 
 from arcane_server import account_picker, admin, battle_settlement, clock, handlers, remote_battles, time_basis  # noqa: F401  (handlers registers RPC handlers)
-from arcane_server import email_connect, join, news, population, population_growth, remote_pve, startup  # noqa: F401  (registers its hook)
+from arcane_server import email_connect, join, news, population, population_growth, remote_pve, scenarios, startup  # noqa: F401  (registers its hook)
 from arcane_server.config import Settings, settings_problems
 from arcane_server.content import Content, ContentError
 from arcane_server.db import Database
@@ -459,6 +459,7 @@ def create_app(settings: Settings, phases: startup.Phases | None = None) -> web.
     news.setup(app)  # the in-game News page (/news/<language>; constants.newsletterUrls point at it)
     admin.setup(app, settings, game)  # /admin/ (only when enabled; fails startup on an unsafe config)
     account_picker.setup(app, settings, game)  # /offline/accounts (offline launcher only)
+    scenarios.setup(app, settings, game)  # /scenarios (ARCANE_SCENARIO_ROUTE: test servers only)
     app[WARM] = {}
     app.on_startup.append(lambda a: _start_warming(a, phases))
     app.on_shutdown.append(_announce_maintenance)

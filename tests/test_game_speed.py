@@ -31,11 +31,11 @@ _SKEW = [0]
 
 @pytest.fixture(autouse=True)
 def _server_clock(monkeypatch):
-    """The server's clock (clock.py reads time.time()) runs `_SKEW` seconds ahead of the machine's: advance() lets
-    real time pass, also across restarts (load_clock reads the same time)."""
+    """The server's clock (clock.py reads time.time()) stands still at the test's start and moves only by advance(),
+    also across restarts (load_clock reads the same time): results never depend on how long the test took."""
     _SKEW[0] = 0
-    real = time.time
-    monkeypatch.setattr(clock, "time", types.SimpleNamespace(time=lambda: real() + _SKEW[0]))
+    start = float(int(time.time()))
+    monkeypatch.setattr(clock, "time", types.SimpleNamespace(time=lambda: start + _SKEW[0]))
 
 
 def advance(real_seconds: int) -> None:
@@ -208,8 +208,7 @@ async def test_switching_speed_keeps_cooldowns_and_days(aiohttp_client, settings
     it = next(x for x in inbox_store._all_items(store) if x.id == large.id)
     left = it.purchase_limits.limit_elapsed_timestamp - wall()
     assert left == pytest.approx(game_end - clock.now(), abs=2)  # at 1x a real second is a game second again
-    # 16.5 game hours, less the real seconds the test itself took at 7x (each 7 game seconds) on a loaded machine
-    assert DAY - 1800 - 7 * 3600 - 60 <= left <= DAY - 1800 - 7 * 3600 + 2
+    assert left == pytest.approx(DAY - 1800 - 7 * 3600, abs=2)  # 16.5 game hours
     await c1.call("claim_daily_login", pb.ClaimDailyLoginRequest(), pb.ClaimDailyLoginResponse)  # the new day's
     assert server1.app[GAME].player(c1.public_id).daily_login_status.days_claimed_this_month == 2
     await c1.ws.close()
@@ -230,7 +229,7 @@ async def test_a_real_time_database_is_converted_once(aiohttp_client, settings, 
     await c.ws.close()
     game = server.app[GAME]
     # rewrite the stored state as the old server kept it: real time
-    real = int(time.time())
+    real = wall()
     p = game.player(c.public_id)
     for msg in (p,):
         wire_time.store_to_real(msg)

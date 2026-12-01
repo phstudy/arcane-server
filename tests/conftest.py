@@ -6,7 +6,9 @@ Without it they skip: the `settings` / `server` / `client` fixtures skip, and so
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
+import functools
 import json
 import tempfile
 import uuid
@@ -17,10 +19,13 @@ from pathlib import Path
 
 import pytest
 import time_machine
+from aiohttp import WSMsgType
 from google.protobuf.message import Message
 
+from arcane_server import app as _app_mod
 from arcane_server.app import create_app
 from arcane_server.config import load_settings
+from arcane_server.gamedata import Gamedata
 from arcane_server.content import target_client_version
 from arcane_server.handlers.leaderboards import active_runs as _ACTIVE_RUNS
 from arcane_server.proto import serverproto_pb2 as pb
@@ -30,6 +35,46 @@ CLIENT_VERSION = target_client_version(load_settings())  # the configured releas
 # The files every client-data test reads, relative to Settings.content_dir (the set import-client installs).
 CLIENT_DATA_FILES = ("asset_bundle_metadata.json", "gamedata/gamedata-static.json", "localization/Loc_English.txt")
 NO_CLIENT_DATA = "needs the client content set: python -m arcane_server import-client ..."
+
+
+def _module_globals() -> dict[str, int]:
+    """Every arcane_server module's functions / classes (by identity) and plain constants (by value)."""
+    import sys
+
+    out = {}
+    for name, mod in list(sys.modules.items()):
+        if mod is None or not (name == "arcane_server" or name.startswith("arcane_server.")) or ".proto." in name:
+            continue
+        for k, v in list(vars(mod).items()):
+            if callable(v):
+                out[f"{name}.{k}"] = id(v)
+            elif isinstance(v, (bool, int, float, str, tuple, frozenset)):
+                try:
+                    out[f"{name}.{k}"] = hash(v)
+                except TypeError:
+                    pass
+    return out
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_setup(item):
+    item._module_globals = _module_globals()
+    yield
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_teardown(item, nextitem):
+    yield  # every fixture finalized (monkeypatch undone)
+    before = getattr(item, "_module_globals", None)
+    if before is not None:
+        after = _module_globals()
+        if changed := sorted(k for k in before.keys() & after.keys() if before[k] != after[k]):
+            raise AssertionError(
+                f"{item.nodeid} left arcane_server module globals changed: {changed}. Every later test in this worker "
+                "process sees them (a leaked events.check_restriction once let a refused event tier start). Patch "
+                "with the monkeypatch fixture, or unittest.mock.patch scoped to the code that needs it (a tool a "
+                "test imports included), never by assigning the module attribute.")
+
 
 
 @cache
@@ -43,6 +88,29 @@ def require_client_data() -> None:
     """Skip the calling test or fixture when the client content set is absent."""
     if client_data_missing():
         pytest.skip(NO_CLIENT_DATA)
+
+
+@pytest.fixture(autouse=True)
+def _gamedata_needs_client_data(monkeypatch):
+    """Every test that loads gamedata skips without the content set, whether or not it is marked: a test that builds
+    Gamedata itself (not through the fixtures above) would otherwise fail with FileNotFoundError on a checkout
+    without the set. Mark tests `requires_client_data` anyway so they are skipped at collection, not run."""
+    shared, raw = Gamedata.shared.__func__, Gamedata.raw.func
+
+    def guarded_shared(cls, json_path):
+        if not json_path.is_file():
+            pytest.skip(NO_CLIENT_DATA)
+        return shared(cls, json_path)
+
+    def guarded_raw(self):
+        if not self.path.is_file():
+            pytest.skip(NO_CLIENT_DATA)
+        return raw(self)
+
+    monkeypatch.setattr(Gamedata, "shared", classmethod(guarded_shared))
+    guarded = functools.cached_property(guarded_raw)
+    guarded.__set_name__(Gamedata, "raw")
+    monkeypatch.setattr(Gamedata, "raw", guarded)
 
 
 def pytest_configure(config):
@@ -72,6 +140,9 @@ class GameClient:
         self._cid = 0
         self.last_envelope: pb.ResponseEnvelope | None = None
         self.pushes: list[pb.DynamicMessage] = []  # dynamic messages of out-of-band envelopes (game.push)
+        self._responses: asyncio.Queue[pb.ResponseEnvelope | str] = asyncio.Queue()
+        self._pushed = asyncio.Event()
+        self._reader: asyncio.Task | None = None
 
     async def login(self) -> "GameClient":
         env = pb.RequestEnvelope(rpc_name="auth_token", client_version=CLIENT_VERSION,
@@ -84,7 +155,25 @@ class GameClient:
         self.public_id, self.auth_token = auth.public_id, auth.auth_token
         self.ws = await self.http.ws_connect(f"/?auth_token={self.auth_token}&auth_id_type=5&client_version={CLIENT_VERSION}",
                                              headers=self.headers)
+        self._reader = asyncio.get_running_loop().create_task(self._read())
         return self
+
+    async def _read(self) -> None:
+        """Reads the socket all the time, as the game does: the server's pings get their pong even while a test is
+        busy between calls (unanswered for 15 s, the server drops the socket). Responses queue for call_raw, pushes
+        collect in .pushes."""
+        while True:
+            msg = await self.ws.receive()
+            if msg.type != WSMsgType.BINARY:
+                self._responses.put_nowait(f"socket {msg.type.name} (code {self.ws.close_code}, {msg.extra!r})")
+                self._pushed.set()
+                return
+            res = pb.ResponseEnvelope.FromString(msg.data)
+            if res.out_of_band:
+                self.pushes.extend(res.dynamic_messages)
+                self._pushed.set()
+            else:
+                self._responses.put_nowait(res)
 
     async def call_raw(self, rpc_name: str, req: Message | None = None) -> pb.ResponseEnvelope:
         cid = self._cid
@@ -93,23 +182,18 @@ class GameClient:
                                  client_version=CLIENT_VERSION,
                                  payload=req.SerializeToString() if req is not None else b"")
         await self.ws.send_bytes(env.SerializeToString())
-        while True:
-            res = pb.ResponseEnvelope.FromString((await self.ws.receive()).data)
-            if not res.out_of_band:
-                break
-            self.pushes.extend(res.dynamic_messages)
+        res = await self._responses.get()
+        assert not isinstance(res, str), f"{rpc_name}: no response, {res}"
         assert res.correlation_id == cid
         self.last_envelope = res
         return res
 
     async def next_push(self, timeout: float = 5.0) -> pb.DynamicMessage:
         """The next pushed (out-of-band) dynamic message, waiting for one if none arrived yet."""
-        import asyncio
-
         while not self.pushes:
-            res = pb.ResponseEnvelope.FromString((await asyncio.wait_for(self.ws.receive(), timeout)).data)
-            assert res.out_of_band, f"unexpected response {res.correlation_id} while waiting for a push"
-            self.pushes.extend(res.dynamic_messages)
+            assert self._responses.empty(), f"unexpected response while waiting for a push: {self._responses.get_nowait()}"
+            self._pushed.clear()
+            await asyncio.wait_for(self._pushed.wait(), timeout)
         return self.pushes.pop(0)
 
     async def call[M: Message](self, rpc_name: str, req: Message | None, response_type: type[M]) -> M:
@@ -150,6 +234,18 @@ def _test_accounts_own_every_hero(monkeypatch):
 # Every test starts at this real time (time.time, datetime.now; time then runs on): results never depend on the day
 # the suite runs (weekly rotations, contest days, the end of a club dungeon week). A Wednesday noon UTC, mid-week.
 TEST_NOW = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
+
+
+# the game server's ping interval as the client gets it (test_boot checks it)
+SERVER_PING_INTERVAL_S = _app_mod.WS_PING_INTERVAL_S
+
+
+@pytest.fixture(autouse=True)
+def _no_server_heartbeat(monkeypatch):
+    """Test clients answer the server's pings only while they read, and a test may compute for seconds between two
+    RPCs (more under a parallel full run): the server's heartbeat then closes the socket mid-test (the next RPC reads
+    a closed socket). Tests run without it; test_boot checks the pings with its own short interval."""
+    monkeypatch.setattr(_app_mod, "WS_PING_INTERVAL_S", None)
 
 
 @pytest.fixture(autouse=True)
