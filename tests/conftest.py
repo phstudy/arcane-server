@@ -570,7 +570,7 @@ def archived_player_file(public_id: str) -> Path | None:
     if e is None:
         return None
     out = Path(tempfile.mkdtemp(prefix="arcane_archived_")) / f"{public_id}.json"
-    out.write_text(json.dumps({"player": e["player"]}, ensure_ascii=False))
+    out.write_text(json.dumps({"player": e["player"]}, ensure_ascii=False), encoding="utf-8")
     return out
 
 
@@ -624,3 +624,31 @@ def ladder_opponents(monkeypatch):
     opponents._ARCHIVED.clear()
     yield
     opponents._ARCHIVED.clear()
+
+
+# --- the battle engine helper (native/cas_jit) -------------------------------------------------------------------------
+
+REQUIRE_CAS_JIT = "ARCANE_REQUIRE_CAS_JIT"  # CI sets it: a missing build fails these tests instead of skipping them
+
+
+@dataclasses.dataclass(frozen=True)
+class CasJitBuild:
+    helper: Path       # cas_jit for this machine (native/cas_jit/build.py host)
+    test_engine: Path  # the synthetic engine (build.py guest): no game code
+
+
+@pytest.fixture(scope="session")
+def cas_jit() -> CasJitBuild:
+    """The local cas_jit build with its synthetic test engine; skips without one (fails when REQUIRE_CAS_JIT=1)."""
+    import os
+
+    from arcane_server.battle_host.host import local_build
+
+    build = CasJitBuild(local_build(), local_build().parents[1] / "guest" / "test_engine.so")
+    missing = [p for p in (build.helper, build.test_engine) if not p.is_file()]
+    if missing:
+        message = f"needs the cas_jit build ({', '.join(map(str, missing))}): python native/cas_jit/build.py"
+        if os.environ.get(REQUIRE_CAS_JIT) == "1":
+            pytest.fail(message)
+        pytest.skip(message)
+    return build

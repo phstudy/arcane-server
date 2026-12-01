@@ -134,7 +134,7 @@ class SeasonDef:
 
 @cache
 def _content() -> tuple[SeasonDef, ...]:
-    data = json.loads(CONTENT.read_text())
+    data = json.loads(CONTENT.read_text(encoding="utf-8"))
     out = []
     for s in data["seasons"]:
         rounds = tuple(RoundDef(

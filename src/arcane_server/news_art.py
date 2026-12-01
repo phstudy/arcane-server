@@ -22,6 +22,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -186,14 +187,25 @@ def image(game: "Game", image_id: str) -> bytes | None:
 def store(p: Path, data: bytes) -> None:
     """Write a cache file whole (readers never see part of it). Several processes may extract the same image at once
     (servers and test workers share the cache; _LOCK only covers this process): each writes its own temporary file and
-    the last rename wins."""
+    the last rename wins. On Windows a rename onto a file another process is renaming or reading at that moment is
+    refused: after a few tries the other writer's whole file stands (the same image)."""
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{p.name}.", suffix=".tmp", dir=p.parent)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
         os.chmod(tmp, 0o644)
-        os.replace(tmp, p)
+        for attempt in range(10):
+            try:
+                os.replace(tmp, p)
+                return
+            except PermissionError:
+                if attempt == 9 or os.name != "nt":
+                    if os.name == "nt" and p.is_file():
+                        Path(tmp).unlink(missing_ok=True)
+                        return
+                    raise
+                time.sleep(0.01)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

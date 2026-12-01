@@ -338,7 +338,7 @@ def test_every_remote_start_has_a_browser_test():
     import re
     from pathlib import Path
 
-    text = "\n".join(p.read_text() for p in Path(__file__).parent.glob("test_*.py"))
+    text = "\n".join(p.read_text(encoding="utf-8") for p in Path(__file__).parent.glob("test_*.py"))
     tested = set(re.findall(r'web_start(?:_raw)?\(\s*"(\w+)"', text)) | {"pve_battle_start"}
     assert set(remote_pve.REMOTE_STARTS) - tested == set()
 

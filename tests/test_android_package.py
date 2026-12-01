@@ -25,7 +25,7 @@ def test_package_contains_no_client_files(tmp_path):
     assert not any("__pycache__" in n or n.endswith((".pyc", ".DS_Store")) for n in names)
     assert not any(n.startswith(("data/", "var/")) for n in names)
     assert z.stat().st_size < 20 * 1024 * 1024
-    assert sha.read_text().split()[0] == hashlib.sha256(z.read_bytes()).hexdigest()
+    assert sha.read_text(encoding="utf-8").split()[0] == hashlib.sha256(z.read_bytes()).hexdigest()
 
 
 def test_package_is_reproducible(tmp_path):
@@ -40,8 +40,8 @@ def test_untracked_files_stay_out(tmp_path):
 
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / "content").mkdir()
-    (tmp_path / "content" / "tracked.json").write_text("{}")
-    (tmp_path / "LICENSE").write_text("x")
+    (tmp_path / "content" / "tracked.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "LICENSE").write_text("x", encoding="utf-8")
     subprocess.run(["git", "-C", str(tmp_path), "add", "content/tracked.json", "LICENSE"], check=True)
-    (tmp_path / "content" / "stray.json").write_text("{}")
+    (tmp_path / "content" / "stray.json").write_text("{}", encoding="utf-8")
     assert android_package.files(tmp_path) == ["LICENSE", "content/tracked.json"]

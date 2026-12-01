@@ -111,7 +111,9 @@ def import_client(src: Path, data_dir: Path, release_json: Path = DEFAULT_RELEAS
     if staging.exists():
         shutil.rmtree(staging)
     try:
-        with tempfile.TemporaryDirectory() as tmp:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        # unpacked next to the destination: its bundles are then hard-linked into place instead of copied again
+        with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".unpack-") as tmp:
             root = src
             if src.is_file():
                 try:

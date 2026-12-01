@@ -25,7 +25,7 @@ def test_raid_rewards_carry_no_display_names():
 
 
 def test_raid_reward_fields_match_old_names():
-    want = json.loads(FIXTURE.read_text())
+    want = json.loads(FIXTURE.read_text(encoding="utf-8"))
     got = {info.content: [[[g.draws, [[r.item, r.count, r.guaranteed] for r in g.rewards]]
                            for g in R.chest_groups(info, t)]
                           for t in range(len(R.raid_content(info.content)["tiers"]))]

@@ -14,31 +14,38 @@ import pytest
 
 from arcane_server import local
 from arcane_server.battle_host import host as bh
-from arcane_server.battle_host.host import BIONIC_FILES, BattleHost
+from arcane_server.battle_host.host import BattleHost
 
-X86 = ("Linux", "x86_64")
+
+# POSIX process signals and file modes; on Windows the supervisor stops its children by closing their stdin
+# (test_a_child_stops_when_its_supervisor_closes_its_stdin) and the secret file's ACL is the user folder's.
+posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX signals / file modes")
+
+
+@pytest.fixture(autouse=True)
+def _no_helper_build(tmp_path, monkeypatch):
+    """The battle host's helper is the one in its folder (no bundled helper, no local build)."""
+    monkeypatch.setattr(bh, "bundled_helper", lambda: None)
+    monkeypatch.setattr(bh, "local_build", lambda p=None: tmp_path / "no-build" / bh.HELPER)
 
 
 def _host(tmp_path: Path, complete: bool = True) -> BattleHost:
     host = BattleHost(tmp_path / "battle_host")
-    files = [host.sysroot / rel for rel in BIONIC_FILES] + [host.engine, host.helper]
-    for f in files if complete else files[:2]:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_bytes(b"x")
+    host.root.mkdir(parents=True, exist_ok=True)
+    host.helper().write_bytes(b"x")
+    if complete:
+        host.engine.write_bytes(b"x")
     return host
 
 
 def _ready(tmp_path: Path) -> dict:
     web = tmp_path / "web"
     web.mkdir()
-    (web / "index.html").write_text("<html></html>")
+    (web / "index.html").write_text("<html></html>", encoding="utf-8")
     content = tmp_path / "data" / "content" / "v29"
     content.mkdir(parents=True)
-    (content / "asset_bundle_metadata.json").write_text("{}")
-    qemu = tmp_path / "battle_host" / "qemu-aarch64-static"
-    host = _host(tmp_path)
-    qemu.write_bytes(b"q")
-    return {"web_client": web, "content_dir": content, "host": host, "platform": X86}
+    (content / "asset_bundle_metadata.json").write_text("{}", encoding="utf-8")
+    return {"web_client": web, "content_dir": content, "host": _host(tmp_path)}
 
 
 def test_checks_all_ok(tmp_path):
@@ -50,47 +57,30 @@ def test_checks_all_ok(tmp_path):
 
 def test_checks_name_the_command_that_fixes_each_missing_piece(tmp_path):
     host = _host(tmp_path, complete=False)
-    found = local.checks(web_client=tmp_path / "no-web", content_dir=tmp_path / "no-data", host=host, platform=X86,
+    found = local.checks(web_client=tmp_path / "no-web", content_dir=tmp_path / "no-data", host=host,
                          run="docker compose run --rm arcane")
     assert [(c.name, c.ok) for c in found if not c.ok] == [("battle host", False), ("content set", False),
                                                           ("browser client", False)]
     text = local.report(found)
     assert "docker compose run --rm arcane python tools/battle_host.py setup --apk <your APK>" in text
-    assert "system/bin/cas_host" in text  # what is missing, relative to the host folder
+    assert "missing libcas-battle.so" in text  # what is missing, relative to the host folder
     assert "docker compose run --rm arcane python -m arcane_server import-client" in text
     assert "no index.html" in text and "--web-client" in text
     assert "docker compose run --rm arcane python -m arcane_server.local --fetch-web-client --check" in text
-    assert "--cas-host" not in text  # setup takes the release's helper on its own
+    assert "--cas-jit" not in text  # setup takes the release's helper on its own
     assert text.count("[missing]") == 3
-
-
-def test_checks_missing_qemu_after_a_complete_host(tmp_path, monkeypatch):
-    kw = _ready(tmp_path)
-    (kw["host"].local_qemu).unlink()
-    monkeypatch.setenv("PATH", str(tmp_path / "empty-path"))
-    found = local.checks(**kw)
-    qemu = next(c for c in found if c.name == "qemu")
-    assert not qemu.ok and "qemu-user-static" in qemu.hint and "qemu-user," in qemu.hint
-    assert qemu.hint == bh.qemu_hint("uv run")  # one wording for setup, the checks and the battle server
-
-
-def test_checks_arm64_needs_no_qemu(tmp_path, monkeypatch):
-    kw = _ready(tmp_path)
-    kw["host"].local_qemu.unlink()
-    monkeypatch.setenv("PATH", str(tmp_path / "empty-path"))
-    found = local.checks(**{**kw, "platform": ("Linux", "aarch64")})
-    assert all(c.ok for c in found)
 
 
 def test_checks_an_explicit_engine_command(tmp_path):
     kw = _ready(tmp_path)
-    del kw["host"], kw["platform"]
+    del kw["host"]
     bad = next(c for c in local.checks(**kw, engine_cmd="/no/such/helper") if c.name == "battle host")
     assert not bad.ok and "/no/such/helper" in bad.detail
     good = next(c for c in local.checks(**kw, engine_cmd=sys.executable) if c.name == "battle host")
     assert good.ok
 
 
+@posix_only
 def test_battle_secret_is_made_once_and_kept_private(tmp_path):
     path = tmp_path / "var" / "battle_secret"
     first = local.battle_secret(path)
@@ -108,6 +98,7 @@ def test_server_env_wires_both_servers(tmp_path):
     assert env["ARCANE_BATTLE_SERVER_INTERNAL"] == "http://127.0.0.1:19001"
     assert env["ARCANE_GAME_INTERNAL_URL"] == "http://127.0.0.1:19000"
     assert env["ARCANE_BATTLE_SECRET"] == "s3"
+    assert env["PYTHONIOENCODING"] == "utf-8"  # what supervise decodes their lines with
     assert env["ARCANE_WEB_CLIENT_DIR"] == str((tmp_path / "web").resolve())
     assert env["ARCANE_DATA_DIR"] == "/d" and env["PATH"] == "/bin"  # the caller's settings pass through
 
@@ -118,7 +109,7 @@ def test_the_settings_accept_the_wired_environment(tmp_path, monkeypatch):
 
     web = tmp_path / "web"
     web.mkdir()
-    (web / "index.html").write_text("")
+    (web / "index.html").write_text("", encoding="utf-8")
     env = local.server_env({}, port=19000, web_client=web, secret="s")
     for k, v in env.items():
         monkeypatch.setenv(k, v)
@@ -126,6 +117,7 @@ def test_the_settings_accept_the_wired_environment(tmp_path, monkeypatch):
     assert settings_problems(s) == []
     assert (s.port, s.battle_port, s.battle_server, s.battle_server_internal) == (
         19000, 19001, ":19001", "http://127.0.0.1:19001")
+    assert s.local_web_content
 
 
 def test_servers_are_the_two_entry_points():
@@ -211,6 +203,7 @@ async def _supervise(children, *, stop_when_ready: int, grace_s: float = 5.0):
     return rc, out.getvalue()
 
 
+@posix_only
 async def test_stop_terminates_both_cleanly():
     rc, out = await _supervise([_child("game", SERVE), _child("battle", SERVE)], stop_when_ready=2)
     assert rc == 0
@@ -219,6 +212,7 @@ async def test_stop_terminates_both_cleanly():
     assert "  game | game bye" in out and "battle | battle bye" in out
 
 
+@posix_only
 async def test_a_child_that_dies_stops_the_other_and_sets_the_exit_code(tmp_path):
     # The dying child waits (a FIFO: no timer) until the other has its SIGTERM handler, else on a busy machine the
     # stop could reach it before the handler exists and "game bye" never prints.
@@ -233,18 +227,21 @@ async def test_a_child_that_dies_stops_the_other_and_sets_the_exit_code(tmp_path
     assert "  game | game bye" in out
 
 
+@posix_only
 async def test_a_child_that_exits_zero_still_counts_as_a_failure():
     rc, out = await _supervise([_child("game", "pass"), _child("battle", SERVE)], stop_when_ready=99)
     assert rc == 1
     assert "the game server exited (0): stopping" in out
 
 
+@posix_only
 async def test_a_child_that_ignores_sigterm_is_killed_after_the_grace_period():
     rc, out = await _supervise([_child("game", SERVE), _child("battle", STUBBORN)], stop_when_ready=2, grace_s=0)
     assert rc == 0
     assert "the battle server did not stop within 0 s: killing it" in out
 
 
+@posix_only
 async def test_a_child_that_cannot_start_stops_the_one_already_running(tmp_path):
     with pytest.raises(FileNotFoundError):
         await _supervise([_child("game", SERVE), local.Child("battle", (str(tmp_path / "missing"),))],
@@ -254,9 +251,10 @@ async def test_a_child_that_cannot_start_stops_the_one_already_running(tmp_path)
 # --- review fixes: secret file, listen address, orphans ----------------------------------------------------------------
 
 
+@posix_only
 def test_battle_secret_tightens_an_existing_file(tmp_path):
     path = tmp_path / "battle_secret"
-    path.write_text("kept\n")
+    path.write_text("kept\n", encoding="utf-8")
     path.chmod(0o644)
     assert local.battle_secret(path) == "kept"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
@@ -268,7 +266,7 @@ def test_battle_secret_keeps_the_first_writer_on_a_race(tmp_path, monkeypatch):
     real_link = os.link
 
     def racing_link(src, dst):
-        Path(dst).write_text("winner\n")  # the other process got there first
+        Path(dst).write_text("winner\n", encoding="utf-8")  # the other process got there first
         return real_link(src, dst)
 
     monkeypatch.setattr(local.os, "link", racing_link)
@@ -278,15 +276,26 @@ def test_battle_secret_keeps_the_first_writer_on_a_race(tmp_path, monkeypatch):
 
 def test_battle_secret_replaces_an_empty_file(tmp_path):
     path = tmp_path / "battle_secret"
-    path.write_text("")
+    path.write_text("", encoding="utf-8")
     value = local.battle_secret(path)
-    assert value and path.read_text().strip() == value
+    assert value and path.read_text(encoding="utf-8").strip() == value
 
 
 def test_server_env_listens_on_loopback_unless_asked(tmp_path):
     assert local.server_env({}, port=1, web_client=tmp_path, secret="s")["ARCANE_HOST"] == "127.0.0.1"
     assert local.server_env({"ARCANE_HOST": "0.0.0.0"}, port=1, web_client=tmp_path, secret="s")["ARCANE_HOST"] == \
         "0.0.0.0"
+
+
+def test_server_env_hands_the_content_set_to_this_computers_browser_on_loopback_only(tmp_path):
+    """The browser client of the desktop program and the local runner reads the imported set from the game server
+    (web_content.py), so the game opens without importing it again; never on a host other devices reach."""
+    def env(base):
+        return local.server_env(base, port=1, web_client=tmp_path, secret="s")["ARCANE_LOCAL_WEB_CONTENT"]
+
+    assert env({}) == "1"
+    assert env({"ARCANE_HOST": "0.0.0.0"}) == "0"
+    assert env({"ARCANE_LOCAL_WEB_CONTENT": "0"}) == "0"
 
 
 def test_main_says_when_the_servers_listen_on_all_interfaces(tmp_path, monkeypatch, capsys):
@@ -320,7 +329,7 @@ SERVE_PID = SERVE.replace("print('======== Running on http://0.0.0.0:1 ========'
 def _driver():
     import subprocess
 
-    p = subprocess.Popen([sys.executable, "-c", DRIVER, SERVE_PID], stdout=subprocess.PIPE, text=True)
+    p = subprocess.Popen([sys.executable, "-c", DRIVER, SERVE_PID], stdout=subprocess.PIPE, text=True, encoding="utf-8")
     pids = []
     while len(pids) < 2:  # blocking reads: no timers
         line = p.stdout.readline()
@@ -330,6 +339,7 @@ def _driver():
     return p, pids
 
 
+@posix_only
 def test_sighup_stops_both_like_ctrl_c():
     import signal as sig
 
@@ -369,6 +379,7 @@ def test_children_die_with_a_killed_supervisor():
             os.close(fd)
 
 
+@posix_only
 def test_checks_a_var_folder_the_servers_cannot_write(tmp_path):
     """A bind-mounted var/ that Docker created (owned by root) while the servers run as the user."""
     kw = _ready(tmp_path)
@@ -400,7 +411,7 @@ def _web_release(tmp_path: Path, version: str, files: dict[str, str], sha: str |
         for name, text in files.items():
             z.writestr(name, text)
     data = (folder / asset.name).read_bytes()
-    (folder / f"{asset.name}.sha256").write_text(f"{sha or hashlib.sha256(data).hexdigest()}  {asset.name}\n")
+    (folder / f"{asset.name}.sha256").write_text(f"{sha or hashlib.sha256(data).hexdigest()}  {asset.name}\n", encoding="utf-8")
     return (tmp_path / "releases").as_uri()
 
 
@@ -409,10 +420,10 @@ def test_fetch_web_client_installs_the_release_once(tmp_path, monkeypatch):
                                                                                 "assets/app.js": "js"}))
     dest = tmp_path / "var" / "web_client"
     dest.mkdir(parents=True)
-    (dest / "old.js").write_text("left from before")
+    (dest / "old.js").write_text("left from before", encoding="utf-8")
     logs: list[str] = []
     local.fetch_web_client(dest, "1.2.0", log=logs.append)
-    assert (dest / "index.html").read_text() == "<html>" and (dest / "assets/app.js").read_text() == "js"
+    assert (dest / "index.html").read_text(encoding="utf-8") == "<html>" and (dest / "assets/app.js").read_text(encoding="utf-8") == "js"
     assert not (dest / "old.js").exists()
     assert sorted(p.name for p in dest.parent.iterdir()) == ["web_client"]  # no zip or staging folder left
     monkeypatch.setattr(local, "WEB_RELEASES", (tmp_path / "gone").as_uri())  # no second download
@@ -423,7 +434,7 @@ def test_fetch_web_client_installs_the_release_once(tmp_path, monkeypatch):
 def test_fetch_web_client_refuses_a_bad_release_and_keeps_the_installed_one(tmp_path, monkeypatch):
     dest = tmp_path / "web_client"
     dest.mkdir()
-    (dest / "index.html").write_text("installed")
+    (dest / "index.html").write_text("installed", encoding="utf-8")
     monkeypatch.setattr(local, "WEB_RELEASES", _web_release(tmp_path, "2.0.0", {"index.html": "x"}, sha="0" * 64))
     with pytest.raises(local.FetchError, match="sha256"):
         local.fetch_web_client(dest, "2.0.0", log=lambda _: None)
@@ -438,7 +449,7 @@ def test_fetch_web_client_refuses_a_bad_release_and_keeps_the_installed_one(tmp_
     with pytest.raises(local.FetchError, match=r"is there a release v9.9.9 with arcane-web-9.9.9.zip.*npm run build"
                                                r".*--web-client.*var/web_client"):
         local.fetch_web_client(dest, "9.9.9", log=lambda _: None)
-    assert (dest / "index.html").read_text() == "installed"
+    assert (dest / "index.html").read_text(encoding="utf-8") == "installed"
     assert not (tmp_path / "evil.html").exists()
 
 
@@ -449,9 +460,70 @@ def test_main_fetches_the_web_client_then_checks(tmp_path, monkeypatch, capsys):
     dest = tmp_path / "fetched"
     rc = local.main(["--fetch-web-client", "--check", "--web-client", str(dest)],
                     {"ARCANE_DATA_DIR": str(tmp_path / "data"), "ARCANE_ENGINE_CMD": sys.executable})
-    assert rc == 0 and (dest / "index.html").read_text() == "<p>"
+    assert rc == 0 and (dest / "index.html").read_text(encoding="utf-8") == "<p>"
     assert f"browser client {local.WEB_CLIENT_VERSION} installed" in capsys.readouterr().out
     assert kw  # the rest of the setup is complete
     monkeypatch.setattr(local, "WEB_RELEASES", (tmp_path / "none").as_uri())
     assert local.main(["--fetch-web-client", "7.0.0", "--web-client", str(tmp_path / "x")], {}) == 1
     assert "is there a release v7.0.0" in capsys.readouterr().err
+
+
+# An aiohttp server as the game and battle servers run it (web.run_app), stopping on its own once its stdin ends.
+WATCHED = ("from aiohttp import web\n"
+           "from arcane_server.parent_watch import stop_with_parent\n"
+           "async def bye(app):\n"
+           "    print('stopped', flush=True)\n"
+           "app = web.Application()\n"
+           "app.on_shutdown.append(bye)\n"
+           "stop_with_parent()\n"
+           "web.run_app(app, host='127.0.0.1', port=0, print=lambda *a: print('ready', flush=True))\n")
+
+
+@pytest.mark.parametrize("flag, stops", [("1", True), ("", False)])
+def test_a_child_stops_when_its_supervisor_closes_its_stdin(flag, stops):
+    """parent_watch: the child's stdin ending (its supervisor gone, on any OS) stops it as Ctrl-C would; only when
+    the supervisor asked for it (local.server_env sets the flag)."""
+    import subprocess
+
+    env = {**os.environ, "ARCANE_STOP_WITH_PARENT": flag}
+    p = subprocess.Popen([sys.executable, "-c", WATCHED], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8",
+                         env=env)
+    try:
+        assert p.stdout.readline().strip() == "ready"
+        p.stdin.close()
+        if stops:
+            assert p.stdout.readline().strip() == "stopped"
+            assert p.wait(timeout=60) == 0  # the timeout only bounds a failure
+        else:
+            with pytest.raises(subprocess.TimeoutExpired):
+                p.wait(timeout=0.5)
+    finally:
+        p.kill()
+        p.wait()
+
+
+def test_server_env_asks_the_children_to_stop_with_their_supervisor(tmp_path):
+    env = local.server_env({}, port=19000, web_client=tmp_path, secret="s")
+    assert env["ARCANE_STOP_WITH_PARENT"] == "1"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the supervisor stops Windows children by closing their stdin")
+def test_a_watched_child_stopped_by_sigterm_exits_cleanly():
+    """The watcher blocks reading stdin while the server shuts down on SIGTERM: the interpreter must still exit
+    cleanly (a buffered stdin reader held by that thread made it abort at exit)."""
+    import signal as sig
+    import subprocess
+
+    env = {**os.environ, "ARCANE_STOP_WITH_PARENT": "1"}
+    p = subprocess.Popen([sys.executable, "-c", WATCHED], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env)
+    try:
+        assert p.stdout.readline().strip() == "ready"
+        p.send_signal(sig.SIGTERM)
+        _, err = p.communicate(timeout=60)  # the timeout only bounds a failure
+        # run_app exits 0 or 1 on SIGTERM (aiohttp GracefulExit, depending on when it lands); an abort at exit is
+        # a negative code
+        assert p.returncode in (0, 1) and "Fatal Python error" not in err
+    finally:
+        p.kill()
+        p.wait()

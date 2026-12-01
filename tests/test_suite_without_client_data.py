@@ -20,7 +20,7 @@ def test_suite_skips_without_client_data(tmp_path):
     env["ARCANE_DATA_DIR"] = str(tmp_path)
     r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-n", "0",
                         *(str(TESTS / f) for f in REPRESENTATIVE)],
-                       cwd=TESTS.parent, env=env, capture_output=True, text=True, timeout=600)
+                       cwd=TESTS.parent, env=env, capture_output=True, text=True, encoding="utf-8", timeout=600)
     out = r.stdout + r.stderr
     assert r.returncode == 0, out
     assert "skipped" in out, out

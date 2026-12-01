@@ -12,9 +12,10 @@ from typing import Any
 from arcane_server.clock import DEFAULT_EPOCH, MAX_SPEED, MIN_SPEED
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-# What a running server writes (not in git, not synced): the SQLite DB, server.env, regenerable caches. data/ holds
-# only data the server reads.
-VAR_DIR = PROJECT_ROOT / "var"
+# What a running server writes (not in git, not synced): the SQLite DB, server.env, regenerable caches, the battle
+# host. data/ holds only data the server reads. ARCANE_VAR_DIR moves it (the desktop app keeps it in the user's app
+# data folder).
+VAR_DIR = Path(os.environ.get("ARCANE_VAR_DIR") or PROJECT_ROOT / "var")
 
 
 # The target client: a release defined in content/clients/<name>.json (client_version, build, the exact content
@@ -211,6 +212,10 @@ class Settings:
     # The launcher's account picker (/offline/accounts: pick, export, import the account this device plays).
     # Only on a loopback host: whoever reaches it can take over any account.
     account_picker: bool = False
+    # The browser client on this computer reads the imported content set from the server (web_content.py: /web/content),
+    # so the desktop program's game needs no import in the browser. Loopback ARCANE_HOST only; each request must come
+    # from this computer's own browser.
+    local_web_content: bool = False
     # --- Settings > EMAIL (email_connect.py): how a verification PIN reaches the player ---
     # "smtp": a real email through the SMTP server below; "inbox": the in-game inbox (no network needed: the offline
     # build). Default: smtp when ARCANE_SMTP_HOST is set, else inbox. Startup refuses an incomplete SMTP setting.
@@ -231,7 +236,7 @@ class Settings:
         """The Android package of the game app this server serves (the News page's deep links target it)."""
         if self.client_package:
             return self.client_package
-        base = json.loads(self.client_release_json.read_text()).get("app_package", "")
+        base = json.loads(self.client_release_json.read_text(encoding="utf-8")).get("app_package", "")
         return base + PACKAGE_SUFFIXES.get(self.profile, "") if base else ""
 
     @property
@@ -283,6 +288,7 @@ def load_settings() -> Settings:
         content_checks=os.environ.get("ARCANE_CONTENT_CHECKS", "").strip() or "stamp",
         web_client_dir=Path(d) if (d := os.environ.get("ARCANE_WEB_CLIENT_DIR", "").strip()) else None,
         account_picker=os.environ.get("ARCANE_ACCOUNT_PICKER", "").strip().lower() in ("1", "true", "yes", "on"),
+        local_web_content=os.environ.get("ARCANE_LOCAL_WEB_CONTENT", "").strip().lower() in ("1", "true", "yes", "on"),
         population_seed=_population_seed(os.environ.get("ARCANE_POPULATION_SEED", "")),
         scenario=os.environ.get("ARCANE_SCENARIO", "").strip(),
         scenario_route=os.environ.get("ARCANE_SCENARIO_ROUTE", "").strip().lower() in ("1", "true", "yes", "on"),
@@ -349,6 +355,9 @@ def settings_problems(s: Settings) -> list[str]:
     if s.account_picker and s.host not in LOOPBACK_HOSTS:
         problems.append(f"ARCANE_ACCOUNT_PICKER needs a loopback ARCANE_HOST ({', '.join(LOOPBACK_HOSTS)}), not {s.host!r}: "
                         "it lets whoever reaches it play any account")
+    if s.local_web_content and s.host not in LOOPBACK_HOSTS:
+        problems.append(f"ARCANE_LOCAL_WEB_CONTENT needs a loopback ARCANE_HOST ({', '.join(LOOPBACK_HOSTS)}), not "
+                        f"{s.host!r}: it hands the imported content set to browsers on this computer only")
     if t.club_war_clubs not in (2, 3):
         problems.append(f"ARCANE_CLUB_WAR_CLUBS must be 2 or 3, not {t.club_war_clubs}")
     if t.club_war_min_members and t.club_war_always_on:

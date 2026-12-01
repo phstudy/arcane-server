@@ -33,7 +33,7 @@ def main() -> int:
     out = a.out or a.bin.with_suffix(".json")
     tmp = out.with_suffix(".json.tmp")
     run_flatc(a.flatc, a.bin, tmp, a.schema)
-    data = json.loads(tmp.read_text())  # fail before replacing the old JSON if flatc wrote garbage
+    data = json.loads(tmp.read_text(encoding="utf-8"))  # fail before replacing the old JSON if flatc wrote garbage
     tmp.replace(out)
     stones = sum(1 for it in data.get("inventoryItem", []) if it.get("subData_type") == "SorcererStoneSubData")
     print(f"wrote {out} ({out.stat().st_size} bytes, {stones} sorcerer stones)")

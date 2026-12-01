@@ -20,7 +20,7 @@ SCHEMA_FILE = PROJECT_ROOT / "proto" / "gamedata.fbs"
 @cache
 def schema_fields(table: str) -> tuple[str, ...]:
     """Field names of a schema table in declaration order (= their FlatBuffer field index)."""
-    text = SCHEMA_FILE.read_text()
+    text = SCHEMA_FILE.read_text(encoding="utf-8")
     m = re.search(r"^table " + re.escape(table) + r" \{(.*?)^\}", text, re.S | re.M)
     if not m:
         raise RuntimeError(f"table {table} not in {SCHEMA_FILE}")
@@ -30,7 +30,7 @@ def schema_fields(table: str) -> tuple[str, ...]:
 @cache
 def schema_types(table: str) -> tuple[tuple[str, str], ...]:
     """(field name, type) of a schema table in declaration order, e.g. ("phases", "[ClubWarPhase]")."""
-    text = SCHEMA_FILE.read_text()
+    text = SCHEMA_FILE.read_text(encoding="utf-8")
     m = re.search(r"^table " + re.escape(table) + r" \{(.*?)^\}", text, re.S | re.M)
     if not m:
         raise RuntimeError(f"table {table} not in {SCHEMA_FILE}")
@@ -39,7 +39,7 @@ def schema_types(table: str) -> tuple[tuple[str, str], ...]:
 
 @cache
 def schema_tables() -> frozenset[str]:
-    return frozenset(re.findall(r"^table (\w+) \{", SCHEMA_FILE.read_text(), re.M))
+    return frozenset(re.findall(r"^table (\w+) \{", SCHEMA_FILE.read_text(encoding="utf-8"), re.M))
 
 
 SCALARS = {"byte": "b", "ubyte": "B", "bool": "?", "short": "h", "ushort": "H", "int": "i", "uint": "I",

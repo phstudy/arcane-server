@@ -1,7 +1,7 @@
 """One remote battle: the engine instance, the human players' sockets, the tick loop.
 
 Lifecycle:
-registered -> bootstrapped (right away, in the background: ~7 s under qemu) -> every human player in the
+registered -> bootstrapped (right away, in the background: a few seconds) -> every human player in the
 bootstrap sent CLIENT_READY -> Battle_Begin + "rc:3" to everyone -> ticking -> battle_ended: the result is
 reported to the game server, then the final update goes out -> closed.
 

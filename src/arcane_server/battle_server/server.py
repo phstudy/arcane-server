@@ -24,6 +24,7 @@ from pathlib import Path
 import aiohttp
 from aiohttp import WSMsgType, web
 
+from arcane_server import websockets
 from arcane_server.remote_battles import STARS_HEADER, UNITS_HEADER, encode_units
 from arcane_server.battle_server.battle import Battle, Human, Outcome
 from arcane_server.battle_server.engine import EngineCommand, EngineProcess
@@ -160,6 +161,7 @@ async def websocket(request: web.Request) -> web.StreamResponse:
         raise web.HTTPNotFound()
     ws = web.WebSocketResponse(heartbeat=WS_PING_INTERVAL_S, max_msg_size=1 << 20)
     await ws.prepare(request)
+    websockets.track(request, ws)
     await battle.attach(human, ws)
     try:
         async for msg in ws:
@@ -184,4 +186,5 @@ def create_app(settings: BattleServerSettings, script: bytes) -> web.Application
         await server.close()
 
     app.on_cleanup.append(_cleanup)
+    websockets.install(app)
     return app

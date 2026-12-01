@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from arcane_server import news, schedule
 from arcane_server.config import PROJECT_ROOT, load_settings
 
-RELEASE = json.loads((PROJECT_ROOT / "content" / "clients" / "v29.json").read_text())
+RELEASE = json.loads((PROJECT_ROOT / "content" / "clients" / "v29.json").read_text(encoding="utf-8"))
 
 
 def _item():

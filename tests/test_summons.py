@@ -85,7 +85,7 @@ def test_pixie_duster_grey_summons_blue_and_green(gd):
 def test_handlers_send_bootstraps_through_bootstrap_bytes():
     """A bootstrap serialized elsewhere would skip number_summons."""
     src = PROJECT_ROOT / "src" / "arcane_server"
-    bad = [f"{p.name}:{i}" for p in src.rglob("*.py") for i, line in enumerate(p.read_text().splitlines(), 1)
+    bad = [f"{p.name}:{i}" for p in src.rglob("*.py") for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
            if re.search(r"\b(bs|bootstrap)\.SerializeToString\(\)", line) and "def bootstrap_bytes" not in line
            and p.name != "battle_bootstrap.py"]
     assert not bad

@@ -102,7 +102,7 @@ def _names():
     import json
 
 
-    gd = json.loads(load_settings().gamedata_json.read_text())
+    gd = json.loads(load_settings().gamedata_json.read_text(encoding="utf-8"))
     loc = dict(line.rstrip("\n").split("|", 1) for line in (load_settings().localization_dir / "Loc_English.txt")
                .open(encoding="utf-8") if "|" in line)
     units = {loc.get(u.get("nameKey", ""), "").upper(): u["id"] for u in gd["unit"]}

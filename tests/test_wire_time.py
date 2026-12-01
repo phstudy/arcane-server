@@ -67,7 +67,7 @@ def test_conversion_out_and_in():
 
 
 def test_every_gamedata_time_number_is_classified():
-    text = (ROOT / "proto" / "gamedata.fbs").read_text()
+    text = (ROOT / "proto" / "gamedata.fbs").read_text(encoding="utf-8")
     rx = re.compile(served_gamedata.GAMEDATA_TIME_NAME)
     numeric = {"int", "uint", "long", "ulong", "float", "double", "short", "ushort"}
     found = set()
@@ -86,7 +86,7 @@ def test_every_gamedata_time_number_is_classified():
 def test_every_table_is_listed_in_time_basis():
     created = set()
     for f in (ROOT / "src" / "arcane_server").rglob("*.py"):
-        created |= set(re.findall(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", f.read_text()))
+        created |= set(re.findall(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", f.read_text(encoding="utf-8")))
     created.discard("IF")
     assert created - set(time_basis.TABLES) == set(), "decide in time_basis.TABLES"
     assert set(time_basis.TABLES) - created == set()

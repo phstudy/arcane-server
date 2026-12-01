@@ -42,7 +42,7 @@ def _images(doc) -> tuple[list[str], list[str]]:
 
 @pytest.mark.parametrize("path", EVENTS, ids=lambda p: p.stem)
 def test_event_cards_use_the_cover_and_groups_the_square_header(path):
-    cards, headers = _images(json.loads(path.read_text()))
+    cards, headers = _images(json.loads(path.read_text(encoding="utf-8")))
     for ref in cards:
         size = _size(ref)
         assert size is not None, f"{path.name}: card image {ref} is not in its bundle"

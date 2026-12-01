@@ -11,6 +11,8 @@ dependencies = [
     "pillow>=13.0.0",
     "protobuf>=6.32",
     "segno>=1.6.6",
+    # the time zone database for zoneinfo where the system has none (Windows, minimal containers)
+    "tzdata>=2026.6",
 ]
 
 [project.optional-dependencies]
@@ -20,7 +22,7 @@ art = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.12.13,<0.13.0"]
+requires = ["uv_build>=0.13.0,<0.14"]
 build-backend = "uv_build"
 
 [dependency-groups]
@@ -35,8 +37,16 @@ dev = [
     "aiosmtpd>=1.4.6",
 ]
 
+# The desktop app's build (packaging/build.py): its own environment, `uv sync --locked --no-dev --group release`.
+release = [
+    "pyinstaller==6.22.3",
+]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-n auto --dist worksteal"
 testpaths = ["tests"]
+# text files are read and written as UTF-8 everywhere, never in the platform's default encoding (on Windows the ANSI
+# code page: UTF-8 files then fail to decode); CI runs with PYTHONWARNDEFAULTENCODING=1, which reports each one
+filterwarnings = ["error::EncodingWarning"]

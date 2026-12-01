@@ -80,3 +80,20 @@ def test_commit_message_check(tmp_path):
     private = public_text.load_private(p)
     assert public_text.check_text("msg", "Fix zzofficialzz login\n", private)
     assert not public_text.check_text("msg", "Fix login\n", private)
+
+
+def test_vendored_third_party_code_is_checked_against_the_private_list_only(tmp_path):
+    """Dynarmic and its parts keep their own wording (Zydis is an x86 disassembler library); private names are still
+    refused there."""
+    vendored = public_text.VENDORED[0]
+    files = {f"{vendored}README.md": "# Zydis: a fast x86 disassembler\n",
+             f"{vendored}src/x.cpp": "// zzprivatezz\n",
+             "native/cas_jit/src/y.cpp": "// a disassembler\n"}
+    assert _flagged(tmp_path, files, PRIVATE_LIST) == {f"{vendored}src/x.cpp", "native/cas_jit/src/y.cpp"}
+
+
+def test_community_guideline_is_not_a_private_source():
+    # the Contributor Covenant's own wording passes; the private-source phrase (plural too) still does not
+    private = public_text.load_private(None)
+    assert public_text.check_text("x", "community guideline resources\n", private) == []
+    assert public_text.check_text("x", "the community " + "guides say\n", private)

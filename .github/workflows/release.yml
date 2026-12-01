@@ -1,68 +1,194 @@
 # The server release on a version tag (v<version>, the version in pyproject.toml), attached to the tag's GitHub release:
-# - the zip the patcher's offline variant embeds (tools/android_package.py: src/arcane_server, content, proto;
-#   reproducible) and its sha256; the patcher pins one release in its emulator.lock;
-# - the battle host's cas_host helper (native/cas_host/build.sh, Android NDK) and its sha256: tools/battle_host.py
-#   setup downloads this version's helper when there is no local build (battle_host/host.py helper_asset).
+# - the desktop app, one per platform (packaging/build.py: the servers, the cas_jit battle engine helper, flatc and the
+#   browser client of the arcane-web release this version serves, in one program): arcane-server-<version>-linux-x64
+#   and -linux-arm64 (.tar.gz), -windows-x64.exe (unsigned), -macos-arm64 and -macos-x64 (.zip of arcane-server.app,
+#   signed with a Developer ID, notarized, the ticket stapled);
+# - cas_jit-<platform>-<version>[.exe], the helper alone: tools/battle_host.py setup on a checkout downloads its own
+#   platform's (battle_host/host.py helper_asset), each with its sha256;
+# - the zip the patcher's offline variant embeds (tools/android_package.py; reproducible) and its sha256;
+# - SHA256SUMS.txt over every file of the release.
+# macOS signing uses the repository secrets MACOS_SIGN_P12 (base64) and MACOS_SIGN_P12_PASSWORD, notarization an App
+# Store Connect API key (ASC_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID), as arcane-patcher's release does. A manual run builds
+# and tests everything unsigned and publishes nothing. Actions are pinned to commits.
 name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  cas-host:
-    runs-on: ubuntu-latest
+  guest:
+    runs-on: ubuntu-24.04
     env:
       # Google's Android repository (repository2-3.xml) lists this archive with its sha1
       NDK: android-ndk-r27d
       NDK_SHA1: 22105e410cf29afcf163760cc95522b9fb981121
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: Android NDK
         run: |
           curl -fsSL -o "$RUNNER_TEMP/$NDK.zip" "https://dl.google.com/android/repository/$NDK-linux.zip"
           echo "$NDK_SHA1  $RUNNER_TEMP/$NDK.zip" | sha1sum -c -
           unzip -q "$RUNNER_TEMP/$NDK.zip" -d "$RUNNER_TEMP"
           echo "ANDROID_NDK=$RUNNER_TEMP/$NDK" >> "$GITHUB_ENV"
-      - run: native/cas_host/build.sh
-      - name: "The helper as a release asset, with its sha256"
-        run: |
-          name="cas_host-android-arm64-${GITHUB_REF_NAME#v}"
-          mkdir -p dist
-          cp native/cas_host/out/cas_host "dist/$name"
-          (cd dist && sha256sum "$name" > "$name.sha256")
-      - uses: actions/upload-artifact@v4
+      - run: python3 native/cas_jit/build.py guest
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          name: cas-host
-          path: dist/
+          name: cas-jit-guest
+          path: native/cas_jit/out/guest/
           if-no-files-found: error
 
-  server-zip:
-    needs: cas-host
-    runs-on: ubuntu-latest
+  app:
+    needs: guest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, name: linux-x64}
+          - {os: ubuntu-22.04-arm, name: linux-arm64}
+          - {os: macos-15, name: macos-arm64}
+          - {os: macos-15-intel, name: macos-x64}
+          - {os: windows-2025, name: windows-x64}
+    runs-on: ${{ matrix.os }}
+    env:
+      UV_PROJECT_ENVIRONMENT: build/release-venv
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked
-      - name: "The tag names the package version"
-        run: |
-          want="v$(uv run python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-          [ "$GITHUB_REF_NAME" = "$want" ] || { echo "tag $GITHUB_REF_NAME does not match pyproject version ($want)"; exit 1; }
-      - name: "Tests (without the content set: those tests skip)"
-        run: uv run pytest -q
-      - run: uv run python tools/public_text.py
-      - run: uv run python tools/android_package.py --out dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      # CPython 3.14 from python.org builds (the macOS window's Tk), the packages from uv.lock
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
-          name: cas-host
-          path: dist/
+          python-version: "3.14"
+      # every uv command uses this Python: `uv run` would otherwise follow .python-version (the development minimum)
+      - run: echo "UV_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+        shell: bash
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: cas-jit-guest
+          path: native/cas_jit/out/guest/
+      - name: The tag names the package version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          want="v$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          [ "$GITHUB_REF_NAME" = "$want" ] || { echo "tag $GITHUB_REF_NAME does not match pyproject version ($want)"; exit 1; }
+      - name: cas_jit and its unit tests
+        shell: bash
+        run: |
+          python native/cas_jit/build.py host
+          python native/cas_jit/build.py test
+      - name: "Tests (without the content set: those tests skip)"
+        shell: bash
+        env:
+          UV_PROJECT_ENVIRONMENT: .venv
+          ARCANE_REQUIRE_CAS_JIT: "1"
+          PYTHONWARNDEFAULTENCODING: "1"  # pyproject's filterwarnings fails a test on each text file without an encoding
+        run: |
+          uv sync --locked
+          uv run pytest -q
+      - run: uv sync --locked --no-dev --group release
+        shell: bash
+      # macOS on a tag: a Developer ID identity in a throwaway keychain; packaging/build.py signs with it
+      - name: Signing identity (macOS)
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/')
+        env:
+          P12: ${{ secrets.MACOS_SIGN_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
+        run: |
+          kc="$RUNNER_TEMP/sign.keychain-db"; kp="$(uuidgen)"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/sign.p12"
+          security create-keychain -p "$kp" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kp" "$kc"
+          security import "$RUNNER_TEMP/sign.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kp" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/sign.p12"
+          id=$(security find-identity -v -p codesigning "$kc" | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -1)
+          [ -n "$id" ] || { echo "no Developer ID Application identity in MACOS_SIGN_P12" >&2; exit 1; }
+          echo "ARCANE_CODESIGN_IDENTITY=$id" >> "$GITHUB_ENV"
+      - name: The desktop app
+        run: uv run --no-sync python packaging/build.py
+      - name: Smoke test of the app
+        shell: bash
+        run: |
+          exe="dist/arcane-server-${{ matrix.name }}"; [ -f "$exe.exe" ] && exe="$exe.exe"
+          [ -d dist/arcane-server.app ] && exe=dist/arcane-server.app/Contents/MacOS/arcane-server
+          "$exe" --help
+          "$exe" --self-check
+      - name: Check the signature (macOS)
+        if: env.ARCANE_CODESIGN_IDENTITY != ''
+        run: |
+          codesign --verify --deep --strict --verbose=2 dist/arcane-server.app
+          codesign -d --entitlements - dist/arcane-server.app/Contents/Frameworks/cas_jit | grep -q com.apple.security.cs.allow-jit
+      # Apple's notary service checks the signed app; the ticket is stapled into it, so Gatekeeper opens it offline too
+      - name: Notarize and staple (macOS)
+        if: env.ARCANE_CODESIGN_IDENTITY != ''
+        env:
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          echo "$KEY_P8" > "$RUNNER_TEMP/key.p8"
+          ditto -c -k --keepParent dist/arcane-server.app "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --key "$RUNNER_TEMP/key.p8" \
+            --key-id "$KEY_ID" --issuer "$ISSUER_ID" --wait --timeout 30m --output-format json | tee notary.json
+          rm "$RUNNER_TEMP/key.p8"
+          python3 -c "import json,sys; s=json.load(open('notary.json'))['status']; sys.exit(0 if s=='Accepted' else f'notarization: {s}')"
+          xcrun stapler staple dist/arcane-server.app
+          xcrun stapler validate dist/arcane-server.app
+      - name: Name the downloads
+        shell: bash
+        run: |
+          case "$GITHUB_REF_NAME" in v[0-9]*) ver="${GITHUB_REF_NAME#v}";; *) ver=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])');; esac
+          out=release; mkdir -p "$out"
+          name="arcane-server-$ver-${{ matrix.name }}"
+          case "${{ matrix.name }}" in
+            macos-*) ditto -c -k --keepParent dist/arcane-server.app "$out/$name.zip" ;;
+            windows-*) cp "dist/arcane-server-${{ matrix.name }}.exe" "$out/$name.exe" ;;
+            linux-*) mkdir -p "stage/$name" && cp "dist/arcane-server-${{ matrix.name }}" "stage/$name/arcane-server" \
+                       && cp LICENSE build/bundle/THIRD_PARTY_NOTICES.txt "stage/$name/" \
+                       && tar -C stage -czf "$out/$name.tar.gz" "$name" ;;
+          esac
+          helper="cas_jit-${{ matrix.name }}-$ver"; exe=""; [ "${{ runner.os }}" = Windows ] && exe=".exe"
+          cp "native/cas_jit/out/${{ matrix.name }}/cas_jit$exe" "$out/$helper$exe"
+          (cd "$out" && python -c "import hashlib,sys; n=sys.argv[1]; open(n+'.sha256','w').write(hashlib.sha256(open(n,'rb').read()).hexdigest()+'  '+n+'\n')" "$helper$exe")
+          cp build/bundle/THIRD_PARTY_NOTICES.txt "$out/THIRD_PARTY_NOTICES-${{ matrix.name }}.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: app-${{ matrix.name }}
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: app
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write  # creates the release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+      - run: uv sync --locked
+      - run: uv run python tools/public_text.py
+      - run: uv run python tools/android_package.py --out release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          pattern: app-*
+          path: release/
+          merge-multiple: true
+      - name: Checksums of every file
+        run: (cd release && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: release
+          path: release/
       - name: GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          gh release create "$GITHUB_REF_NAME"
-          dist/arcane-server-android-*.zip dist/arcane-server-android-*.zip.sha256
-          dist/cas_host-android-arm64-* --title "$GITHUB_REF_NAME"
-          --notes "Server zip for the patcher's offline variant, and the battle host's cas_host helper (each with its sha256)."
+          gh release create "$GITHUB_REF_NAME" release/* --title "$GITHUB_REF_NAME"
+          --notes "The desktop app for Linux, macOS and Windows (see the README's Download and play), the cas_jit battle engine helper per platform, and the server zip for the patcher's offline variant. SHA256SUMS.txt lists every file's sha256."

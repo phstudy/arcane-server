@@ -7,10 +7,12 @@ from arcane_server.battle_server.engine import EngineCommand
 from arcane_server.battle_server.server import BattleServerSettings, create_app
 from arcane_server.config import load_settings, settings_problems
 from arcane_server.gamedata import Gamedata
+from arcane_server.parent_watch import stop_with_parent
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    stop_with_parent()
     s = load_settings()
     engine = EngineCommand.from_setting(s.engine_cmd)
     problems = settings_problems(s) + engine.problems()

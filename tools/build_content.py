@@ -103,9 +103,9 @@ def regen_json(binary: Path, out: Path, ssh: str | None) -> None:
 
 def build(a: argparse.Namespace) -> int:
     out = ROOT / "data" / "content" / a.name if a.out is None else a.out
-    boot = json.loads(a.bootstrap.read_text())
+    boot = json.loads(a.bootstrap.read_text(encoding="utf-8"))
     meta = read_metadata(a.metadata)
-    errata = json.loads(a.crc_errata.read_text()) if a.crc_errata else {}
+    errata = json.loads(a.crc_errata.read_text(encoding="utf-8")) if a.crc_errata else {}
     picked, applied, problems = pick_bundles(meta, a.bundles, errata)
     if problems:
         print(f"{len(problems)} of {len(meta.bundle_info)} bundles have no copy matching the metadata list:", file=sys.stderr)
@@ -121,7 +121,7 @@ def build(a: argparse.Namespace) -> int:
     for n, (src, _) in picked.items():
         _place(src, assets / n)
     # build-time CRCs: a copied set (e.g. unpacked from a content zip) need not decompress every bundle again
-    (assets / CRC_SEED).write_text(json.dumps({n: [(assets / n).stat().st_size, crc] for n, (_, crc) in picked.items()}))
+    (assets / CRC_SEED).write_text(json.dumps({n: [(assets / n).stat().st_size, crc] for n, (_, crc) in picked.items()}), encoding="utf-8")
     shutil.copyfile(a.metadata, out / "asset_bundle_metadata.json")
     gd = out / "gamedata"
     gd.mkdir(parents=True, exist_ok=True)
@@ -147,7 +147,7 @@ def build(a: argparse.Namespace) -> int:
     )
     target = ROOT / "content" / "clients" / f"{a.name}.json"
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(release.to_json())
+    target.write_text(release.to_json(), encoding="utf-8")
     print(f"wrote {out} and {target.relative_to(ROOT)}")
     return check(a.name, out)
 

@@ -62,7 +62,7 @@ UNITS: dict[str, int] = {}
 @pytest.fixture(autouse=True, scope="module")
 def _names():
 
-    gd = json.loads(load_settings().gamedata_json.read_text())
+    gd = json.loads(load_settings().gamedata_json.read_text(encoding="utf-8"))
     loc = dict(line.rstrip("\n").split("|", 1) for line in (load_settings().localization_dir / "Loc_English.txt")
                .open(encoding="utf-8") if "|" in line)
     UNITS.update({loc.get(u.get("nameKey", ""), "").upper(): u["id"] for u in gd["unit"]})
@@ -182,7 +182,7 @@ def test_tier_eight_is_on_the_pirate_ship(game, cat):
     assert cat.tier_battle_envs[(PLATINUM, 7)] == {"battle_environment": "env_the_pirate_ship/env_the_pirate_ship"}
     plaza = cat.event_battle_envs[PLATINUM]["battle_environment"]  # the theme park plaza, every other tier
     bundle, prefab = plaza.split("/")
-    assert bundle == prefab and f'"{bundle}"' in game.settings.asset_metadata_json.read_text()
+    assert bundle == prefab and f'"{bundle}"' in game.settings.asset_metadata_json.read_text(encoding="utf-8")
     assert not [k for k in cat.tier_battle_envs if k[0] == PLATINUM and k[1] != 7]
 
 

@@ -1,6 +1,6 @@
-"""Downloads the player's machine makes at setup, each checked against a sha256: Google's Android system image for the
-battle host (hash pinned in battle_host/host.py), and release assets of this project and of the browser client (the
-cas_host helper, the browser client's build), checked against the `<asset>.sha256` file published next to each.
+"""Downloads a checkout makes at setup, each checked against a sha256: release assets of this project and of the
+browser client (the cas_jit helper, the browser client's build), checked against the `<asset>.sha256` file published
+next to each. The desktop app bundles both and downloads nothing.
 
 Every download has a socket timeout, checks the free disk space against the announced size first, and leaves no
 partial file behind when it fails.

@@ -37,7 +37,7 @@ class Gamedata:
 
     @cached_property
     def raw(self) -> dict[str, Any]:
-        with self.path.open() as f:
+        with self.path.open(encoding="utf-8") as f:
             return json.load(f)
 
     def table(self, name: str) -> list[dict[str, Any]]:

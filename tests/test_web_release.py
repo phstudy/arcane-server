@@ -14,7 +14,7 @@ async def test_the_release_pins_are_the_release_files(server, settings):
     assert r.status == 200
     assert r.headers["Cache-Control"] == "no-cache"  # a rebuilt localization is seen at once
     got = await r.json()
-    pinned = json.loads(settings.client_release_json.read_text())
+    pinned = json.loads(settings.client_release_json.read_text(encoding="utf-8"))
     assert got == {
         "release": settings.client_release_json.stem,
         "metadata_sha256": pinned["metadata_sha256"],

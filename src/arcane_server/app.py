@@ -15,7 +15,7 @@ from aiohttp import WSMsgType, web
 from google.protobuf.internal import api_implementation
 
 from arcane_server import account_picker, admin, battle_settlement, clock, handlers, remote_battles, time_basis  # noqa: F401  (handlers registers RPC handlers)
-from arcane_server import email_connect, join, news, population, population_growth, remote_pve, scenarios, startup  # noqa: F401  (registers its hook)
+from arcane_server import email_connect, join, news, population, population_growth, remote_pve, scenarios, startup, web_content, websockets  # noqa: F401  (registers its hook)
 from arcane_server.config import Settings, settings_problems
 from arcane_server.content import Content, ContentError
 from arcane_server.db import Database
@@ -251,6 +251,7 @@ async def websocket(request: web.Request) -> web.StreamResponse:
     # it logs "Ping timeout", drops the socket and reconnects, losing any RPC in flight (e.g. raid_battle_end).
     ws = web.WebSocketResponse(heartbeat=WS_PING_INTERVAL_S, max_msg_size=16 * 1024 * 1024)
     await ws.prepare(request)
+    websockets.track(request, ws)
     session = Session(acc.public_id, game, client_host=client_host(request, request.app[SETTINGS]))
     log.info("ws connected player=%s query=%s", acc.public_id, dict(request.query))
     was_online = game.is_online(acc.public_id)
@@ -460,10 +461,12 @@ def create_app(settings: Settings, phases: startup.Phases | None = None) -> web.
     admin.setup(app, settings, game)  # /admin/ (only when enabled; fails startup on an unsafe config)
     account_picker.setup(app, settings, game)  # /offline/accounts (offline launcher only)
     scenarios.setup(app, settings, game)  # /scenarios (ARCANE_SCENARIO_ROUTE: test servers only)
+    web_content.setup(app, settings, game)  # /web/content (ARCANE_LOCAL_WEB_CONTENT: this computer's browser only)
     app[WARM] = {}
     app.on_startup.append(lambda a: _start_warming(a, phases))
     app.on_shutdown.append(_announce_maintenance)
     app.on_shutdown.append(_stop_population_adjustment)
+    websockets.install(app)  # after the maintenance message: then the players' sockets close
     app.on_cleanup.append(lambda _: _close(db))
     c = clock.current()
     log.info("game calendar: %s at %dx", datetime.fromtimestamp(clock.game_now(), UTC).isoformat(), c.speed)

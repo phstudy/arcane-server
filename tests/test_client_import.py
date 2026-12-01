@@ -30,7 +30,7 @@ def _release(tmp: Path) -> Path:
     p.write_text(json.dumps({"client_version": "cv", "client_build": "1", "unity_version": "u",
                              "metadata_sha256": _sha(META), "gamedata_sha256": _sha(GD_BIN),
                              "gamedata_json_sha256": _sha(GD_JSON),
-                             "localization_sha256": {k: _sha(v) for k, v in LOC.items()}}))
+                             "localization_sha256": {k: _sha(v) for k, v in LOC.items()}}), encoding="utf-8")
     return p
 
 
@@ -81,12 +81,13 @@ def test_optional_languages_missing(tmp_path):
     assert result.served_in_english == ["French", "Japanese"]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in flatc is a shell script")
 def test_import_client_runs_flatc(tmp_path):
     flatc = tmp_path / "bin" / "flatc"
     flatc.parent.mkdir()
     # writes <out>/gamedata-static.json like flatc -o <out> ... -- <bin>
     flatc.write_text("#!/bin/sh\nwhile [ \"$1\" != \"-o\" ]; do shift; done\n"
-                     f"printf '%s' '{GD_JSON.decode()}' > \"$2/gamedata-static.json\"\n")
+                     f"printf '%s' '{GD_JSON.decode()}' > \"$2/gamedata-static.json\"\n", encoding="utf-8")
     flatc.chmod(flatc.stat().st_mode | stat.S_IEXEC)
     result = ci.import_client(_source(tmp_path, with_json=False), tmp_path / "data", _release(tmp_path),
                               flatc=str(flatc))
@@ -140,7 +141,7 @@ def test_refuses_a_source_inside_the_destination(tmp_path):
 def test_import_shares_no_writable_file_with_the_source(tmp_path):
     src = _source(tmp_path)
     (src / "assets" / "bundle_a").write_bytes(b"bundle")
-    (src / "assets" / ".crc_cache.json").write_text("{}")
+    (src / "assets" / ".crc_cache.json").write_text("{}", encoding="utf-8")
     ci.import_client(src, tmp_path / "data", _release(tmp_path))
     dest = tmp_path / "data" / "content" / "v29"
     for rel in ("assets/.crc_cache.json", "localization/Loc_English.txt", "gamedata/gamedata-static.json"):

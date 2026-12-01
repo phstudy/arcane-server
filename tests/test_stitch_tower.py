@@ -51,7 +51,7 @@ def cat(game):
 @pytest.fixture
 def spec():
     """The tower's floors, exchange and milestones as served (content/towers/stitch.json)."""
-    return json.loads((PROJECT_ROOT / "content/towers/stitch.json").read_text())
+    return json.loads((PROJECT_ROOT / "content/towers/stitch.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture

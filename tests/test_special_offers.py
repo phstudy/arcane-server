@@ -194,7 +194,7 @@ async def test_official_offer_is_served_as_the_official_server_did(client, clock
 
 @cache
 def _promo_items() -> frozenset[int]:
-    units = json.loads(load_settings().gamedata_json.read_text())["unit"]
+    units = json.loads(load_settings().gamedata_json.read_text(encoding="utf-8"))["unit"]
     return frozenset(u["promotionMaterial"] for u in units if u.get("promotionMaterial"))
 
 

@@ -15,9 +15,9 @@ from arcane_server.config import load_settings, settings_problems
 def built(tmp_path):
     root = tmp_path / "web"
     (root / "assets").mkdir(parents=True)
-    (root / "index.html").write_text("<!doctype html><title>play</title>")
-    (root / "assets" / "app-123.js").write_text("console.log(1)")
-    (tmp_path / "secret.txt").write_text("not served")
+    (root / "index.html").write_text("<!doctype html><title>play</title>", encoding="utf-8")
+    (root / "assets" / "app-123.js").write_text("console.log(1)", encoding="utf-8")
+    (tmp_path / "secret.txt").write_text("not served", encoding="utf-8")
     return root
 
 

@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>arcane-server setup</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --text: #1d1d1f; --muted: #5f6368; --line: #d9d7d2;
+    --accent: #2f6fde; --error: #b3261e; --ok: #1e7b45;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17181a; --panel: #222326; --text: #ececec; --muted: #a7a9ad; --line: #3a3b3f;
+            --accent: #7aa7ff; --error: #ff8a80; --ok: #7ad7a0; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 42rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  p.lead { color: var(--muted); margin: 0 0 1.5rem; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; padding: 1rem 1.25rem;
+            margin-block-end: 1rem; }
+  section h2 { font-size: 1.05rem; margin: 0 0 .25rem; }
+  section p { margin: .25rem 0 .75rem; color: var(--muted); }
+  .pick { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .pick label { display: inline-block; padding: .45rem .9rem; border: 1px solid var(--line); border-radius: .5rem;
+                cursor: pointer; background: var(--bg); }
+  .pick label:hover { border-color: var(--accent); }
+  .pick input[type=file] { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
+  .pick input[type=file]:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .chosen { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+  .done { color: var(--ok); }
+  button { font: inherit; padding: .6rem 1.4rem; border-radius: .5rem; border: 0; background: var(--accent);
+           color: #fff; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  progress { inline-size: 100%; accent-color: var(--accent); margin-block: .75rem .25rem; }
+  #status { min-block-size: 1.5em; }
+  .error { color: var(--error); }
+  ul.problems { color: var(--error); font-size: .9rem; padding-inline-start: 1.2rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Set up arcane-server</h1>
+  <p class="lead">This runs once. Your files stay on this computer: they are copied into the app's data folder and
+    never sent anywhere else.</p>
+
+  <section id="apk-section" hidden>
+    <h2>1. Your APK</h2>
+    <p>The game's Android APK (v29, with arm64 libraries). Battles run its battle engine.</p>
+    <div class="pick">
+      <label><input type="file" id="apk" accept=".apk"><span>Choose APK…</span></label>
+      <span class="chosen" id="apk-chosen"></span>
+    </div>
+  </section>
+
+  <section id="content-section" hidden>
+    <h2><span id="content-number">2.</span> Your content set</h2>
+    <p>The client's content set (asset_bundle_metadata.json, assets/, gamedata/, localization/), as a folder or a
+      zip.</p>
+    <div class="pick">
+      <label><input type="file" id="content-folder" webkitdirectory><span>Choose folder…</span></label>
+      <label><input type="file" id="content-zip" accept=".zip"><span>Choose zip…</span></label>
+      <span class="chosen" id="content-chosen"></span>
+    </div>
+  </section>
+
+  <section>
+    <button id="start" disabled>Set up and play</button>
+    <progress id="progress" max="1" value="0" aria-labelledby="status" hidden></progress>
+    <div id="status" role="status" aria-live="polite"></div>
+    <ul class="problems" id="problems"></ul>
+  </section>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+let needs = { apk: false, content: false };
+let apk = null, content = null; // content: { kind: "zip" | "folder", files: File[] }
+
+const total = (files) => files.reduce((n, f) => n + f.size, 0);
+const mb = (n) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
+
+function say(text, cls = "") {
+  $("status").textContent = text;
+  $("status").className = cls;
+}
+function showProblems(list) {
+  $("problems").replaceChildren(...list.map((p) => Object.assign(document.createElement("li"), { textContent: p })));
+}
+function ready() {
+  $("start").disabled = (needs.apk && !apk) || (needs.content && !content);
+}
+
+$("apk").addEventListener("change", (e) => {
+  apk = e.target.files[0] ?? null;
+  $("apk-chosen").textContent = apk ? `${apk.name} (${mb(apk.size)})` : "";
+  ready();
+});
+$("content-folder").addEventListener("change", (e) => {
+  const files = [...e.target.files];
+  content = files.length ? { kind: "folder", files } : null;
+  $("content-chosen").textContent = content
+    ? `${files[0].webkitRelativePath.split("/")[0]}: ${files.length} files (${mb(total(files))})` : "";
+  ready();
+});
+$("content-zip").addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  content = f ? { kind: "zip", files: [f] } : null;
+  $("content-chosen").textContent = f ? `${f.name} (${mb(f.size)})` : "";
+  ready();
+});
+
+// XMLHttpRequest: the one browser API that reports upload progress for a plain request body
+function put(url, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", url);
+    x.upload.onprogress = (e) => onProgress(e.loaded);
+    x.onload = () => (x.status < 300 ? resolve() : reject(new Error(`${x.status} ${x.responseText}`)));
+    x.onerror = () => reject(new Error("the upload was interrupted"));
+    x.send(file);
+  });
+}
+
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+                               body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error ?? `${r.status}`);
+  return data;
+}
+
+async function upload() {
+  const files = [...(needs.apk ? [apk] : []), ...(needs.content ? content.files : [])];
+  const bytes = total(files);
+  const sent = new Map();
+  const progress = $("progress");
+  progress.hidden = false;
+  progress.max = bytes || 1;
+  const update = () => {
+    const done = [...sent.values()].reduce((a, b) => a + b, 0);
+    progress.value = done;
+    say(`Copying your files: ${mb(done)} of ${mb(bytes)}`);
+  };
+  if (needs.apk) await put("/setup/upload/apk", apk, (n) => { sent.set(apk, n); update(); });
+  if (!needs.content) return null;
+  if (content.kind === "zip") {
+    const [zip] = content.files;
+    await put("/setup/upload/content.zip", zip, (n) => { sent.set(zip, n); update(); });
+    return "zip";
+  }
+  const queue = [...content.files];
+  const worker = async () => {
+    for (let f = queue.shift(); f; f = queue.shift()) {
+      const path = f.webkitRelativePath.split("/").map(encodeURIComponent).join("/");
+      await put(`/setup/upload/content/${path}`, f, (n) => { sent.set(f, n); update(); });
+      sent.set(f, f.size);
+      update();
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
+  return "folder";
+}
+
+async function waitForSetup() {
+  const progress = $("progress");
+  progress.removeAttribute("value"); // indeterminate while the server works
+  for (;;) {
+    const s = await (await fetch("/setup/state")).json();
+    if (s.step === "error") throw Object.assign(new Error(s.message), { problems: s.problems });
+    if (s.step === "done") return;
+    say(s.message || "Working…");
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+async function waitForGame() {
+  say("Starting the game servers…");
+  for (;;) {
+    try {
+      const r = await fetch("/play/", { cache: "no-store", redirect: "manual" });
+      if (r.ok) return;
+    } catch { /* the servers are swapping: try again */ }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+$("start").addEventListener("click", async () => {
+  $("start").disabled = true;
+  showProblems([]);
+  try {
+    await post("/setup/begin", { apk: needs.apk ? apk.size : 0,
+                                 content: needs.content ? total(content.files) : 0 });
+    const kind = await upload();
+    await post("/setup/run", { content: kind });
+    await waitForSetup();
+    await waitForGame();
+    say("Ready", "done");
+    location.assign("/play/?connect"); // the game connects at once (launcher.play_url)
+  } catch (e) {
+    $("progress").hidden = true;
+    say(`${e.message}. Fix it and press the button again.`, "error");
+    showProblems(e.problems ?? []);
+    await refresh();
+  }
+});
+
+async function refresh() {
+  const s = await (await fetch("/setup/state")).json();
+  needs = s.needs;
+  $("apk-section").hidden = !needs.apk;
+  $("content-section").hidden = !needs.content;
+  $("content-number").textContent = needs.apk ? "2." : "1.";
+  ready();
+}
+await refresh();
+</script>
+</body>
+</html>

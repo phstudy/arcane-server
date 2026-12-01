@@ -17,12 +17,21 @@ The companion patcher turns your own copy of the v29 Android client into one of 
   phone. `tools/data_zip.py` writes that content-set zip from your imported set.
 
 And [arcane-web](https://github.com/phstudy/arcane-web), a browser client, plays against this server from a desktop
-browser (Chromium-based browsers first): see [Play in a browser](#play-in-a-browser).
+browser (Chromium-based browsers first): see [Download and play](#download-and-play).
 
-## Play in a browser
+## Download and play
 
-One command runs the game server, its battle server and the browser client on your own computer; you then play at
-`http://localhost:18080/play/`.
+One program runs the game server, its battle server and the browser client on your own computer; you play at
+`http://localhost:18080/play/`. Download it for your system from the
+[latest release](https://github.com/phstudy/arcane-server/releases/latest) (`SHA256SUMS.txt` there lists each
+file's sha256):
+
+| System | Download |
+| --- | --- |
+| Windows 10 / 11, x64 | `arcane-server-<version>-windows-x64.exe` |
+| macOS 11 or later, Apple silicon | `arcane-server-<version>-macos-arm64.zip` |
+| macOS 11 or later, Intel | `arcane-server-<version>-macos-x64.zip` |
+| Linux x64 / arm64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 and later) | `arcane-server-<version>-linux-x64.tar.gz` / `-linux-arm64.tar.gz` |
 
 **What you supply** (neither is in this repository or its releases, and neither may be shared):
 
@@ -30,25 +39,37 @@ One command runs the game server, its battle server and the browser client on yo
   libraries, or its `split_config.arm64_v8a.apk`). Battles run its battle engine.
 - **Your content set** of the v29 client, a folder or a zip (see [What you need](#what-you-need)).
 
-**What setup downloads**, each checked against a sha256 before it is used:
+**Windows**: run the `.exe`. It is not code-signed, so SmartScreen says "Windows protected your PC": click **More
+info**, then **Run anyway** (once). A console window shows the servers' log; closing it (or Ctrl-C in it) stops
+them.
 
-- Google's public **Android 16 arm64 emulator system image** (`arm64-v8a-36_r02.zip` from
-  `dl.google.com/android/repository/sys-img/android/`, Google's Android SDK repository, under the
-  [Android SDK License](https://developer.android.com/studio/terms); sha256 pinned in
-  `src/arcane_server/battle_host/host.py`). About 800 MB; setup needs about 2.7 GB free while it runs, keeps only
-  eight bionic runtime files and deletes the rest.
-- The **cas_host helper** that runs the battle engine, from this project's release of the same version (built by its
-  release workflow from `native/cas_host/`). A helper you built yourself (`native/cas_host/build.sh`) is used instead
-  when it exists.
-- The **browser client**, the build attached to an [arcane-web](https://github.com/phstudy/arcane-web) release
-  (`--fetch-web-client`).
+**macOS**: unzip, move `arcane-server.app` to Applications and open it. It is signed and notarized by Apple, so the
+first open only asks whether to open an app downloaded from the internet: click **Open**. Its window shows the
+servers' log; **Quit** (or closing the window, or Cmd-Q) stops them.
 
-### On Linux
+**Linux**: unpack and run it from a terminal (`tar xzf arcane-server-<version>-linux-x64.tar.gz` then
+`./arcane-server-<version>-linux-x64/arcane-server`); Ctrl-C stops the servers.
 
-Python 3.12+ and [uv](https://docs.astral.sh/uv/); on x86_64 also `qemu-user-static` (the battle engine is arm64; on
-arm64 Linux it runs natively). Where that package no longer exists, as on Ubuntu 26.04, install `qemu-user`: its
-`qemu-aarch64` is static too. If your content set has no `gamedata/gamedata-static.json`, the import also needs
-[flatc](https://github.com/google/flatbuffers/releases) **23.5.26** on your PATH (see [What you need](#what-you-need)).
+**The first run** opens a setup page in your browser: pick your APK and your content set (its folder, or its zip),
+press **Set up and play**. The files are copied into the app's data folder (nothing leaves your computer), the
+battle engine is set up from the APK, the content set is checked against the release and imported (a minute or
+two), and the game opens. Every later run starts the servers right away and opens the game. Opening the program
+while it already runs just opens the game.
+
+Everything the app keeps (the database, the battle engine library, the imported content set, a log) is in your
+user's app data folder: `%LOCALAPPDATA%\arcane-server` on Windows, `~/Library/Application Support/arcane-server` on
+macOS, `~/.local/share/arcane-server` on Linux (`ARCANE_HOME` moves it). Delete the folder to start over. The program
+uses ports 18080 and 18081 on this computer only; `--port N` moves them to N and N + 1, `--no-browser` opens nothing.
+
+The battle engine is the client's own arm64 library: the program runs its machine code through **cas_jit**
+(`native/cas_jit/`), a small ARM recompiler host with its own minimal C library, so no Android system, emulator or
+virtual machine is needed on any of the five platforms.
+
+### From a checkout
+
+Python 3.12+ and [uv](https://docs.astral.sh/uv/), on Linux, macOS or Windows. If your content set has no
+`gamedata/gamedata-static.json`, the import also needs [flatc](https://github.com/google/flatbuffers/releases)
+**23.5.26** on your PATH (see [What you need](#what-you-need)).
 
 ```sh
 uv sync
@@ -59,21 +80,29 @@ uv run python -m arcane_server.local                                          # 
 ```
 
 `python -m arcane_server.local` checks the setup first and names the command for every missing piece; `--port N`
-moves the game server to N and the battle server to N + 1. Both listen on this computer only (`127.0.0.1`).
+moves the game server to N and the battle server to N + 1. Both listen on this computer only (`127.0.0.1`). The
+browser client at `http://localhost:18080/play/` reads the imported content set from the game server, so it needs no
+import of its own on this computer.
+`python -m arcane_server.desktop.launcher --web-client <dir>` runs the desktop program's first-run flow from a
+checkout.
 
-**Before the releases exist**, or to use your own builds, make the two downloaded pieces yourself:
+What setup downloads, each checked against a sha256 published with it: this version's **cas_jit** helper for your
+platform (`cas_jit-<platform>-<version>`, from this project's release), unless you built one, and the **browser
+client** (`--fetch-web-client`, the build attached to an [arcane-web](https://github.com/phstudy/arcane-web)
+release). To use your own builds instead:
 
-- **The cas_host helper**: unpack the [Android NDK](https://developer.android.com/ndk/downloads) (r27d, the one the
-  release workflow uses) and run `ANDROID_NDK=/path/to/android-ndk-r27d native/cas_host/build.sh` before the setup
-  command; setup then takes `native/cas_host/out/cas_host`.
+- **cas_jit**: `python native/cas_jit/build.py` (CMake, a C++20 compiler, and for its guest part the
+  [Android NDK](https://developer.android.com/ndk/downloads) (r27d, as the release uses; `ANDROID_NDK=<its folder>`)
+  or clang with ld.lld; it fetches the Boost headers it needs). Setup then takes
+  `native/cas_jit/out/<platform>/cas_jit`.
 - **The browser client**: build [arcane-web](https://github.com/phstudy/arcane-web) (`npm ci && npm run build`) and
-  pass `--web-client /path/to/arcane-web/dist` to `python -m arcane_server.local` (in both commands above, instead of
-  `--fetch-web-client`).
+  pass `--web-client /path/to/arcane-web/dist` to `python -m arcane_server.local` (instead of `--fetch-web-client`).
+- **The desktop program**: `packaging/build.py` (see its header).
 
-### With Docker (macOS, Windows, Linux)
+### With Docker (a Linux server)
 
-The image (`Dockerfile`) holds this repository's code, qemu for x86_64 hosts and flatc; your files stay in two folders
-next to `compose.yaml`, which you create first (Docker would create missing ones owned by root):
+The image (`Dockerfile`) holds this repository's code and flatc; your files stay in two folders next to
+`compose.yaml`, which you create first (Docker would create missing ones owned by root):
 
 ```sh
 mkdir -p var data
@@ -87,17 +116,9 @@ docker compose up
 
 The servers run as your user id (`ARCANE_UID`/`ARCANE_GID` in `.env`, 1000 when unset; the shells' own `UID`/`GID`
 cannot be passed as they are), and compose publishes both ports on this computer only. The APK and the content-set zip
-can be deleted from `var/` after setup.
-
-Before the releases exist, build both pieces on the host as in the Linux section and copy them into `var/`; the image
-has no `native/` folder, so setup gets the helper with `--cas-host`, and `docker compose up` serves the client from
-`var/web_client/`:
-
-```sh
-cp native/cas_host/out/cas_host var/
-docker compose run --rm arcane python tools/battle_host.py setup --apk var/your-client.apk --cas-host var/cas_host
-cp -R /path/to/arcane-web/dist var/web_client                       # instead of --fetch-web-client
-```
+can be deleted from `var/` after setup. With your own cas_jit build (the image has no `native/` folder), copy it into
+`var/` and pass `--cas-jit var/cas_jit` to the setup command; with your own browser client build, copy its `dist/` to
+`var/web_client`.
 
 ### Players on other devices
 
@@ -151,27 +172,21 @@ Players join from the multiplayer app by scanning the QR code on `/join`.
 
 #### The battle host
 
-Real-time battles run the client's own battle engine library (`lib/arm64-v8a/libcas-battle.so` in your APK) in a
-small helper, `cas_host`, with a minimal Android C library (bionic) beside it. Set it up once, on Linux:
+Real-time battles run the client's own battle engine library (`lib/arm64-v8a/libcas-battle.so` in your APK) in
+`cas_jit` (`native/cas_jit/`): it loads the library into a JIT-compiled AArch64 machine (Dynarmic, vendored in
+`native/cas_jit/third_party/`) with a small C library of its own instead of Android's, on Linux, macOS and Windows,
+x64 and arm64. Set it up once:
 
 ```sh
 uv run python tools/battle_host.py setup --apk /path/to/your-client.apk
 ```
 
-- **Bionic** comes from Google's public Android 16 arm64 emulator system image (`dl.google.com`, under the
-  [Android SDK License](https://developer.android.com/studio/terms)): setup downloads it (about 800 MB, checked
-  against the sha256 pinned in `arcane_server/battle_host/host.py`), extracts eight runtime files in pure Python and
-  deletes it. `--image-url` with `--image-sha256` picks another arm64 image.
-- **The engine library** is copied from your APK; setup refuses an APK without it.
-- **`cas_host`** comes from this version's release (`cas_host-android-arm64-<version>`, checked against its published
-  sha256). Developers build it with `native/cas_host/build.sh` (Android NDK, no game files needed): setup takes
-  `native/cas_host/out/cas_host` when it exists, or `--cas-host <path>`.
-- On **x86_64** the helper runs under qemu-aarch64: install `qemu-user-static` (Debian/Ubuntu; `qemu-user` where
-  that package no longer exists, as on Ubuntu 26.04) or pass `--qemu <qemu-aarch64>` to copy one into the host. On
-  **arm64 Linux** it runs natively.
-
-Everything lands in `var/battle_host/`, which the battle server uses when `ARCANE_ENGINE_CMD` is unset; it refuses
-to start while the host is incomplete. macOS and Windows run the battle server in Docker.
+It copies the engine library from your APK (and refuses an APK without it), takes the helper (your build in
+`native/cas_jit/out/`, `--cas-jit <path>`, or this version's release build, checked against its published sha256)
+and checks that the helper loads the engine. Everything lands in `var/battle_host/`, which the battle server uses when
+`ARCANE_ENGINE_CMD` is unset; it refuses to start while the host is incomplete. `cas_jit --fixed-time <unix seconds>`
+pins the clock the engine seeds its randomness from, so the same bootstrap gives byte-identical battles
+(`tools/engine_compare.py` compares engine hosts that way).
 
 A hosted server hands out none of the client's files (`serve_client_files` is off in the `multiplayer` profile): every
 player imports their own content set into the multiplayer app, which reads it on the phone and gets only this
@@ -219,6 +234,7 @@ address and the page answers loopback host names only.
 | `ARCANE_POPULATION_SEED` | random | the seed a new database generates its server-played clubs and players from; `off`: none |
 | `ARCANE_CLIENT` | `v29` | the client release (`content/clients/<release>.json`) |
 | `ARCANE_DB` | `var/arcane.sqlite3` | the database |
+| `ARCANE_VAR_DIR` | `var/` | what the servers write: the database (unless `ARCANE_DB`), the battle host, the battle secret, caches |
 | `ARCANE_PROFILE` | `single` | `single` or `multiplayer`: the defaults of the toggles below |
 | `ARCANE_PUBLIC_BASE_URL` | from the request | the address clients reach the server at |
 | `ARCANE_CLIENT_PACKAGE` | from the release | the app the News page's links open |
@@ -227,6 +243,7 @@ address and the page answers loopback host names only.
 | `ARCANE_SCENARIO_ROUTE` | off | `1`: `GET /scenarios` and `POST /scenarios/apply {"scenario", "player" \| "anon_id"}` for test scripts; loopback `ARCANE_HOST` only, refused on `multiplayer` |
 | `ARCANE_ENGINE_CMD` | `var/battle_host/` | the battle engine helper's command (shell words) |
 | `ARCANE_WEB_CLIENT_DIR` | | the built browser client served at `/play/` |
+| `ARCANE_LOCAL_WEB_CONTENT` | off (`1` from `arcane_server.local` and the desktop program on a loopback host) | `1`: the browser client on this computer reads the imported content set from the server (`GET /web/content`), so it needs no import of its own; loopback `ARCANE_HOST` only, and only for this computer's own browser (no proxy or tunnel, no other site's name) |
 | `ARCANE_GAME_EPOCH` | | the start of the game calendar |
 | `ARCANE_EMAIL_CONNECT` | `off` | Settings > EMAIL: off, the server collects no email addresses and the game shows no EMAIL button; `on` offers it (the server never keeps the address, only whether one was verified) |
 | `ARCANE_EMAIL_DELIVERY` | `smtp` if `ARCANE_SMTP_HOST` is set, else `inbox` | how Settings > EMAIL's verification PIN reaches the player: a real email, or the in-game inbox |
@@ -251,15 +268,20 @@ outside the repository (`ARCANE_PRIVATE_DENYLIST`). `tools/android_package.py` b
 offline variant embeds (`dist/`, with its sha256); `tools/data_zip.py` builds the content-set zip the offline app
 imports.
 
-A version tag `v<version>` runs `.github/workflows/release.yml`: it attaches the server zip and the `cas_host` helper
-(built with the Android NDK by `native/cas_host/build.sh`), each with its sha256, to the tag's release.
+`python native/cas_jit/build.py` builds and unit-tests the battle engine helper (`cas_jit_tests`: its loader, its C
+library, a synthetic engine run natively and in the JIT); `uv run pytest` then also runs the helper's protocol and
+determinism tests (they skip without a build). CI runs both on Linux x64 / arm64, macOS arm64 / x64 and Windows x64.
+
+A version tag `v<version>` runs `.github/workflows/release.yml`: on those five platforms it builds and tests cas_jit,
+builds the desktop program (`packaging/build.py`; macOS: signed, notarized, stapled), and attaches the programs,
+each platform's `cas_jit` with its sha256, the server zip and `SHA256SUMS.txt` to the tag's release.
 
 ## Legal
 
 - This project is not affiliated with, endorsed or sponsored by the game's developer, its publisher or the owners of
   its characters. All trademarks and game content belong to their owners.
-- The repository and its releases contain none of the client's files, and no files of Android system images: the
-  battle host setup downloads Google's image on your machine and keeps only the bionic runtime files. Use only a client and content set you
+- The repository and its releases contain none of the client's files and no Android system files: the battle engine
+  library comes from your own APK at setup. Use only a client and content set you
   obtained yourself, for your own use; do not share the content set, the content-set zip or apps built from them.
 - A server you host hands out none of the client's files; every player uses their own copy. It does send the bundle
   list and the event and reward names and descriptions shown on its News page.
@@ -269,5 +291,7 @@ A version tag `v<version>` runs `.github/workflows/release.yml`: it attaches the
 ## License
 
 Copyright (C) the arcane-server contributors. GNU General Public License v3.0 only (see LICENSE).
-`native/cas_host/cas_host.c` adds a linking exception for the client's battle engine library; it grants no rights to
-that library, which you take from your own copy of the client and may not redistribute.
+`native/cas_jit/src/main.cpp` adds a linking exception for the client's battle engine library; it grants no rights to
+that library, which you take from your own copy of the client and may not redistribute. The desktop program bundles
+third-party software under its own licenses, listed in its `THIRD_PARTY_NOTICES.txt` (Dynarmic and its parts:
+`native/cas_jit/third_party/VENDORED.txt`).

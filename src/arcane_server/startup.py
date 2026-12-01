@@ -189,7 +189,7 @@ def stamp_files(content: Content, root: Path = PROJECT_ROOT) -> tuple[Path, Path
 
 def read_keys(path: Path) -> list[str]:
     try:
-        keys = json.loads(path.read_text()).get("keys", [])
+        keys = json.loads(path.read_text(encoding="utf-8")).get("keys", [])
     except (OSError, ValueError, AttributeError):
         return []
     return [k for k in keys if isinstance(k, str)]
@@ -198,7 +198,7 @@ def read_keys(path: Path) -> list[str]:
 def write_keys(path: Path, keys: list[str]) -> None:
     """Atomically (other servers may share the content set)."""
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps({"keys": keys[-STAMP_KEYS_KEPT:]}, indent=1) + "\n")  # same shape as build_stamp
+    tmp.write_text(json.dumps({"keys": keys[-STAMP_KEYS_KEPT:]}, indent=1) + "\n", encoding="utf-8")  # same shape as build_stamp
     tmp.replace(path)
 
 

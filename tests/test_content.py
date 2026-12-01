@@ -20,15 +20,15 @@ SMALL = ("shared_a60a81d5ee0a5fec1ee4da36c7ea91ec", "ui_view_unitdetailsviewv2_g
 
 def test_crc_seed_used_when_size_matches(tmp_path):
     (tmp_path / "bundle_a").write_bytes(b"not a unity bundle")
-    (tmp_path / CRC_SEED).write_text(json.dumps({"bundle_a": [18, 1234]}))
+    (tmp_path / CRC_SEED).write_text(json.dumps({"bundle_a": [18, 1234]}), encoding="utf-8")
     assert bundle_crcs(tmp_path, ["bundle_a"]) == {"bundle_a": 1234}
     # and cached under the file's own size+mtime key
-    assert json.loads((tmp_path / ".crc_cache.json").read_text())["bundle_a"][1] == 1234
+    assert json.loads((tmp_path / ".crc_cache.json").read_text(encoding="utf-8"))["bundle_a"][1] == 1234
 
 
 def test_crc_seed_ignored_when_size_differs(tmp_path):
     (tmp_path / "bundle_a").write_bytes(b"not a unity bundle")
-    (tmp_path / CRC_SEED).write_text(json.dumps({"bundle_a": [99, 1234]}))
+    (tmp_path / CRC_SEED).write_text(json.dumps({"bundle_a": [99, 1234]}), encoding="utf-8")
     assert bundle_crcs(tmp_path, ["bundle_a"]) == {"bundle_a": None}  # recomputed: not a Unity bundle
 
 
@@ -82,7 +82,7 @@ def small_set(tmp_path):
     meta.bundle_info.extend(keep)
     from google.protobuf import json_format
 
-    (cdir / "asset_bundle_metadata.json").write_text(json.dumps(json_format.MessageToDict(meta)))
+    (cdir / "asset_bundle_metadata.json").write_text(json.dumps(json_format.MessageToDict(meta)), encoding="utf-8")
     for b in keep:
         shutil.copy(src.assets_dir / b.bundle_name, cdir / "assets" / b.bundle_name)
     shutil.copytree(src.gamedata_file.parent, cdir / "gamedata")
@@ -92,7 +92,7 @@ def small_set(tmp_path):
         crc_errata={k: v for k, v in src.release.crc_errata.items() if k in SMALL})
     clients = tmp_path / "clients"
     clients.mkdir()
-    (clients / "t.json").write_text(release.to_json())
+    (clients / "t.json").write_text(release.to_json(), encoding="utf-8")
     settings = dataclasses.replace(SETTINGS, data_dir=root, client="t")
     return settings, clients / "t.json"
 
@@ -115,7 +115,7 @@ def test_small_set_loads_and_serves_its_release_client_version(small_set, monkey
     (lambda d: (d / "assets" / "audio_ui").unlink(), "1 bundles missing"),
     (lambda d: (d / "assets" / "audio_ui").write_bytes(b"x"), "1 bundles differ in size"),
     (lambda d: _flip_last_byte(d / "assets" / "audio_ui"), "1 bundles differ in Unity CRC"),
-    (lambda d: (d / "localization" / "Loc_English.txt").write_text("X|y\n"), "localization"),
+    (lambda d: (d / "localization" / "Loc_English.txt").write_text("X|y\n", encoding="utf-8"), "localization"),
     (lambda d: (d / "gamedata" / "gamedata-static.bin").write_bytes(b"x"), "gamedata"),
 ])
 def test_startup_refuses_a_content_set_that_is_not_the_release(small_set, monkeypatch, damage, expect):
@@ -153,7 +153,7 @@ def test_data_imported_before_a_language_was_added_still_starts_that_language_in
     loc = settings.content_dir / "localization"
     assert {"French", "Spanish"} <= full.languages
     (loc / "Loc_French.txt").unlink()  # added after the data was imported
-    (loc / "Loc_Spanish.txt").write_text("LANGUAGE_SPANISH|old\n")  # an older translation
+    (loc / "Loc_Spanish.txt").write_text("LANGUAGE_SPANISH|old\n", encoding="utf-8")  # an older translation
     old = _load(settings, rel, monkeypatch)
     assert old.languages == full.languages - {"French", "Spanish"}
     assert old.localization_path("French").name == old.localization_path("Spanish").name == "Loc_English.txt"

@@ -66,21 +66,21 @@ def test_failing_check_fails_startup_and_stamps_nothing(stamps, settings):
 
 def test_always_ignores_stamps(stamps, settings):
     s = _stamped(settings)
-    stamps.build.write_text(json.dumps({"keys": [startup.stamp_key(s, startup.code_fingerprint())]}))
+    stamps.build.write_text(json.dumps({"keys": [startup.stamp_key(s, startup.code_fingerprint())]}), encoding="utf-8")
     assert startup.validate(GAME, dataclasses.replace(s, content_checks="always"), startup.Phases()) == "checked"
     assert stamps.calls == [1]
 
 
 def test_build_time_stamp_is_honoured(stamps, settings):
     s = _stamped(settings)
-    stamps.build.write_text(json.dumps({"keys": [startup.stamp_key(s, startup.code_fingerprint())]}))
+    stamps.build.write_text(json.dumps({"keys": [startup.stamp_key(s, startup.code_fingerprint())]}), encoding="utf-8")
     assert startup.validate(GAME, s, startup.Phases()) == "stamp"
     assert stamps.calls == []
     assert not stamps.runtime.exists()
 
 
 def test_unreadable_stamp_counts_as_none(stamps, settings):
-    stamps.runtime.write_text("{not json")
+    stamps.runtime.write_text("{not json", encoding="utf-8")
     assert startup.validate(GAME, _stamped(settings), startup.Phases()) == "checked"
     assert len(startup.read_keys(stamps.runtime)) == 1
 
@@ -97,7 +97,7 @@ def test_runtime_stamp_keeps_the_latest_keys(tmp_path):
 def _tree(root: Path) -> None:
     for d in startup.FINGERPRINT_DIRS:
         (root / d).mkdir(parents=True)
-        (root / d / "a.txt").write_text(d)
+        (root / d / "a.txt").write_text(d, encoding="utf-8")
 
 
 def test_fingerprint_covers_code_and_content_not_bytecode(tmp_path):
@@ -106,12 +106,12 @@ def test_fingerprint_covers_code_and_content_not_bytecode(tmp_path):
     (tmp_path / "src/arcane_server/__pycache__").mkdir()
     (tmp_path / "src/arcane_server/__pycache__/x.cpython-314.pyc").write_bytes(b"x")
     (tmp_path / "content/.DS_Store").write_bytes(b"x")
-    (tmp_path / "content" / startup.STAMP_FILE).write_text("{}")
+    (tmp_path / "content" / startup.STAMP_FILE).write_text("{}", encoding="utf-8")
     assert startup.code_fingerprint(tmp_path) == fp
-    (tmp_path / "proto/a.txt").write_text("changed")
+    (tmp_path / "proto/a.txt").write_text("changed", encoding="utf-8")
     assert startup.code_fingerprint(tmp_path) != fp
-    (tmp_path / "proto/a.txt").write_text("proto")
-    (tmp_path / "content/new.json").write_text("{}")
+    (tmp_path / "proto/a.txt").write_text("proto", encoding="utf-8")
+    (tmp_path / "content/new.json").write_text("{}", encoding="utf-8")
     assert startup.code_fingerprint(tmp_path) != fp
 
 
@@ -130,7 +130,7 @@ def test_build_stamp_validates_each_setting_and_the_copy_starts_from_it(tmp_path
                 for n in (1, 2)]
     stamp = startup.build_stamp(variants, app, tmp_path)
     assert len(stamp["keys"]) == 2 and len(stamps.calls) == 2  # create_app ran the checks for each setting
-    stamps.build.write_text(json.dumps(stamp))
+    stamps.build.write_text(json.dumps(stamp), encoding="utf-8")
     for s in variants:
         assert startup.validate(GAME, _stamped(s), startup.Phases()) == "stamp"
 

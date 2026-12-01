@@ -283,7 +283,7 @@ async def test_speed_scales_battle_time(bserver):
 
 
 def test_helper_protocol_framing():
-    """The request framing cas_host.c expects (little endian: u32 length incl. op byte, op, payload)."""
+    """The request framing cas_jit expects (native/cas_jit/src/protocol.h) (little endian: u32 length incl. op byte, op, payload)."""
     from arcane_server.battle_server import engine
 
     payload = struct.pack("<iffiq", 3, 0.05, 0.05, 0, 1700000000)
@@ -298,3 +298,12 @@ def test_battle_end_carries_the_humans_activity_trackers():
     ended.player_results.add(player_id=1).activity_trackers.add(activity_id=12, tracker_id=1, value=5)  # not a human
     humans = {0: battle_mod.Human(0, "tok", "pub-0")}
     assert battle_mod.activities(humans, ended) == (("pub-0", 11, 6290676694293718, 23456),)
+
+
+def test_engine_command_keeps_windows_paths():
+    """ARCANE_ENGINE_CMD on Windows: backslashes stay (a POSIX split dropped them, so the helper was not found)."""
+    from arcane_server.battle_server.engine import split_command
+
+    assert split_command(r'"C:\a b\cas_jit.exe" C:\x\libcas.so 64', windows=True) == (
+        r"C:\a b\cas_jit.exe", r"C:\x\libcas.so", "64")
+    assert split_command("'/a b/cas_jit' /x/libcas.so", windows=False) == ("/a b/cas_jit", "/x/libcas.so")

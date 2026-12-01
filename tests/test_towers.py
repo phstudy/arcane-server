@@ -92,7 +92,7 @@ def tower(request):
 @pytest.fixture
 def spec(tower):
     """The tower's floors, exchange and milestones as served (content/towers/<name>.json)."""
-    return json.loads((PROJECT_ROOT / f"content/towers/{tower.name}.json").read_text())
+    return json.loads((PROJECT_ROOT / f"content/towers/{tower.name}.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture

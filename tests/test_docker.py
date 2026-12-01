@@ -15,9 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from android_package import FOLDERS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCKERFILE = (ROOT / "Dockerfile").read_text()
-COMPOSE = (ROOT / "compose.yaml").read_text()
-IGNORE = [line for line in (ROOT / ".dockerignore").read_text().splitlines() if line and not line.startswith("#")]
+DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+COMPOSE = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+IGNORE = [line for line in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
 
 # What the image may hold: this repository's code and committed release definitions, nothing the player supplies.
 ALLOWED_SOURCES = {"pyproject.toml", "uv.lock", "LICENSE", "src", "content", "proto", "tools"}
@@ -49,9 +49,9 @@ def test_the_image_runs_the_local_command():
     assert re.search(r'^CMD \["python", "-m", "arcane_server\.local"\]$', DOCKERFILE, re.MULTILINE)
 
 
-def test_qemu_is_installed_on_amd64_only():
-    assert re.search(r'dpkg --print-architecture\)" = "amd64" \]; then\s*\\\s*\n\s*apt-get update && apt-get '
-                     r'install -y --no-install-recommends qemu-user-static', DOCKERFILE)
+def test_the_image_needs_no_emulator():
+    """The battle engine runs in the cas_jit helper, which battle_host.py setup fetches: no qemu, no Android files."""
+    assert "qemu" not in DOCKERFILE.lower() and "qemu" not in COMPOSE.lower()
 
 
 def test_base_and_uv_images_are_pinned():
@@ -121,3 +121,18 @@ def test_compose_rebuilds_the_image_from_the_checkout():
     old code (compose reuses an existing image by default): pull_policy build rebuilds it every time (a cache hit
     when nothing changed)."""
     assert "    pull_policy: build" in COMPOSE.splitlines()
+
+
+def test_the_images_uv_builds_with_its_own_build_backend():
+    """The image's uv is inside pyproject's uv_build range, so it builds the project with the backend it bundles (a uv
+    outside the range warns and downloads uv_build). Bump both together: uv's changelog says when a minor release
+    needs the upper bound raised."""
+    import tomllib
+
+    from packaging.specifiers import SpecifierSet
+
+    uv = re.search(r"ghcr\.io/astral-sh/uv:(\d+\.\d+\.\d+)", DOCKERFILE)
+    assert uv, "the Dockerfile copies uv from a pinned ghcr.io/astral-sh/uv:<version> image"
+    requires = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["build-system"]["requires"]
+    backend = next(r for r in requires if r.startswith("uv_build"))
+    assert uv[1] in SpecifierSet(backend.removeprefix("uv_build")), f"uv {uv[1]} is not in {backend}"

@@ -102,7 +102,7 @@ class ClientRelease:
 
     @classmethod
     def load(cls, path: Path) -> "ClientRelease":
-        raw = json.loads(path.read_text())
+        raw = json.loads(path.read_text(encoding="utf-8"))
         return cls(name=path.stem, **{k: raw[k] for k in cls.__dataclass_fields__ if k != "name" and k in raw})
 
     def content_pins(self) -> dict:
@@ -125,7 +125,7 @@ def target_client_version(settings: Settings) -> str:
 def read_metadata(path: Path) -> pb.AssetBundleMetadata:
     meta = pb.AssetBundleMetadata()
     # ignore_unknown_fields: some copies of the file carry an extra bundleUrlPrefix field
-    json_format.ParseDict(json.loads(path.read_text()), meta, ignore_unknown_fields=True)
+    json_format.ParseDict(json.loads(path.read_text(encoding="utf-8")), meta, ignore_unknown_fields=True)
     return meta
 
 
@@ -137,11 +137,11 @@ def bundle_crcs(assets_dir: Path, names: list[str]) -> dict[str, int | None]:
     decompressing every bundle on a slow device."""
     cache_file = assets_dir / CRC_CACHE
     try:
-        cache = json.loads(cache_file.read_text())
+        cache = json.loads(cache_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cache = {}
     try:
-        seed = json.loads((assets_dir / CRC_SEED).read_text())
+        seed = json.loads((assets_dir / CRC_SEED).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         seed = {}
     out, dirty = {}, False
@@ -163,7 +163,7 @@ def bundle_crcs(assets_dir: Path, names: list[str]) -> dict[str, int | None]:
         dirty = True
     if dirty:
         try:
-            cache_file.write_text(json.dumps(cache))
+            cache_file.write_text(json.dumps(cache), encoding="utf-8")
         except OSError as e:  # read-only content set: fine, just slower next start
             log.warning("cannot write %s: %s", cache_file, e)
     return out

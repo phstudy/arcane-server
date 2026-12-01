@@ -64,7 +64,7 @@ UNITS: dict[str, int] = {}
 @pytest.fixture(autouse=True, scope="module")
 def _names():
 
-    gd = json.loads(load_settings().gamedata_json.read_text())
+    gd = json.loads(load_settings().gamedata_json.read_text(encoding="utf-8"))
     loc = dict(line.rstrip("\n").split("|", 1) for line in (load_settings().localization_dir / "Loc_English.txt")
                .open(encoding="utf-8") if "|" in line)
     UNITS.update({loc.get(u.get("nameKey", ""), "").upper(): u["id"] for u in gd["unit"]})
@@ -148,7 +148,7 @@ def test_a_stage_file_needs_a_rebuilt_group_and_no_rotation_or_mail(tmp_path, mo
 
     doc = content_data.doc("events/platinum_mickey.json")
     assert content_group_id(doc) == GROUP and "event_group" not in doc and "rotation" not in doc and "mail" not in doc
-    (tmp_path / "x.json").write_text(json.dumps(doc | {"rotation": {"lane": "story", "after": GROUP}}))
+    (tmp_path / "x.json").write_text(json.dumps(doc | {"rotation": {"lane": "story", "after": GROUP}}), encoding="utf-8")
     monkeypatch.setattr(event_rosters, "CONTENT_EVENTS_DIR", tmp_path)
     monkeypatch.setattr(event_rosters.content_event_docs, "__defaults__", (tmp_path,))
     with pytest.raises(RuntimeError, match="has no rotation"):

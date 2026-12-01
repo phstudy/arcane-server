@@ -7,6 +7,7 @@ __pycache__/
 build/
 data/
 dist/
-native/cas_host/out/
+native/cas_jit/out/
+native/cas_jit/third_party/dynarmic/src/dynarmic/backend/*/mig/
 var/
 .env

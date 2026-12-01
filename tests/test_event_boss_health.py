@@ -89,7 +89,7 @@ HEALTH_READINGS = (
 @pytest.mark.parametrize("name,uid,level,rarity,gear,health,segments", HEALTH_READINGS, ids=lambda x: str(x))
 def test_read_health_is_the_battle_health(game, cat, name, uid, level, rarity, gear, health, segments):
     """At the stats it was measured at, the unit gets the measured health, in the measured segment count."""
-    doc = json.loads((PROJECT_ROOT / "content" / "events" / name).read_text())
+    doc = json.loads((PROJECT_ROOT / "content" / "events" / name).read_text(encoding="utf-8"))
     assert any(uid in (*s["roster"].get("bosses", ()), *s["roster"].get("minions", ()), *s["roster"].get("companions", ()))
                for s in doc["events"]), f"{uid} fights in none of {name}'s events"
     _, _, ability = ev._stats_for(game.gamedata, level)

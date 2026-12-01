@@ -1,0 +1,24 @@
+dynarmic/ - Dynarmic, an ARM dynamic recompiler (A64 frontend; x86-64 and AArch64 backends), vendored for cas_jit.
+
+Upstream: the original repository (github.com/merryhime/dynarmic) is no longer on GitHub; this copy comes from the
+maintained fork https://github.com/azahar-emu/dynarmic at commit a46601580d5512d324104f985b5f0209dc980ddc
+(2026-09-26, "Delete redundant add_library alias"), with its submodules at the commits that commit pins:
+
+  externals/fmt        https://github.com/fmtlib/fmt.git             7b273fbb541c7c9058800bc613f4291274b2d26e
+  externals/mcl        https://github.com/azahar-emu/mcl.git         5fc4beaf331037649b10625736b41365defb4f50 (0.1.14)
+  externals/oaknut     https://github.com/merryhime/oaknut.git       94c726ce0338b054eb8cb5ea91de8fe6c19f4392
+  externals/robin-map  https://github.com/Tessil/robin-map.git       054ec5ad67440fcd65e0497e5a27ef31f53fcc7f
+  externals/xbyak      https://github.com/herumi/xbyak.git           8c0098b69f95d02dea47efcdd42ab5aa2d03c72d (v7.33.2)
+  externals/zycore     https://github.com/zyantific/zycore-c.git     0b2432ced0884fd152b471d97ecf0258ff4d859f (v1.5.2)
+  externals/zydis      https://github.com/zyantific/zydis.git        bffbb610cfea643b98e87658b9058382f7522807
+
+Unchanged except removed: .git metadata, CI files, tests, docs, examples and samples of every part, the unused
+externals biscuit (RISC-V backend) and catch (tests), and zydis' tools / man / msvc / dependencies / subprojects.
+
+Licenses: Dynarmic 0BSD (dynarmic/LICENSE.txt); fmt MIT-style (externals/fmt/LICENSE); mcl MIT
+(externals/mcl/LICENSE); oaknut MIT; robin-map MIT; xbyak BSD-3-Clause (externals/xbyak/COPYRIGHT); zycore and zydis
+MIT. All are compatible with this project's GPL-3.0. The build also needs the Boost headers (Boost Software License
+1.0), fetched by native/cas_jit/build.py at a pinned release, not stored here.
+
+On macOS the CMake build writes generated mach-exception sources into dynarmic/src/dynarmic/backend/*/mig/
+(ignored by git).

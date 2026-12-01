@@ -24,7 +24,7 @@ EPOCH = (1980, 1, 1, 0, 0, 0)
 
 
 def version() -> str:
-    return tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 
 
 def files(root: Path = ROOT) -> list[str]:
@@ -44,7 +44,7 @@ def build(out_dir: Path) -> tuple[Path, Path]:
             info.compress_type = zipfile.ZIP_DEFLATED
             zf.writestr(info, (ROOT / rel).read_bytes())
     sha = z.with_name(z.name + ".sha256")
-    sha.write_text(f"{hashlib.sha256(z.read_bytes()).hexdigest()}  {z.name}\n")
+    sha.write_text(f"{hashlib.sha256(z.read_bytes()).hexdigest()}  {z.name}\n", encoding="utf-8")
     return z, sha
 
 
@@ -52,7 +52,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
     z, sha = build(ap.parse_args().out)
-    print(z, sha.read_text().split()[0])
+    print(z, sha.read_text(encoding="utf-8").split()[0])
     return 0
 
 

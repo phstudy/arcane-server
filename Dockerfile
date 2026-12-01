@@ -1,7 +1,8 @@
 # The game server, its battle server and the browser client in one container: `docker compose up` runs
 # `python -m arcane_server.local`, the same command as on a checkout. The image holds this repository's code and
 # public packages only. The player's files are made inside the container on the mounted volumes (compose.yaml):
-# the battle host in var/battle_host/ (from your APK and Google's public Android image), the content set in data/,
+# the battle host in var/battle_host/ (the engine library from your APK, run by the cas_jit helper of this version's
+# release), the content set in data/,
 # the browser client in var/web_client/. `python -m arcane_server.local --check` lists what is still missing.
 
 # flatc 23.5.26, the version whose JSON the client release pins (client_import.FLATC_VERSION), built from its source
@@ -21,13 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 
 FROM python:3.12-slim-bookworm
 
-COPY --from=ghcr.io/astral-sh/uv:0.12.16 /uv /usr/local/bin/uv
-
-# The battle engine is arm64: an x86_64 host runs it under qemu-aarch64 (user mode); arm64 runs it natively.
-RUN if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
-        apt-get update && apt-get install -y --no-install-recommends qemu-user-static \
-        && rm -rf /var/lib/apt/lists/*; \
-    fi
+COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /usr/local/bin/uv
 
 COPY --from=flatc /usr/local/bin/flatc /usr/local/bin/flatc
 

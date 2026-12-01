@@ -9,6 +9,7 @@ from aiohttp import web  # noqa: E402  (timed: the imports are a startup phase)
 from arcane_server.app import create_app  # noqa: E402
 from arcane_server.config import load_settings  # noqa: E402
 from arcane_server.content import ContentError  # noqa: E402
+from arcane_server.parent_watch import stop_with_parent  # noqa: E402
 from arcane_server.startup import Phases  # noqa: E402
 
 log = logging.getLogger("arcane_server")
@@ -20,6 +21,7 @@ def main() -> None:
 
         sys.exit(client_import.main(sys.argv[1:]))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    stop_with_parent()
     phases = Phases(log, start=_START)
     phases.done("imports")  # cpu = the interpreter's start plus the imports
     settings = load_settings()

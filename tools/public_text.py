@@ -9,7 +9,9 @@ either a word (a name that must not appear, matched as a whole word) or a rule:
 
     re [key-ok] <reason>: <regular expression>
 
-`key-ok` rules are allowed in content/ JSON and proto/, where the client's own keys and ids live.
+`key-ok` rules are allowed in content/ JSON and proto/, where the client's own keys and ids live. Third-party code
+vendored unchanged (VENDORED: native/cas_jit/third_party/VENDORED.txt) is checked against the private list only: its
+own wording (an x86 disassembler library, a recompiler's analysis passes) is not about the client.
 With --message, checks a commit message file instead of the tree. Exits 1 when anything is found.
 """
 
@@ -40,7 +42,7 @@ RULES: list[Rule] = [
     Rule("client analysis wording", re.compile(r"\bRVAs?\b")),
     Rule("capture wording", re.compile(r"packet capture|\bcaptures?/|\bpcap|抓包|封包", _W)),
     Rule("capture wording", re.compile(r"\b(the|as the) game sent\b|captured (response|battle|data)", _W)),
-    Rule("private source", re.compile(r"community (sheet|guide|planner|price|spreadsheet)|player guide|club member'?s? (sheet|data)",
+    Rule("private source", re.compile(r"community (sheet|guide|planner|price|spreadsheet)s?\b|player guide|club member'?s? (sheet|data)",
                                       _W)),
     Rule("private source path", re.compile(r"(?<![\w.])ref/")),
     Rule("private source", re.compile(r"discord|youtube|youtu\.be|docs\.google\.com/spreadsheets", _W)),
@@ -50,6 +52,7 @@ RULES: list[Rule] = [
 ]
 
 SELF = {"tools/public_text.py", "tests/test_public_text.py"}
+VENDORED = ("native/cas_jit/third_party/dynarmic/",)
 BINARY_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".zip", ".gz", ".so", ".jar", ".apk", ".bin", ".ttf"}
 
 
@@ -83,10 +86,11 @@ def load_private(path: Path | None) -> Private:
     return Private(tuple(rules), pat)
 
 
-def check_text(rel: str, text: str, private: Private, client_keys: bool = False) -> list[str]:
+def check_text(rel: str, text: str, private: Private, client_keys: bool = False, vendored: bool = False) -> list[str]:
     out = []
+    rules = private.rules if vendored else (*RULES, *private.rules)
     for n, line in enumerate(text.splitlines(), 1):
-        for rule in (*RULES, *private.rules):
+        for rule in rules:
             if not (client_keys and rule.key_ok) and rule.pattern.search(line):
                 out.append(f"{rel}:{n}: {rule.reason}")
         if private.words is not None and private.words.search(line):
@@ -113,8 +117,9 @@ def problems(root: Path, denylist: Path | None) -> list[str]:
             text = p.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        out += check_text(rel, text, private, _client_key_file(rel))
-        out += check_text(rel + " (file name)", rel, private)
+        vendored = rel.startswith(VENDORED)
+        out += check_text(rel, text, private, _client_key_file(rel), vendored)
+        out += check_text(rel + " (file name)", rel, private, vendored=vendored)
     return out
 
 

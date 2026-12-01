@@ -1,9 +1,9 @@
-"""Client for native/cas_host: the client's battle engine (libcas-battle.so) in a helper process.
+"""Client for native/cas_jit: the client's battle engine (libcas-battle.so) in a helper process.
 
-The helper is an Android arm64 executable with a minimal bionic sysroot (tools/battle_host.py setup builds it in
-var/battle_host/): under qemu-aarch64 on x86_64 Linux, through bionic's linker on arm64 Linux. The protocol is
-a request/response pipe (see native/cas_host/cas_host.c), so one EngineProcess serialises its calls; the
-battle server spreads battles over several processes.
+The helper runs the engine library's arm64 code in a JIT on any host (tools/battle_host.py setup puts the library in
+var/battle_host/). The protocol is a request/response pipe (native/cas_jit/src/protocol.h; a test keeps the op
+numbers below equal to it), so one EngineProcess serialises its calls; the battle server spreads battles over several
+processes. The helper's error output (a guest error it also answers with) goes to this process's stderr.
 """
 
 from __future__ import annotations
@@ -20,13 +20,21 @@ OP_VERSION, OP_SCRIPT, OP_INIT, OP_BOOTSTRAP, OP_BEGIN, OP_MESSAGE, OP_FORFEIT, 
 OP_CATCHUP, OP_SETVALUE, OP_SHUTDOWN, OP_ISV2, OP_MEM = range(9, 14)
 
 
+def split_command(value: str, windows: bool = os.name == "nt") -> tuple[str, ...]:
+    """A command line's words: as a POSIX shell splits them, or on Windows with its backslashes kept (paths like
+    C:\\x\\cas_jit.exe; a POSIX split takes each backslash for an escape and drops it), quotes around a word removed."""
+    if not windows:
+        return tuple(shlex.split(value))
+    return tuple(w[1:-1] if len(w) >= 2 and w[0] == w[-1] and w[0] in "\"'" else w for w in shlex.split(value, posix=False))
+
+
 class EngineError(Exception):
     """The engine reported a fatal error for a battle (or the helper process died)."""
 
 
 @dataclass(frozen=True)
 class EngineCommand:
-    """How to start the helper: argv, e.g. qemu-aarch64 -L <sysroot> <sysroot>/system/bin/cas_host."""
+    """How to start the helper: argv, e.g. <cas_jit> <var/battle_host/libcas-battle.so>."""
 
     argv: tuple[str, ...]
 
@@ -34,15 +42,15 @@ class EngineCommand:
     def from_setting(cls, value: str) -> EngineCommand:
         """Settings.engine_cmd (ARCANE_ENGINE_CMD, shell words); empty: the battle host in var/battle_host/."""
         if value:
-            return cls(tuple(shlex.split(value)))
+            return cls(split_command(value))
         return cls(battle_host.BattleHost(battle_host.DEFAULT_ROOT).engine_argv())
 
     def problems(self) -> list[str]:
         """Missing files of the command (checked at startup)."""
         missing = [a for i, a in enumerate(self.argv)
                    if not battle_host.program_found(a) and (i == 0 or os.path.isabs(a))]
-        return [f"engine helper missing: {a} (tools/battle_host.py setup --apk <APK> builds the battle host; "
-                f"qemu-aarch64: {battle_host.qemu_hint()})" for a in missing]
+        return [f"engine helper missing: {a} (tools/battle_host.py setup --apk <APK> sets up the battle host)"
+                for a in missing]
 
 
 class EngineProcess:
@@ -58,7 +66,7 @@ class EngineProcess:
     async def start(self, script: bytes) -> None:
         self._proc = await asyncio.create_subprocess_exec(
             *self.command.argv, str(self.max_battles),
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         )
         self._script = script
         await self._call(OP_SCRIPT, script)
@@ -90,6 +98,11 @@ class EngineProcess:
                 n, status = struct.unpack("<IB", head)
                 body = await proc.stdout.readexactly(n - 1) if n > 1 else b""
             except (asyncio.IncompleteReadError, ConnectionError) as e:
+                try:  # its output ended: it is exiting; wait for its exit code (bounded: a stuck one is killed)
+                    await asyncio.wait_for(proc.wait(), 5)
+                except TimeoutError:
+                    proc.kill()
+                    await proc.wait()
                 raise EngineError(f"engine process died (exit {proc.returncode})") from e
         if status:
             raise EngineError(body.decode("utf-8", "replace"))
@@ -125,6 +138,9 @@ class EngineProcess:
 
     async def shutdown(self, battle: int) -> None:
         await self._call(OP_SHUTDOWN, struct.pack("<i", battle))
+
+    async def is_v2(self, battle: int) -> bool:
+        return bool((await self._call(OP_ISV2, struct.pack("<i", battle)))[0])
 
     async def total_mem(self, battle: int) -> int:
         return struct.unpack("<I", await self._call(OP_MEM, struct.pack("<i", battle)))[0]

@@ -334,7 +334,7 @@ async def test_one_time_event_progress_and_still_listed_when_cleared(client):
 
 def test_every_link_is_a_client_deep_link_location():
     """Kind.link names a DeepLinkLocation of the client (proto/gamedata.fbs has them in UPPER_SNAKE)."""
-    fbs = (Path(__file__).parents[1] / "proto" / "gamedata.fbs").read_text()
+    fbs = (Path(__file__).parents[1] / "proto" / "gamedata.fbs").read_text(encoding="utf-8")
     names = set(re.search(r"enum DeepLinkLocation:short \{(.*?)\}", fbs, re.S).group(1).replace(",", " ").split())
     for kind, k in schedule.KINDS.items():
         if k.link:
@@ -347,7 +347,7 @@ async def test_running_items_open_the_game_there(client):
     import dataclasses as dc
 
     g = game(client)
-    release = json.loads(g.settings.client_release_json.read_text())
+    release = json.loads(g.settings.client_release_json.read_text(encoding="utf-8"))
     assert dc.replace(g.settings, client_package="").app_package == release["app_package"]  # single player: the stock app
     g.settings = dc.replace(g.settings, client_package="org.example.game")
     page = news.build(g, "English", NOW, "UTC", None)
