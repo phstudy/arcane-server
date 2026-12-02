@@ -24,10 +24,6 @@
    "ST_GOLD_TRIAL_INBOX_BODY"
   ]
  },
- "rotation": {
-  "lane": "trials",
-  "after": 7526355701676612
- },
  "events": [
   {
    "key_prefix": "ST_202004_Gold_A",

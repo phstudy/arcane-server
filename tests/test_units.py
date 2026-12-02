@@ -9,7 +9,7 @@ from arcane_server.config import load_settings
 from arcane_server.gamedata import Gamedata
 from arcane_server.inventory import grant_item, item_count
 from arcane_server.proto import serverproto_pb2 as pb
-from arcane_server.unit_stats import rules_for
+from arcane_server.unit_stats import f32, rules_for
 from official_units import OFFICIAL_SPELL_POWER, official_units
 
 GOLD, HERO_XP = 13, 26
@@ -47,6 +47,26 @@ def test_new_unit(rules):
     assert list(u.gear_slot_equipped) == [False] * 6
     assert list(u.ability_level) == [1, 1, 0, 1]  # ability 2 unlocks at gear tier 2
     assert (u.offense, u.defense, u.health, u.speed) == (50, 12, 216, 100)
+
+
+SULLEY, ARIEL = 8355588830097610, 10
+
+
+def test_rarity_progression_adds_to_the_base_before_growth(rules):
+    """A unit's rarityProgression[rarity - 1] is added to its base stats, and the level growth multiplies that sum
+    (as the client computes stats); Sulley is the one v29 unit with the table (+4 offense / +3 defense / +36 health
+    from 2 stars). Units without it (Ariel) keep their base at level 1 whatever their stars."""
+    base = rules.unit_def(SULLEY)["baseStats"]
+    one, two = rules.new_unit(SULLEY, rarity=1), rules.new_unit(SULLEY, rarity=2)
+    assert (one.offense, one.defense, one.health) == (base["offense"], base["defense"], base["health"])
+    assert (two.offense, two.defense, two.health) == (base["offense"] + 4, base["defense"] + 3, base["health"] + 36)
+    g = rules.gd.by_id("statProgressionTable")[rules.unit_def(SULLEY)["statProgressionTable"]]["growthAtRarity"][1]
+    grown = rules.new_unit(SULLEY, rarity=2, level=30)
+    per_level = f32(f32(g["baseMultiplier"]) * f32(g["offense"]))
+    assert grown.offense == (base["offense"] + 4) + int(f32((base["offense"] + 4) * f32(29 * per_level)))
+    a1, a2 = rules.new_unit(ARIEL, rarity=1), rules.new_unit(ARIEL, rarity=2)
+    assert a1.offense == a2.offense == rules.unit_def(ARIEL)["baseStats"]["offense"]
+    assert a2.power_rating > a1.power_rating
 
 
 # --- RPCs --------------------------------------------------------------------------------------------

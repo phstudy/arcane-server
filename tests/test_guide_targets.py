@@ -43,7 +43,7 @@ async def served_kill_switch(client, tmp_path) -> bool:
 @pytest.fixture
 def every_tab(client, monkeypatch):
     """A player for whom the store has every tab the server makes: level 70, Mystic Leap on sale, Sorcery Surge."""
-    on_sale = ml.EPOCH + 10 * ml.PERIOD + 3600
+    on_sale = ml.sale_window(2025, ml.SALES[0])[0] + 3600
     monkeypatch.setattr(ml, "_now", lambda: on_sale)
     monkeypatch.setattr(ss, "_now", lambda: 1_800_000_000)
     client.http.app[GAME].player(client.public_id).level = 70

@@ -3,6 +3,7 @@ claim codes (end to end: a phone redeems the code by renaming itself and then lo
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import uuid
 
@@ -305,6 +306,36 @@ async def test_import_replace_refused_while_player_online(srv, client):
     fd.add_field("replace", "1")
     r = await srv.post("/admin/api/import", data=fd, headers={"X-CSRF-Token": csrf})
     assert r.status == 409
+
+
+async def test_import_newest_wins_over_the_stored_account(srv, client):
+    """A PlayerResponse .bin is dated by its day end (the start of that day), older than the account stored just now:
+    merged, the stored values win; with newest=1 the source's values win (an edit of the account made now)."""
+    csrf = await login(srv)
+    game = srv.app[GAME]
+    pid = client.public_id
+    await client.ws.close()
+    for _ in range(50):
+        if not game.is_online(pid):
+            break
+        await asyncio.sleep(0.01)
+    p = pb.Player()
+    p.CopyFrom(game.peek_player(pid))
+    assert p.age_gate_status == pb.PASSED_AGE_GATE and p.day_end_timestamp > 0
+    p.age_gate_status = pb.NEEDS_TO_SEE_AGE_GATE
+    raw = pb.PlayerResponse(player=p).SerializeToString()
+
+    async def merge(**extra: str) -> int:
+        fd = aiohttp.FormData()
+        fd.add_field("file", raw, filename="player.bin")
+        for k, v in {"player_id": pid, "replace": "1", **extra}.items():
+            fd.add_field(k, v)
+        r = await srv.post("/admin/api/import", data=fd, headers={"X-CSRF-Token": csrf})
+        assert r.status == 200, await r.text()
+        return game.peek_player(pid).age_gate_status
+
+    assert await merge() == pb.PASSED_AGE_GATE
+    assert await merge(newest="1") == pb.NEEDS_TO_SEE_AGE_GATE
 
 
 # --- read-only views ------------------------------------------------------------------------

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
+import time_machine
 
 from arcane_server.app import GAME
 from arcane_server.handlers import inbox_store, login_calendars, special_offers
@@ -77,6 +80,10 @@ async def test_new_player_gets_claimable_welcome_message(client, quiet):
     assert len(inbox.messages) == 1
     msg = inbox.messages[0]
     assert msg.status == pb.UNREAD and msg.subject_key and msg.body_key and msg.sender_key
+    # the new account mail: gamedata constants.newAccountInboxMessages names its template; the client's texts for
+    # it: "Welcome Rewards" and the worldwide-launch welcome body
+    assert game_of(client).gamedata.single("constants")["newAccountInboxMessages"] == [msg.template_id]
+    assert (msg.subject_key, msg.body_key) == ("INBOX_MESSAGE_SUBJECT_WELCOME", "INBOX_MESSAGE_BODY_WELCOME_WORLDWIDE")
     assert msg.expiry_timestamp > msg.sent_timestamp
     attachments = {a.id: a.count for a in msg.attachments}
     assert attachments[GEMS] > 0
@@ -298,6 +305,24 @@ async def test_free_packs_cool_down_as_the_original(client):
     assert abs(res.purchase_limits.limit_elapsed_timestamp - (time.time() + 4 * 3600)) < 60  # 4 h cooldown
 
 
+async def test_home_store_counts_the_free_packs_to_take(client):
+    """home's store part: how many free packs can be taken now (the home's FREE banner); a pack cooling down does not
+    count, the ad pack and the weekly gem packs never do."""
+    def free_now(res):
+        return res.home_store.num_available_free_items
+
+    req = pb.HomeRequest()
+    req.home_store.SetInParent()
+    store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
+    free = [it for it in store_items(store).values() if inbox_store._free_pack(it)]
+    assert {it.name_key for it in free} >= {"STORE_ITEM_FREE_PACK_LARGE_NAME", "STORE_ITEM_FREE_PACK_MEDIUM_NAME"}
+    before = free_now(await client.call("home", req, pb.HomeResponse))
+    assert before == len(free)
+    large = by_name(store, "STORE_ITEM_FREE_PACK_LARGE_NAME")
+    await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=large.id), pb.BuyStoreItemResponse)
+    assert free_now(await client.call("home", req, pb.HomeResponse)) == before - 1
+
+
 async def test_gem_purchase_charges_and_reports_cost(client):
     store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
     grind = min((it for it in store_items(store).values() if it.name_key == "STORE_ITEM_SHARED_CURRENCY_GRIND_NAME"),
@@ -315,14 +340,17 @@ async def test_gem_purchase_charges_and_reports_cost(client):
 
 
 async def test_iap_purchase_is_rejected_without_granting(client):
-    store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
-    item = next(iter(store_items(store).values()))
-    before = player_of(client).SerializeToString()
-    res = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(
-        store_item_id=item.id, iap_product_id="com.example.game.gem_pack_4", iap_transaction_id="GPA.1",
-        iap_validation_request_body="{}"))
-    assert res.response_code == pb.BAD_REQUEST
-    assert player_of(client).SerializeToString() == before
+    """The clock stands still while the account is compared: each read brings it up to now (energy timestamps),
+    so a second passing between the reads changed the bytes (seen as a flake)."""
+    with time_machine.travel(time.time(), tick=False):
+        store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
+        item = next(iter(store_items(store).values()))
+        before = player_of(client).SerializeToString()
+        res = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(
+            store_item_id=item.id, iap_product_id="com.example.game.gem_pack_4", iap_transaction_id="GPA.1",
+            iap_validation_request_body="{}"))
+        assert res.response_code == pb.BAD_REQUEST
+        assert player_of(client).SerializeToString() == before
 
 
 async def test_store_item_contents(client):
@@ -353,6 +381,31 @@ async def test_store_item_odds_are_the_rolled_table(client):
         assert max(o.item.count_max for o in g.options) == 80
 
 
+EEYORE_TOKEN, PEGASUS_TOKEN, BELLE_TOKEN = 7097617494817385, 1942856513969530, 3701439685483050
+
+
+async def test_chests_hold_the_characters_added_later(client):
+    """The Ultimate and Grand (Campaign) Chests list and can drop the characters added to them later
+    (content/store/chest_contents.json; e.g. Eeyore in the Ultimate Chest, Eeyore and Pegasus in the Campaign Chest);
+    the 5x / 10x chests list them summed up and roll the single chest's table."""
+    store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
+    game = game_of(client)
+    assert inbox_store.chest_problems(game) == []
+    ranges = {name: {c.item_id: (c.count_min, c.count_max) for c in by_name(store, name).item_counts}
+              for name in ("STORE_ITEM_ULTIMATE_CHEST_NAME", "STORE_ITEM_ULTIMATE_CHEST_5X_NAME",
+                           "STORE_ITEM_ULTIMATE_CHEST_10X_NAME", "STORE_ITEM_8.0_GRAND_GACHA_NAME")}
+    assert [r[EEYORE_TOKEN] for r in ranges.values()] == [(8, 25), (8, 125), (8, 250), (1, 1)]
+    assert ranges["STORE_ITEM_ULTIMATE_CHEST_NAME"][BELLE_TOKEN] == (8, 80)
+    assert ranges["STORE_ITEM_8.0_GRAND_GACHA_NAME"][PEGASUS_TOKEN] == (1, 1)
+    assert PEGASUS_TOKEN not in ranges["STORE_ITEM_ULTIMATE_CHEST_NAME"]  # not stated for the Ultimate Chest
+    assert len(ranges["STORE_ITEM_ULTIMATE_CHEST_NAME"]) == 65 + 17 and len(ranges["STORE_ITEM_8.0_GRAND_GACHA_NAME"]) == 45 + 14
+    for name in ("STORE_ITEM_ULTIMATE_CHEST_10X_NAME", "STORE_ITEM_8.0_GRAND_GACHA_NAME"):
+        table = inbox_store.pack_table(game, by_name(store, name))
+        assert any(o.item_id == EEYORE_TOKEN and o.weight > 0 for s in table for o in s.options)
+    one = inbox_store.pack_table(game, by_name(store, "STORE_ITEM_ULTIMATE_CHEST_NAME"))
+    assert {(o.lo, o.hi) for s in one for o in s.options if o.item_id == EEYORE_TOKEN} <= {(n, n) for n in range(8, 26)}
+
+
 async def test_token_pack_rarely_gives_hundreds_of_tokens(client):
     """A hero token pack listed as 8..330 tokens follows the server's count table: mostly 9-12 tokens."""
     store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
@@ -370,6 +423,46 @@ async def test_token_pack_rarely_gives_hundreds_of_tokens(client):
         got.append(delta_map(res.inventory_delta).get(token, 0) + converted)
     got.sort()
     assert got[len(got) // 2] <= 12 and got[0] >= 8
+
+
+async def test_a_pack_lists_each_drawn_card_as_its_own_delta_entry(client, monkeypatch):
+    """The client deals one card and lists one summary cell per delta entry, never grouping by item: two draws of the
+    same item are two entries, and the price is an entry of its own (not netted into a drawn entry)."""
+    store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
+    pack = by_name(store, "STORE_ITEM_F2_ANNA_PACK_NAME")
+    token = pack.item_counts[0].item_id
+    monkeypatch.setattr(inbox_store, "_roll_pack", lambda game, it, rng: [(GOLD, 500), (token, 3), (GOLD, 500)])
+    set_count(client, GEMS, pack.cost.count)
+    set_count(client, token, 0)
+    gold = item_count(player_of(client), GOLD)
+    res = await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=pack.id), pb.BuyStoreItemResponse)
+    assert [(i.id, i.count) for i in res.inventory_delta.items if i.count > 0] == [(GOLD, 500), (token, 3), (GOLD, 500)]
+    assert [(i.id, i.count) for i in res.inventory_delta.items if i.count < 0] == [(pack.cost.item_id, -pack.cost.count)]
+    assert item_count(player_of(client), GOLD) == gold + 1000
+
+
+async def test_a_pack_converts_each_drawn_card_on_its_own(client, monkeypatch):
+    """Tokens of a unit at its last star are converted card by card: each converted entry becomes the converted-to
+    item with a conversion whose `to` equals it (the card shows that conversion's `from`)."""
+    from arcane_server.inventory import TOKEN_SHOP
+
+    store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
+    pack = by_name(store, "STORE_ITEM_F2_ANNA_PACK_NAME")
+    token = pack.item_counts[0].item_id
+    udef = next(u for u in game_of(client).gamedata.table("unit") if int(u.get("promotionMaterial", 0)) == token)
+    p = player_of(client)
+    u = next((u for u in p.unit_inventory if u.definition_id == int(udef["id"])), None) \
+        or p.unit_inventory.add(definition_id=int(udef["id"]))
+    u.rarity = 7
+    set_count(client, token, 0)
+    game_of(client).save(client.public_id)
+    monkeypatch.setattr(inbox_store, "_roll_pack", lambda game, it, rng: [(token, 3), (GOLD, 500), (token, 2)])
+    set_count(client, GEMS, pack.cost.count)
+    res = await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=pack.id), pb.BuyStoreItemResponse)
+    d = res.inventory_delta
+    assert [(i.id, i.count) for i in d.items if i.count > 0] == [(TOKEN_SHOP, 30), (GOLD, 500), (TOKEN_SHOP, 20)]
+    assert [(getattr(c, "from").id, getattr(c, "from").count, c.to.id, c.to.count) for c in d.item_conversions] == [
+        (token, 3, TOKEN_SHOP, 30), (token, 2, TOKEN_SHOP, 20)]
 
 
 # --- shipments / exchanges -------------------------------------------------------------------------

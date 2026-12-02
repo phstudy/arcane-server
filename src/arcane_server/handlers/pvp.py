@@ -25,9 +25,12 @@ defender is shielded for 2 h (kothShieldMaxRank / kothShieldsCooldownSeconds). D
 
 PvP: matchmaking picks among the opponents whose PvP squad power is closest to the attacking squad's power
 (scaled up with the player's league). Score: gamedata pvpRank pointsForWin / pointsForLoss of the current league.
-Seasons: calendar months (UTC), the first from SEASON_EPOCH, cycling through gamedata pvpSeason rows (their rank
-rewards), as in 2023-07 .. 2024-04, when every season started on the 1st;
-weekly + season-end rewards go to the inbox.
+Seasons: calendar months (UTC), numbered from SEASON_EPOCH's month (negative before it: the game calendar starts
+2023-12-01, clock.py), cycling through gamedata pvpSeason rows (their rank rewards), as in 2023-07 .. 2024-04, when
+every season started on the 1st. The season at any game time contains it: the result screens of PvP and Friendly Brawl
+show their season part only while season_start_time <= now < season_end_time (tests/client_model.pvp_season_view).
+Weekly + season-end rewards go to the inbox; the season rolls over (`roll_season`) before the client sees the player
+(boot.player), so a new season's reset score shows from login on, not first on a battle result.
 
 Shapes (lobby, leaderboard, challenge start, battle start/result, pvp_lobby): as measured on the device.
 """
@@ -473,11 +476,17 @@ def _expire(session: Session, *rpc_names: str) -> None:
 # --- KOTH ladder --------------------------------------------------------------------------------------------
 
 
+def koth_shard_size(gd: Gamedata) -> int:
+    """Players in one tournament shard (the player included): constants.kothNumPlayersPerShard (10000). The original
+    put each player in a shard of at most this many; ours is the one shard, cut there."""
+    return int(gd.single("constants").get("kothNumPlayersPerShard") or 0)
+
+
 def koth_ladder(session: Session) -> list[pb.Player]:
-    """Opponents in ladder order (strongest defense first), the player excluded."""
+    """Opponents in ladder order (strongest defense first), the player excluded; the strongest that fit the shard."""
     gd = session.game.gamedata
     pool = opponents.rivals(session.game, session.public_id)
-    return sorted(pool, key=lambda p: (-defense_squad(gd, p).power, p.id))
+    return sorted(pool, key=lambda p: (-defense_squad(gd, p).power, p.id))[:koth_shard_size(gd) - 1]
 
 
 def my_koth_rank(player: pb.Player, ladder_len: int) -> int:
@@ -587,8 +596,8 @@ def _month_start(index: int) -> int:
 
 
 def season_index(now: int) -> int:
-    """The season at game time `now`."""
-    first, cur = datetime.fromtimestamp(SEASON_EPOCH, UTC), datetime.fromtimestamp(max(now, SEASON_EPOCH), UTC)
+    """The season (calendar month) containing game time `now`; negative before SEASON_EPOCH's month."""
+    first, cur = datetime.fromtimestamp(SEASON_EPOCH, UTC), datetime.fromtimestamp(now, UTC)
     return (cur.year - first.year) * 12 + cur.month - first.month
 
 
@@ -811,7 +820,8 @@ async def home_koth(session: Session, req: pb.HomeKothRequest) -> pb.HomeKothRes
     now = _now()
     state = koth_attempts(session, _load_state(session), now)
     _save_state(session, state)
-    rank = my_koth_rank(session.player, len(opponents.rivals(session.game, session.public_id)))
+    others = min(len(opponents.rivals(session.game, session.public_id)), koth_shard_size(session.game.gamedata) - 1)
+    rank = my_koth_rank(session.player, others)
     return pb.HomeKothResponse(current_rank=rank, attempts_remaining=state["attempts"],
                                attack_cooldown_end_time=state.get("cooldown_end", 0))
 
@@ -1000,11 +1010,16 @@ async def koth_battle_history(session: Session, req: pb.KothBattleHistoryRequest
 # --- RPCs: PvP ----------------------------------------------------------------------------------------------
 
 
-@rpc("pvp_lobby", pb.PvpLobbyRequest)
-async def pvp_lobby(session: Session, req: pb.PvpLobbyRequest) -> pb.PvpLobbyResponse:
+def roll_season(session: Session) -> None:
+    """Bring the player's PvP season up to date (season-end reset and rewards, weekly rewards) and keep it."""
     state = _load_state(session)
     roll_pvp(session, state, _now())
     _save_state(session, state)
+
+
+@rpc("pvp_lobby", pb.PvpLobbyRequest)
+async def pvp_lobby(session: Session, req: pb.PvpLobbyRequest) -> pb.PvpLobbyResponse:
+    roll_season(session)
     session.save()
     return live_content.pvp_lobby(_now())  # a PvP takeover's banners (content/live), else none
 

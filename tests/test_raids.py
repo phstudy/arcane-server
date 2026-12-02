@@ -1335,3 +1335,30 @@ async def test_browser_raid_without_unit_results_keeps_the_squad(battle_server, 
                                     units=[pb.UnitBattleResult(persistent_id=99, is_alive=True, health_percent=1.0)])
     end = await member.call("raid_battle_end", claim, pb.RaidBattleEndResponse)
     assert not [u for u in end.raid_status.unit_status if u.definition_id in start.units]
+
+
+async def test_titans_summary_selects_each_members_battle_and_the_leaders_target(member, server):
+    """The summary of a non-sequential raid in progress: player_battle_index is the battle the member last started
+    (while its titan lives; before any, the leader's), club_leader_battle_index the leader's (before any, the first
+    living battle). The client selects the first, flags the second, and BATTLE fights the selected one."""
+    game = _game(server)
+    attempt, _ = await _titans_attempt(member, game)
+    st = raids.load_state(game, CLUB_ID, raids.TITANS)
+    info = raids.RAIDS[raids.TITANS]
+    s = raids.raid_status(game, CLUB_ID, USER_ID, info, st, clubs.now_s())
+    assert (s.player_battle_index, s.club_leader_battle_index) == (0, 0)
+    assert clubs.club_leader(game, CLUB_ID) == USER_ID
+    end = await _battle(member, game, raids.TITANS, 0, attempt, 2, kill=False)
+    assert (end.raid_status.player_battle_index, end.raid_status.club_leader_battle_index) == (2, 2)
+    # a member who has not fought yet: the leader's target, selected and flagged
+    other = next(m.public_id for m in clubs.club_members(game, CLUB_ID) if m.public_id != USER_ID)
+    st = raids.load_state(game, CLUB_ID, raids.TITANS)
+    s = raids.raid_status(game, CLUB_ID, other, info, st, clubs.now_s())
+    assert (s.player_battle_index, s.club_leader_battle_index) == (2, 2)
+    # its titan down: both move to the first battle with a living titan
+    for e in st["enemies"]:
+        if e["bi"] in (0, 2):
+            e["hp"] = 0.0
+    raids.save_state(game, CLUB_ID, raids.TITANS, st)
+    s = raids.raid_status(game, CLUB_ID, USER_ID, info, raids.load_state(game, CLUB_ID, raids.TITANS), clubs.now_s())
+    assert (s.player_battle_index, s.club_leader_battle_index) == (1, 1)

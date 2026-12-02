@@ -225,10 +225,12 @@ def _add(delta: pb.InventoryDelta, item_id: int, count: int) -> None:
 
 
 def report_conversions(response: Message, conversions: list[pb.InventoryItemConversion]) -> None:
-    """Rewrite `response`'s InventoryDelta(s) for conversions made while handling it, as the client expects:
-    the delta that granted the tokens shows only the converted-to item plus an item_conversions entry. Extra items
-    no delta granted (held before) are reported on the outermost delta as a removal. Responses without an
-    InventoryDelta report nothing (the client reads the new counts with the player)."""
+    """Rewrite `response`'s InventoryDelta(s) for conversions made while handling it, as the official server did:
+    the delta that granted the tokens shows the converted-to item in place of the converted part plus an
+    item_conversions entry whose `to` equals that entry (the client matches a card to its conversion that way and
+    deals the conversion's `from`). A delta with several entries of the item (a pack's cards) converts them entry by
+    entry, in order. Extra items no delta granted (held before) are reported on the outermost delta as a removal.
+    Responses without an InventoryDelta report nothing (the client reads the new counts with the player)."""
     deltas = response_deltas(response)
     if not deltas:
         return
@@ -237,18 +239,30 @@ def report_conversions(response: Message, conversions: list[pb.InventoryItemConv
         per = dst.count // src.count
         left = src.count
         for d in deltas:
-            granted = next((it.count for it in d.items if it.id == src.id and it.count > 0), 0)
-            n = min(left, granted)
-            if n <= 0:
-                continue
-            _add(d, src.id, -n)
-            _add(d, dst.id, n * per)
-            d.item_conversions.add(**{"from": pb.InventoryItem(id=src.id, count=n)}, to=pb.InventoryItem(id=dst.id, count=n * per))
-            left -= n
-            if not left:
-                break
+            if left:
+                left = _convert_entries(d, src.id, dst.id, per, left)
         if left:
             d = deltas[0]
             _add(d, src.id, -left)
             _add(d, dst.id, left * per)
             d.item_conversions.add(**{"from": pb.InventoryItem(id=src.id, count=left)}, to=pb.InventoryItem(id=dst.id, count=left * per))
+
+
+def _convert_entries(delta: pb.InventoryDelta, src: int, dst: int, per: int, left: int) -> int:
+    """Converts up to `left` of `delta`'s grants of `src`, entry by entry: each converted part becomes a `dst` entry
+    right where it was. Returns what is left to convert."""
+    items: list[tuple[int, int]] = []
+    for it in delta.items:
+        if it.id != src or it.count <= 0 or not left:
+            items.append((it.id, it.count))
+            continue
+        n = min(left, it.count)
+        left -= n
+        if it.count > n:
+            items.append((src, it.count - n))
+        items.append((dst, n * per))
+        delta.item_conversions.add(**{"from": pb.InventoryItem(id=src, count=n)}, to=pb.InventoryItem(id=dst, count=n * per))
+    del delta.items[:]
+    for i, c in items:
+        delta.items.add(id=i, count=c)
+    return left

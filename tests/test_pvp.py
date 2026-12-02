@@ -97,6 +97,21 @@ async def test_koth_lobby_offers_players_above_me(client):
     assert home.home_koth.current_rank == 51 and home.home_koth.attempts_remaining == 5
 
 
+async def test_koth_ladder_is_one_shard(client, monkeypatch):
+    """A tournament shard holds constants.kothNumPlayersPerShard players (10000), the player included: a ladder with
+    more rivals keeps the strongest that fit, and a newcomer starts at the shard's last rank. Shown with a shard of
+    20 (the test ladder has 50 rivals)."""
+    gd = game(client).gamedata
+    assert pvp.koth_shard_size(gd) == 10000
+    monkeypatch.setattr(pvp, "koth_shard_size", lambda gd: 20)
+    lobby = await client.call("koth_lobby", pb.KothLobbyRequest(), pb.KothLobbyResponse)
+    assert lobby.player_rank == 20
+    board = await client.call("leaderboard", pb.PlayerLeaderboardRequest(type=pb.KOTH_a52e), pb.PlayerLeaderboardResponse)
+    assert [e.current_score for e in board.entries] == list(range(1, 21))
+    home = await client.call("home", pb.HomeRequest(home_koth={}), pb.HomeResponse)
+    assert home.home_koth.current_rank == 20
+
+
 async def test_koth_win_takes_the_opponents_rank(client):
     lobby = await client.call("koth_lobby", pb.KothLobbyRequest(), pb.KothLobbyResponse)
     res = await koth_start(client, lobby, 0)

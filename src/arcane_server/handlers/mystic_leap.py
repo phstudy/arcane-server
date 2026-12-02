@@ -20,16 +20,20 @@ Reconstructed:
   the stamps (stamps.original_usd): the first three $9.99 / $19.99 / $29.99; of the 2024-01 three (prices not
   known), Zero to Hero $14.99 and the Snow White dwarfs $19.99 (estimates). Big Hero 6 has no price: USD_FALLBACK
   ($19.99, the first three's middle price). One purchase per bundle per appearance.
-- Schedule: all six bundles are on sale for WINDOW (30 days, the first run) every PERIOD from EPOCH (the
-  launch); runs in the game: 2023-12-15, 2024-01-17..22, 2024-03.
+- Schedule: all six bundles are on sale every year on the game's three runs (SALES, game calendar, Pacific, as
+  login_calendars maps its dated calendars): 12-15 for 30 days (the launch run, 29d 17h left on launch morning),
+  01-17..22 (INBOX_EVENT_202401_MYSTIC_LEAP_BODY "January 17 - 22") and 03-08..31
+  (INBOX_EVENT_202403_MYSTIC_LEAP_BODY "March 08 - 31").
 - Upgrade per stat: level -> max(level, 70), rarity -> max(rarity, 7), gear tier -> max(tier, 8) (a raised tier
   starts with no gear equipped, as after a tier-up), each ability -> max(level, min(4, its max level)) once
   unlocked; a character not owned is unlocked at those values.
+- Mail: the January run's own (INBOX_EVENT_202401_MYSTIC_LEAP_*) is in the inbox while it runs (feature_mail).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 import hashlib
 from typing import TYPE_CHECKING
 
@@ -42,9 +46,24 @@ if TYPE_CHECKING:
     from arcane_server.gamedata import Gamedata
 
 DAY = 86400
-EPOCH = 1702656000  # 2023-12-15 16:00 UTC (08:00 PST), the launch
-WINDOW = 30 * DAY  # 29d 17h left on launch morning
-PERIOD = 42 * DAY
+TZ = "America/Los_Angeles"
+
+
+@dataclass(frozen=True)
+class Sale:
+    month: int
+    day: int
+    days: int
+    # the client's mail announcing the run (subject, body), in the inbox while it runs (feature_mail); None: not sent
+    # (a text whose sending date is not known). Every run states it.
+    mail: tuple[str, str] | None
+
+
+# The game's runs, repeated every year: launch 2023-12-15 (29d 17h left on launch morning), the two mails'
+# "January 17 - 22" and "March 08 - 31" (2024).
+SALES = (Sale(12, 15, 30, None),
+         Sale(1, 17, 6, ("INBOX_EVENT_202401_MYSTIC_LEAP_SUBJECT", "INBOX_EVENT_202401_MYSTIC_LEAP_BODY")),
+         Sale(3, 8, 24, None))
 GEMS = 31
 USD_FALLBACK = 19.99  # Big Hero 6, the only bundle without a known price: the first three's middle price
 LEVEL, RARITY, GEAR_TIER, ABILITY = 70, 7, 8, 4
@@ -96,12 +115,16 @@ def _now() -> int:
     return clock.now()
 
 
+def sale_window(year: int, sale: Sale) -> tuple[int, int]:
+    """(start, end) game time of `sale`'s run in `year`: from midnight (Pacific) of its first day."""
+    first = datetime(year, sale.month, sale.day, tzinfo=clock.zone(TZ))
+    return int(first.timestamp()), int((first + timedelta(days=sale.days)).timestamp())
+
+
 def window(now: int) -> tuple[int, int] | None:
     """(start, end) of the sale running at game time `now`, or None (start is the sale's key)."""
-    g = now
-    n = (g - EPOCH) // PERIOD
-    start = EPOCH + n * PERIOD
-    return (start, start + WINDOW) if start <= g < start + WINDOW else None
+    year = datetime.fromtimestamp(now, clock.zone(TZ)).year
+    return next((w for y in (year - 1, year) for s in SALES for w in (sale_window(y, s),) if w[0] <= now < w[1]), None)
 
 
 def price(gd: Gamedata, b: Bundle) -> int:
@@ -256,3 +279,25 @@ def content_problems(game: Game) -> list[str]:
     if len(BY_ID) != len(BUNDLES):
         problems.append("Mystic Leap: duplicate bundle ids")
     return problems
+
+
+# --- mail ------------------------------------------------------------------------------------------------------
+
+
+def _due_mail(session: Session, now: int) -> list:
+    """feature_mail source: the mail of the run on sale at game time `now`, until it ends."""
+    from arcane_server.handlers.feature_mail import Mail
+
+    year = datetime.fromtimestamp(now, clock.zone(TZ)).year
+    return [Mail(f"mystic_leap:{w[0]}", *s.mail, w[1]) for y in (year - 1, year) for s in SALES
+            if s.mail is not None for w in (sale_window(y, s),) if w[0] <= now < w[1]]
+
+
+def _register_mail() -> None:
+    from arcane_server.handlers import feature_mail
+
+    feature_mail.register("mystic_leap", _due_mail, lambda game: [(*s.mail, 0) for s in SALES if s.mail is not None],
+                          feature="MAGIC_LEAP")
+
+
+_register_mail()

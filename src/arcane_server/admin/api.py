@@ -380,7 +380,8 @@ async def import_preview(request: web.Request) -> web.Response:
 @authed
 async def import_players(request: web.Request) -> web.Response:
     """multipart: file, player_id (or all=1), replace=1 (update existing accounts by the merge rule,
-    account_merge.py). Updating an online player is refused."""
+    account_merge.py), newest=1 (the source counts as taken now: its values win over the stored account's, as an
+    edit of the account made just now; else its own time decides). Updating an online player is refused."""
     game = _game(request)
     name, raw, fields = await _upload(request)
     all_players = fields.get("all") == "1"
@@ -389,6 +390,8 @@ async def import_players(request: web.Request) -> web.Response:
         players = accounts.read_snapshots_bytes(name, raw, fields.get("player_id") or None, all_players)
     except accounts.ImportProblem as e:
         raise _bad(str(e)) from e
+    if fields.get("newest") == "1":  # a source of unknown time counts as newest (accounts.import_players)
+        players = [dataclasses.replace(s, taken_at=None) for s in players]
     online = [s.player.id for s in players if game.is_online(s.player.id) and replace]
     if online:
         raise _bad(f"online now, ask them to close the game first: {', '.join(online)}", 409)

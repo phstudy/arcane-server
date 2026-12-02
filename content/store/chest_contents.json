@@ -1,0 +1,169 @@
+{
+  "additions": [
+    {
+      "store_item": "3309902812474494",
+      "items": [
+        {
+          "item_id": "5606889189011174",
+          "count_min": 8,
+          "count_max": 50
+        },
+        {
+          "item_id": "6018093933372913",
+          "count_min": 8,
+          "count_max": 25
+        },
+        {
+          "item_id": "4911089388896772",
+          "count_min": 8,
+          "count_max": 50
+        },
+        {
+          "item_id": "3701439685483050",
+          "count_min": 8,
+          "count_max": 80
+        },
+        {
+          "item_id": "3667785639961457",
+          "count_min": 8,
+          "count_max": 50
+        },
+        {
+          "item_id": "5476035722286987",
+          "count_min": 8,
+          "count_max": 80
+        },
+        {
+          "item_id": "5614735748277961",
+          "count_min": 8,
+          "count_max": 80
+        },
+        {
+          "item_id": "808484502015156",
+          "count_min": 8,
+          "count_max": 80
+        },
+        {
+          "item_id": "1400321270330093",
+          "count_min": 8,
+          "count_max": 50
+        },
+        {
+          "item_id": "6388673882979642",
+          "count_min": 8,
+          "count_max": 50
+        },
+        {
+          "item_id": "1534600534653696",
+          "count_min": 8,
+          "count_max": 25
+        },
+        {
+          "item_id": "8978118799990747",
+          "count_min": 8,
+          "count_max": 25
+        },
+        {
+          "item_id": "4117993560401404",
+          "count_min": 8,
+          "count_max": 50
+        },
+        {
+          "item_id": "3165369057378413",
+          "count_min": 8,
+          "count_max": 50
+        },
+        {
+          "item_id": "7097617494817385",
+          "count_min": 8,
+          "count_max": 25
+        },
+        {
+          "item_id": "5750479545619797",
+          "count_min": 8,
+          "count_max": 50
+        },
+        {
+          "item_id": "6216505969050057",
+          "count_min": 8,
+          "count_max": 80
+        }
+      ]
+    },
+    {
+      "store_item": "8385063680933832",
+      "items": [
+        {
+          "item_id": "5606889189011174",
+          "count_min": 1,
+          "count_max": 1
+        },
+        {
+          "item_id": "6018093933372913",
+          "count_min": 1,
+          "count_max": 1
+        },
+        {
+          "item_id": "4911089388896772",
+          "count_min": 1,
+          "count_max": 1
+        },
+        {
+          "item_id": "1400321270330093",
+          "count_min": 1,
+          "count_max": 1
+        },
+        {
+          "item_id": "6388673882979642",
+          "count_min": 1,
+          "count_max": 1
+        },
+        {
+          "item_id": "1746409571347969",
+          "count_min": 1,
+          "count_max": 1
+        },
+        {
+          "item_id": "8978118799990747",
+          "count_min": 1,
+          "count_max": 1
+        },
+        {
+          "item_id": "4871798268110196",
+          "count_min": 1,
+          "count_max": 1
+        },
+        {
+          "item_id": "4117993560401404",
+          "count_min": 1,
+          "count_max": 1
+        },
+        {
+          "item_id": "3165369057378413",
+          "count_min": 1,
+          "count_max": 1
+        },
+        {
+          "item_id": "7097617494817385",
+          "count_min": 1,
+          "count_max": 1
+        },
+        {
+          "item_id": "1942856513969530",
+          "count_min": 1,
+          "count_max": 1
+        },
+        {
+          "item_id": "5750479545619797",
+          "count_min": 1,
+          "count_max": 1
+        },
+        {
+          "item_id": "6216505969050057",
+          "count_min": 1,
+          "count_max": 1
+        }
+      ]
+    }
+  ]
+}

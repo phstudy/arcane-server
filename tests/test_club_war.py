@@ -233,7 +233,13 @@ async def test_simulation_and_rewards(member, server):
     env = await member.call_raw("club_war_open_reward", pb.ClubWarOpenRewardRequest(id=chest.id))
     assert env.response_code == pb.PLAYER_ALREADY_CLAIMED_CLUB_REWARD
     tiers = await member.call("club_war_tiered_rewards", pb.ClubWarTierRewardsRequest(), pb.ClubWarTierRewardsResponse)
-    assert [t.rank for t in tiers.club_war_rank_rewards] == [1, 2]
+    _assert_tiers_as_the_client_groups_them(tiers, places=2)
+    # the opened chest holds its kind's items at the club's place and power tier
+    st = cw._load(game, cid)
+    team = cw.team_of(st, cid)
+    tier = cw._current_rewards(st, team)["tier"]
+    assert tier == cw.power_tier(cw._power_score(game, st, team))
+    assert {(i.id, i.count) for i in opened.reward.items} == set(cw._chest_items(chest_kind(opened), rw.place, tier))
     # after the war ends the next one starts in BATTLE; the old rewards stay visible
     st = cw._load(game, cid)
     st["start"] -= offs[-1]
@@ -794,3 +800,31 @@ async def test_browser_club_war_battle_without_unit_results_keeps_the_defenders(
     await member.call("club_war_battle_result", pb.ClubWarBattleResultRequest(battle_id=battle_id, units=[
         pb.UnitBattleResult(persistent_id=enemy[0], is_alive=True, health_percent=0.01)]), pb.ClubWarBattleResultResponse)
     assert cw._load(game, HOME_CLUB)["defenses"][alive[0]["id"]]["health"] == before
+
+
+def chest_kind(opened: pb.ClubWarOpenRewardResponse) -> str:
+    return next(k for k, (name, _, _) in cw.CHESTS.items() if name == opened.reward.name_key)
+
+
+def _assert_tiers_as_the_client_groups_them(tiers: pb.ClubWarTierRewardsResponse, places: int) -> None:
+    """The client splits the entries in thirds (1st, 2nd, 3rd place; each third a tier per entry, ascending power
+    ceilings, the previous ceiling + 1 its floor) and shows no tier with fewer than 3 entries."""
+    rows = list(tiers.club_war_rank_rewards)
+    n = len(rows) // 3
+    assert len(rows) == 3 * n and n == len(cw.POWER_TIERS)
+    for rank in (1, 2, 3):
+        third = rows[(rank - 1) * n:rank * n]
+        assert {t.rank for t in third} == {rank}
+        assert [t.tier_powerscore for t in third] == list(cw.POWER_TIERS)
+        for tier, t in enumerate(third):
+            place = min(rank, places)
+            assert {(r.item_id, r.count_min, r.count_max) for r in t.reward_ranges} == {
+                (i, lo, hi) for (i, lo), (_, hi) in zip(cw._chest_items("fill", place, tier),
+                                                       cw._chest_items("epic", place, tier))}
+    # a higher tier holds more
+    assert rows[n - 1].reward_ranges[0].count_max > rows[0].reward_ranges[0].count_max
+
+
+def test_power_tier_bounds():
+    assert cw.power_tier(0) == 0 and cw.power_tier(499_999) == 0 and cw.power_tier(500_000) == 1
+    assert cw.power_tier(3_000_000) == len(cw.POWER_TIERS) - 1 and cw.power_tier(2**40) == len(cw.POWER_TIERS) - 1

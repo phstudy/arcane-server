@@ -1023,3 +1023,27 @@ async def test_elite_node_token_drops_a_third_of_the_time(client, monkeypatch, r
     res = await client.call("instant_battle", pb.InstantBattleRequest(campaign_identifier=hard, num_battles=1),
                             pb.InstantBattleResponse)
     assert (token in delta_map(res.inventory_delta)) is dropped
+
+
+def test_battles_drop_the_gamedata_character_token():
+    """Every battle whose gamedata names a character token (monteCarloItem) drops it, also where the content's node
+    preview names another character's token (24 elite battles, whose tokens were reassigned later)."""
+    gd = Gamedata(load_settings().gamedata_json)
+    tokens = {int(i["id"]) for i in gd.table("inventoryItem") if i.get("type") == "UNIT_PROMOTION_MATERIAL"}
+    replaced = 0
+    for camp in gd.table("campaign"):
+        for mi, m in enumerate(camp.get("maps") or []):
+            for ni, n in enumerate(m.get("nodes") or []):
+                for bi, b in enumerate(n.get("battles") or []):
+                    mc = int(b.get("monteCarloItem") or 0)
+                    ident = (camp["id"], mi, ni, bi)
+                    if mc not in tokens:
+                        continue
+                    loot = c.node_loot(gd, ident)
+                    assert any(r.item_id == mc and not r.guaranteed for r in loot), ident
+                    node = c.original_node(gd, ident)
+                    if node is not None and not any(r.item_id == mc for r in node.possible_reward_ranges):
+                        replaced += 1
+                        assert len(loot) == len(node.possible_reward_ranges)
+                        assert camp.get("campaignType") == "HARD"
+    assert replaced == 24

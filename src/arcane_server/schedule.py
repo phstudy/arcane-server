@@ -165,7 +165,7 @@ def contests_source(game: "Game", lo: int, hi: int) -> list[Item]:
     from arcane_server.handlers import leaderboards as lb
 
     out = []
-    for r in lb.runs(game, hi, since=lo):
+    for r in lb.runs_between(game, lo, hi):
         k = r.kind
         out.append(Item("contest", f"contest:{k.key}:{r.start}", f"LCA_{k.text_key or k.key}_NAME",
                         r.start, r.end, desc=f"LCA_{k.key}_DESC", image=k.meta))

@@ -2,6 +2,8 @@
  "club_war_princess_category": "UNIT_CATEGORY_DISNEY_PRINCESS",
  "anniversary_expedition_name": "BONUS_LOOT_CLUBEXPEDITION_DSA_ANNIVERSARY_NAME",
  "anniversary_expedition_desc": "BONUS_LOOT_CLUBEXPEDITION_DSA_ANNIVERSARY_DESC",
+ "anniversary_expedition_mail_subject": "INBOX_EVENT_202303_DSA_ANNIVERSARY_EXPEDITION_SUBJECT",
+ "anniversary_expedition_mail_body": "INBOX_EVENT_202303_DSA_ANNIVERSARY_EXPEDITION_BODY",
  "anniversary_character_pack_name": "STORE_ITEM_DSAANNIVERSARY_CHARACTERPACK_NAME",
  "anniversary_character_pack_subtitle": "STORE_ITEM_DSAANNIVERSARY_CHARACTERPACK_SUBTITLE",
  "anniversary_character_pack_art": "store_chest_2x_dsa_anniversary_third/chest_2x_dsa_anniversary_third",

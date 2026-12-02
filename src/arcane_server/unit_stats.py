@@ -7,6 +7,7 @@ Stat formula (as the client computes it), per stat `k` of a unit at rarity `r`,
 level `L`, gear tier `gt` (1-based):
 
     base[k]                                             unit.baseStats
+  + rarityProgression[r-1][k]                           (that row only; the sum is "base" below)
   + base[k] * f32(f32(bm * growth[k]) * (L - 1))         statProgressionTable.growthAtRarity[r-1]
                                                          (offense/defense/health only; bm = baseMultiplier)
   + sum of every slot of gear tiers 1 .. gt-1            gearTiers[t].slot[i] -> gearSlotTable value
@@ -188,7 +189,11 @@ class UnitRules:
         udef = self.unit_def(unit.definition_id)
         if udef is None:
             raise KeyError(f"unknown unit {unit.definition_id}")
-        base = udef["baseStats"]
+        # the unit's own row of rarityProgression (not a running sum) adds to its base stats; level growth then
+        # multiplies that sum
+        stars = udef.get("rarityProgression") or []
+        star_row = stars[unit.rarity - 1] if 1 <= unit.rarity <= len(stars) else {}
+        base = {k: udef["baseStats"].get(k, 0) + star_row.get(k, 0) for k in STAT_FIELDS}
         out = {k: float(base.get(k, 0)) for k in STAT_FIELDS}
         bonus = dict.fromkeys(STAT_FIELDS, 0.0)
 

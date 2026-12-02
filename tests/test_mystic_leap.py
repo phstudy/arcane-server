@@ -11,8 +11,8 @@ from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.unit_stats import rules_for
 
 GEMS = 31
-ON_SALE = ml.EPOCH + 10 * ml.PERIOD + 3600
-OFF_SALE = ml.EPOCH + 10 * ml.PERIOD + ml.WINDOW + 3600
+ON_SALE = ml.sale_window(2025, ml.Sale(3, 8, 24, None))[0] + 3600
+OFF_SALE = ml.sale_window(2025, ml.Sale(3, 8, 24, None))[1] + 3600
 VILLAINS = next(b for b in ml.BUNDLES if b.key == "KINGDOM_VILLAINS")
 
 
@@ -41,7 +41,7 @@ def test_original_prices():
     usd = {b.key: b.usd for b in ml.BUNDLES}
     assert (usd["KINGDOM_VILLAINS"], usd["PECULIAR_PARTY"], usd["INTERSTELLAR"]) == (9.99, 19.99, 29.99)
     assert (usd["ZEROTOHERO"], usd["MINERS"], usd["BH6"]) == (14.99, 19.99, 19.99)
-    assert ml.WINDOW == 30 * 86400  # 29d 17h left on launch morning
+    assert ml.SALES[0] == ml.Sale(12, 15, 30, None)  # launched 2023-12-15, 29d 17h left on launch morning
 
 
 def test_price_is_the_tokens_to_seven_stars(client):
@@ -64,8 +64,30 @@ def test_price_is_the_tokens_to_seven_stars(client):
 
 
 def test_sale_window():
-    assert ml.window(ON_SALE) == (ml.EPOCH + 10 * ml.PERIOD, ml.EPOCH + 10 * ml.PERIOD + ml.WINDOW)
+    assert ml.window(ON_SALE) == ml.sale_window(2025, ml.Sale(3, 8, 24, None))
     assert ml.window(OFF_SALE) is None
+
+
+def _pacific(*ymd_h) -> int:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    return int(datetime(*ymd_h, tzinfo=ZoneInfo("America/Los_Angeles")).timestamp())
+
+
+@pytest.mark.parametrize("year", [2024, 2026, 2031])
+def test_sales_run_on_the_originals_dates_every_year(year):
+    """The original's three runs (game calendar, Pacific), every year: launch 12-15 for 30 days (video), the mails'
+    "January 17 - 22" (INBOX_EVENT_202401_MYSTIC_LEAP_BODY) and "March 08 - 31" (INBOX_EVENT_202403_...). It used to
+    be 30 days every 6 weeks from the launch."""
+    y = year
+    assert ml.window(_pacific(y, 1, 17, 0)) == (_pacific(y, 1, 17), _pacific(y, 1, 23))
+    assert ml.window(_pacific(y, 1, 22, 23)) == (_pacific(y, 1, 17), _pacific(y, 1, 23))
+    assert ml.window(_pacific(y, 3, 8, 0)) == ml.window(_pacific(y, 3, 31, 23)) == (_pacific(y, 3, 8), _pacific(y, 4, 1))
+    assert ml.window(_pacific(y, 12, 15, 0)) == (_pacific(y, 12, 15), _pacific(y + 1, 1, 14))
+    assert ml.window(_pacific(y + 1, 1, 13, 23)) == (_pacific(y, 12, 15), _pacific(y + 1, 1, 14))
+    for off in ((1, 14), (1, 16), (1, 23), (2, 20), (3, 7), (4, 1), (6, 15), (9, 1), (12, 14)):
+        assert ml.window(_pacific(y, *off, 12)) is None, off
 
 
 async def test_store_tab_needs_level_70_and_the_sale(client, clock):

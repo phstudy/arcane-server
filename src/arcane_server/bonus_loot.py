@@ -33,6 +33,10 @@ Texts: the client's only gear text (BONUS_LOOT_2XDROPGEAR_*) names a 3x drop, so
 2x gear days show the generic title and description (BONUS_LOOT_GENERIC_*). No text exists for a gold bonus: gold
 days show the gold coin name and BONUS_LOOT_ACTIVE_LABEL. Valentine's uses BONUS_LOOT_2XDROP_202402_VALENTINE_NAME.
 Only campaigns with at least one boosted node are listed.
+
+The client's mail announcing a drop (Celebration.mail: the September 2023 festival 9/05, Onward and Big Hero 6 9/07,
+Minnie 1/22) is in the inbox that day (feature_mail); the other drops' mails are not sent (when they were sent is not
+known).
 """
 
 from __future__ import annotations
@@ -128,20 +132,27 @@ class Celebration:
     day: int  # one game-calendar day, every year
     kind: Kind
     campaigns: tuple[int, ...]
+    mail: tuple[str, str] | None
 
 
+def _mail(prefix: str) -> tuple[str, str]:
+    return prefix + "_SUBJECT", prefix + "_BODY"
+
+
+# mail: the client's mail announcing the drop (subject, body), in the inbox on its day (feature_mail); None: not sent
+# (a text whose sending date is not known). Every celebration states it.
 CELEBRATIONS: tuple[Celebration, ...] = (
-    Celebration(1, 22, MINNIE_3X, (GRAND_CAMPAIGN, HERO_ELITE_CAMPAIGN)),
-    Celebration(5, 13, MOTHERS_DAY, ADVENTURE_TOKEN_CAMPAIGNS),
-    Celebration(6, 18, FATHERS_DAY, ADVENTURE_TOKEN_CAMPAIGNS),
-    Celebration(6, 26, STITCH_DAY, (STITCH_CAMPAIGN,)),
-    Celebration(8, 10, PAW_CATS, ADVENTURE_TOKEN_CAMPAIGNS),
-    Celebration(8, 24, PAW_DOGS, ADVENTURE_TOKEN_CAMPAIGNS),
-    Celebration(9, 5, SEPTEMBER_FEST_2023, ADVENTURE_TOKEN_CAMPAIGNS),
-    Celebration(9, 7, ONWARD, (ONWARD_CAMPAIGN,)),
-    Celebration(9, 7, BIG_HERO_6, ADVENTURE_TOKEN_CAMPAIGNS),
-    Celebration(9, 14, TOY_STORY, ADVENTURE_TOKEN_CAMPAIGNS),
-    Celebration(9, 18, INCREDIBLES, ADVENTURE_TOKEN_CAMPAIGNS),
+    Celebration(1, 22, MINNIE_3X, (GRAND_CAMPAIGN, HERO_ELITE_CAMPAIGN), _mail("INBOX_EVENT_202401_3XDROP_MINNIE")),
+    Celebration(5, 13, MOTHERS_DAY, ADVENTURE_TOKEN_CAMPAIGNS, None),
+    Celebration(6, 18, FATHERS_DAY, ADVENTURE_TOKEN_CAMPAIGNS, None),
+    Celebration(6, 26, STITCH_DAY, (STITCH_CAMPAIGN,), None),
+    Celebration(8, 10, PAW_CATS, ADVENTURE_TOKEN_CAMPAIGNS, None),
+    Celebration(8, 24, PAW_DOGS, ADVENTURE_TOKEN_CAMPAIGNS, None),
+    Celebration(9, 5, SEPTEMBER_FEST_2023, ADVENTURE_TOKEN_CAMPAIGNS, _mail("INBOX_EVENT_202309_PIXARFEST_2XDROP")),
+    Celebration(9, 7, ONWARD, (ONWARD_CAMPAIGN,), _mail("INBOX_EVENT_202309_PIXARFEST_ONWARD_2XDROP")),
+    Celebration(9, 7, BIG_HERO_6, ADVENTURE_TOKEN_CAMPAIGNS, _mail("INBOX_EVENT_202309_BH6_2XDROP")),
+    Celebration(9, 14, TOY_STORY, ADVENTURE_TOKEN_CAMPAIGNS, None),
+    Celebration(9, 18, INCREDIBLES, ADVENTURE_TOKEN_CAMPAIGNS, None),
 )
 
 
@@ -265,3 +276,26 @@ def content_problems(game) -> list[str]:
         elif not any(_boosted_campaign(gd, cid, c.kind) for cid in c.campaigns):
             problems.append(f"bonus loot {c.kind.title_key}: no node of {c.campaigns} drops its tokens")
     return problems
+
+
+# --- mail ------------------------------------------------------------------------------------------------------
+
+
+def _due_mail(session, now: int) -> list:
+    """feature_mail source: the mail of each celebration drop running today, until the day ends."""
+    from arcane_server.handlers.feature_mail import Mail
+
+    day, end = _today(now)
+    return [Mail(f"bonus_loot:{c.kind.title_key}:{_midnight(day)}", *c.mail, end) for c in CELEBRATIONS
+            if c.mail is not None and (c.month, c.day) == (day.month, day.day)]
+
+
+def _register_mail() -> None:
+    from arcane_server.handlers import feature_mail
+
+    feature_mail.register("bonus_loot", _due_mail,
+                          lambda game: [(*c.mail, 0) for c in CELEBRATIONS if c.mail is not None],
+                          feature="BONUS_LOOT_UI")
+
+
+_register_mail()

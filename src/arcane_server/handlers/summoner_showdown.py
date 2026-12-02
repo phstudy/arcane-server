@@ -81,7 +81,8 @@ SEASON_LC_BASE = 9_120_000_000_000_000
 ROUND_TABLE_BASE = 9_130_000_000_000_000
 SEASON_TABLE_BASE = 9_140_000_000_000_000
 
-# Schedule: the first season served is the one of 2024-01 (the client's localization ends with 2024-02).
+# Schedule: season 0 is the one of 2024-01 (the client's localization ends with 2024-02); earlier months have
+# negative indices (the game calendar starts 2023-12-01, clock.py: the 2023-12 rounds 12/8 .. 12/29).
 EPOCH_YEAR, EPOCH_MONTH = 2024, 1
 BATTLE_PHASE_START = (7, 30)  # PT; the battle phase runs 7:30 AM - midnight PT (round info texts)
 
@@ -320,14 +321,14 @@ def round_at(toggles, index: int) -> Round:
 def _index_near(toggles, now: int) -> int:
     months = (datetime.fromtimestamp(now, zone(PT)).year - EPOCH_YEAR) * 12 + \
         datetime.fromtimestamp(now, zone(PT)).month - EPOCH_MONTH
-    return max(0, months * ROUNDS_PER_SEASON)
+    return months * ROUNDS_PER_SEASON
 
 
 def rounds_at(toggles, now: int) -> list[Round]:
     """Rounds visible at `now`: in preview, running, or in their celebration (rank rewards to claim)."""
     i = _index_near(toggles, now)
     out = []
-    for k in range(max(0, i - ROUNDS_PER_SEASON - 1), i + ROUNDS_PER_SEASON + 2):
+    for k in range(i - ROUNDS_PER_SEASON - 1, i + ROUNDS_PER_SEASON + 2):
         r = round_at(toggles, k)
         if r.start - PREVIEW_S <= now < r.end + CELEBRATION_S:
             out.append(r)
@@ -337,7 +338,7 @@ def rounds_at(toggles, now: int) -> list[Round]:
 def rounds_between(toggles, lo: int, hi: int) -> list[Round]:
     """Rounds running at some point in game time [lo, hi) (the news page's schedule)."""
     out = []
-    for k in range(max(0, _index_near(toggles, lo) - ROUNDS_PER_SEASON - 1), 1 << 30):
+    for k in range(_index_near(toggles, lo) - ROUNDS_PER_SEASON - 1, 1 << 30):
         r = round_at(toggles, k)
         if r.start >= hi:
             break
@@ -1351,7 +1352,7 @@ def _season_mail(session: Session, now: int) -> list:
 
     toggles, out = session.game.settings.toggles, []
     month = _index_near(toggles, now) // ROUNDS_PER_SEASON
-    for i in range(max(0, month - 1), month + 2):
+    for i in range(month - 1, month + 2):
         season = round_at(toggles, i * ROUNDS_PER_SEASON).season()
         if season.code in SEASON_MAIL_WITHOUT:
             continue

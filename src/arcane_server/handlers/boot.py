@@ -7,7 +7,7 @@ from __future__ import annotations
 
 
 from arcane_server import clock
-from arcane_server.handlers import clubs
+from arcane_server.handlers import clubs, pvp
 from arcane_server.handlers.home import roll_daily_login, roll_login_calendars, roll_streaks
 from arcane_server.handlers.inbox_store import refresh_daily_activities
 from arcane_server.proto import serverproto_pb2 as pb
@@ -22,6 +22,7 @@ async def player(session: Session, req: pb.PlayerRequest) -> pb.PlayerResponse:
     roll_streaks(session, now)
     roll_login_calendars(session, now)
     refresh_daily_activities(session)
+    pvp.roll_season(session)  # a new PvP season's reset score, as the lobby and home read it from Player.pvp_score
     clubs.ensure_membership(session.game, session.player)
     session.save()
     res = pb.PlayerResponse(sync_time=now)

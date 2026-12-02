@@ -89,7 +89,8 @@ def content_checks() -> tuple[Check, ...]:
     """CONTENT_CHECKS (built on first use: the handlers import most of the server)."""
     from arcane_server import game as game_rules
     from arcane_server import (
-        bonus_loot, content_data, content_enemies, email_connect, live_content, map_chests, news_i18n, required_parts, summons,
+        bonus_loot, content_data, content_enemies, email_connect, item_sources, live_content, map_chests, news_i18n,
+        required_parts, summons,
         video_waves,
     )
     from arcane_server.handlers import (
@@ -116,7 +117,8 @@ def content_checks() -> tuple[Check, ...]:
               lambda g: feature_mail.content_problems(g) + pvp.mail_problems(g.gamedata) + passport.mail_problems(g)),
         Check("achievements", "achievements (content/live/achievements.json) use unknown kinds",
               lambda g: inbox_store.achievement_problems()),
-        Check("store", "content store items (content/store/event_store.json) do not resolve", inbox_store.content_problems),
+        Check("store", "content store items (content/store/event_store.json, chest_contents.json) do not resolve",
+              lambda g: inbox_store.content_problems(g) + inbox_store.chest_problems(g)),
         Check("required_parts", "a mode instance lacks a part the client shows or needs (required_parts.PARTS)",
               required_parts.problems),
         Check("video_waves", "battle waves (content/campaigns, content/events) do not resolve", video_waves.content_problems),
@@ -140,6 +142,8 @@ def content_checks() -> tuple[Check, ...]:
               email_connect.content_problems),
         Check("news_i18n", "News page messages (news_i18n.MESSAGES) are incomplete", lambda g: news_i18n.problems()),
         Check("club_quests", "club quests (handlers/club_quests.py) reference missing content", club_quests.content_problems),
+        Check("item_sources", "a reward system is not in the one list of item sources (item_sources.py)",
+              item_sources.problems),
         Check("calendars_stamps", "login calendars / stamp cards (handlers/login_calendars.py, stamps.py) reference missing content",
               lambda g: login_calendars.content_problems(g) + stamps.content_problems(g)),
     )

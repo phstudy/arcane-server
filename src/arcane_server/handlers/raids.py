@@ -76,7 +76,8 @@ State (arcane_server.handlers.clubs kv store, JSON):
                                           (per attempt)
   scope=<player id>, key="raid_tickets"   raid tickets the player earned today (daily limit)
   scope=<club id>, key="raid_ticket_income" when the server-played members' ticket income was last added
-  scope=<player id>, key="raid_rewards"   the player's pending reward chests
+  scope=<player id>, key="raid_rewards"   the player's pending reward chests: [{id, raid, tier, granted (game time
+                                          of the win)}], dropped raidConstants.raidRewardDurationDays after it
   scope=<club id>, key="raid_victory_points"  the club's raid leaderboard score: {raid id: victory points of the tiers
                                           it completed this month, "month": "YYYY-MM" (Pacific, game calendar)}
                                           (the old damage-based "raid_score" is no longer read)
@@ -284,12 +285,6 @@ class RaidInfo:
     # (STANDARD) or per battle (NON_SEQUENTIAL), on every tier. Ursula's phase 4 title key says HEROIC, but Big Ursula
     # is fought on every tier (estimate), so it is shown on every tier too.
     phases: tuple[str, ...] = ()
-    # The raid complete cinematic before the reward chest (the client shows the scene, then the cinematic in it, and
-    # skips it when either is empty): the final boss's defeat, in the scene of the battle's last phase. Only Ursula
-    # and Genie Jafar have one in the client (cin_raid_*_defeat; no Titans one).
-    reward_cinematic: str = ""
-    reward_cinematic_environment: str = ""
-
     def spec(self, tier: int) -> TierSpec:
         return self.tier_specs[tier]
 
@@ -313,10 +308,7 @@ RAIDS: dict[int, RaidInfo] = {
                      # of it). The heroic battles of early 2021 and 2023 carry those numbers, so the
                      # heroic was raised to tier 5's later; whether tier 5 changed with it is not known.
                      original_tiers=frozenset({4}),
-                     phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03", "HEROIC_PHASE_04"),
-                     # Big Ursula's defeat (the heroic battle's exit cinematic), in her phase-4 scene
-                     reward_cinematic="cin_raid_ursula_big_defeat/raid_ursula_big_defeat",
-                     reward_cinematic_environment="env_ursula_battle/env_ursula_battle"),
+                     phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03", "HEROIC_PHASE_04")),
     TITANS: RaidInfo(TITANS, "TITAN", pb.NON_SEQUENTIAL, 5, 2945256041493145, 2114813040219031, 107735340224581, TITAN_XP_DIVISORS, 4,
                      "raids_titans/raid_titans_banner", "raids_titans/titans_homescreen",
                      "env_mount_olympus_lobby/env_mount_olympus_lobby", "icons_inventory_currency/raid_titans_xp",
@@ -334,11 +326,7 @@ RAIDS: dict[int, RaidInfo] = {
                     # 9+ (the known heroic: 90, gear 10, abilities 5). Ability levels of tiers 1-5: ours (1..5).
                     template_levels=(35, 50, 65, 75, 85, 90), tier_gear=(3, 5, 7, 8, 9, 10),
                     tier_ability_levels=(1, 2, 3, 4, 5, 5),
-                    phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03"),
-                    # the Genie's defeat (the battle's own exit cinematic is cin_exit_cinematic_jafar_genie, the same
-                    # rig; this one is used nowhere else), in the genie phase's scene
-                    reward_cinematic="cin_raid_genie_jafar_defeat/raid_genie_jafar_defeat",
-                    reward_cinematic_environment="env_jafar_phase_3/env_jafar_phase_3"),
+                    phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03")),
 }
 
 
@@ -670,6 +658,21 @@ def _later_spawn_points(ts: dict[tuple[int, int, int], Template]) -> None:
         for sq in _enemy_player(t.bootstrap).squads:
             for u in sq.units:
                 u.override_spawn_index = u.override_spawn_index or later.get((raid_id, bi, u.definition_id), 0)
+
+
+@cache
+def reward_cinematic(raid_id: int) -> tuple[str, str]:
+    """(scene, cinematic) of the raid complete cinematic before the reward chest (the client shows the scene, then
+    the cinematic in it, and goes straight to the chest when either is empty). One rule for every raid: the raid
+    battle's own exit cinematic (exitCinematicOverride, played when the final boss falls in a battle) in the scene of
+    its last phase, on every tier; ("", "") when its battles have none (Titans). This is what the game played for
+    Ursula (cin_raid_ursula_big_defeat is both). Genie Jafar's cin_raid_genie_jafar_defeat, which no battle sends,
+    is the same timeline as its battle's cin_exit_cinematic_jafar_genie under another name."""
+    found = {(t.bootstrap.environments[-1].prefabs[0], t.bootstrap.exit_cinematic_override)
+             for (rid, _, _), t in templates().items() if rid == raid_id and t.bootstrap.exit_cinematic_override}
+    if len(found) > 1:
+        raise RuntimeError(f"raid {raid_id}: its battles end in different exit cinematics {sorted(found)}")
+    return next(iter(found), ("", ""))
 
 
 @cache
@@ -1027,7 +1030,7 @@ def _finish(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], now: i
         rid = f"{st['attempt_id']}:{m.public_id}"
         if any(r["id"] == rid for r in rewards):
             continue
-        rewards.append({"id": rid, "raid": info.id, "tier": st["tier"]})
+        rewards.append({"id": rid, "raid": info.id, "tier": st["tier"], "granted": now})
         clubs.kv_put_json(game, m.public_id, "raid_rewards", rewards)
     _mail(game, club_id, info, st, "victory", now, rewarded)
     vp = victory_points(game, club_id, now_s())
@@ -1129,6 +1132,29 @@ def save_player_state(game: Game, player_id: str, raid_id: int, ps: dict[str, An
     clubs.kv_put_json(game, player_id, _club_key(raid_id), ps)
 
 
+def living_battle(info: RaidInfo, st: dict[str, Any], chosen: int | None) -> int:
+    """The battle a choice stands for: the chosen one while one of its enemies lives, else the first battle (battle
+    index order) with a living enemy, else the first battle."""
+    living = sorted({e["bi"] for e in st["enemies"] if e["hp"] > DEAD})
+    if chosen in living:
+        return chosen
+    return living[0] if living else battle_indices(info)[0]
+
+
+def chosen_battles(game: Game, club_id: str, player_id: str, info: RaidInfo, st: dict[str, Any],
+                   now: int) -> tuple[int, int]:
+    """A non-sequential raid in progress: (the player's battle, the club leader's battle). The client shows the
+    player's battle selected and the leader's as the club's target, and BATTLE fights the selected one (it sends no
+    choice of its own until a battle starts, and has no case for "none"): each is the battle that member last started
+    in this attempt while its enemy lives; a member who has not fought yet takes the leader's; the leader without a
+    battle the first living one."""
+    leader = clubs.club_leader(game, club_id)
+    lead = _player_state(game, leader, info, st, now, club_id=club_id).get("battle") if leader else None
+    leader_bi = living_battle(info, st, lead)
+    own = _player_state(game, player_id, info, st, now, club_id=club_id).get("battle")
+    return (leader_bi if own is None else living_battle(info, st, own)), leader_bi
+
+
 def raid_status(game: Game, club_id: str, player_id: str, info: RaidInfo, st: dict[str, Any], now: int) -> pb.RaidStatus:
     s = pb.RaidStatus(raid_id=info.id, highest_unlocked_tier=unlocked_tiers(info, st), current_state=st["state"],
                       current_tier_stages=info.stages, last_active_tier_index=st.get("last_tier", -1),
@@ -1162,6 +1188,8 @@ def raid_status(game: Game, club_id: str, player_id: str, info: RaidInfo, st: di
         for e in st["enemies"]:
             s.nonseq_raid_enemies.add(definition_id=e["def"], is_enemy=True, is_alive=e["hp"] > DEAD,
                                       health_percent=max(e["hp"], 0.0), battle_index=e["bi"])
+        if st["state"] == pb.IN_PROGRESS:
+            s.player_battle_index, s.club_leader_battle_index = chosen_battles(game, club_id, player_id, info, st, now)
     else:
         encs = sorted({e["enc"] for e in st["enemies"]}, key=int)
         alive = [i for i, enc in enumerate(encs) if any(e["hp"] > DEAD for e in st["enemies"] if e["enc"] == enc)]
@@ -1396,7 +1424,7 @@ def asset_problems(bundles: Any) -> list[str]:
     image path sent as the reward screen's 3D chest left its pedestal empty)."""
     return [f"raid {info.id}: missing bundle {a}" for info in RAIDS.values()
             for a in (info.chest, info.chest_model, info.banner, info.homescreen, info.environment, info.xp_icon,
-                      info.reward_cinematic, info.reward_cinematic_environment)
+                      *reward_cinematic(info.id))
             if a and a.split("/", 1)[0] not in bundles]
 
 
@@ -1734,6 +1762,7 @@ async def raid_battle_start(session: Session, req: pb.RaidBattleStartRequest) ->
     remote_id = await remote_pve.begin(session, "raid_battle_start", B.FromString(res.bootstrap_bytes))
     if limited:
         ps["remaining"] -= 1
+    ps["battle"] = bi  # the battle the raid summary shows as this member's (and, for the leader, as the club's target)
     save_player_state(game, player.id, info.id, ps)
     _save_squad(player, req)
     session.save()
@@ -1816,9 +1845,28 @@ async def raid_battle_quit(session: Session, req: pb.RaidBattleQuitRequest) -> p
 # =====================================================================================
 
 
+def reward_lifetime_s(game: Game) -> int:
+    """How long a won raid's chest waits to be claimed: raidConstants.raidRewardDurationDays (30) game days. The
+    client shows no expiry (PendingRaidReward has no time; the getter has no caller in v29): the chest just goes."""
+    return int(game.gamedata.single("raidConstants").get("raidRewardDurationDays", 0)) * 86400
+
+
+def _live_rewards(game: Game, player_id: str) -> list[dict[str, Any]]:
+    """The player's stored chests without the expired ones (removed from storage). A chest stored before chests
+    expired (no "granted") starts its lifetime now."""
+    now = now_s()
+    stored = clubs.kv_get_json(game, player_id, "raid_rewards", [])
+    lifetime = reward_lifetime_s(game)
+    live = [{**r, "granted": r.get("granted", now)} for r in stored]
+    live = [r for r in live if now < r["granted"] + lifetime]
+    if live != stored:
+        clubs.kv_put_json(game, player_id, "raid_rewards", live)
+    return live
+
+
 def _pending_rewards(game: Game, player_id: str) -> list[pb.PendingRaidReward]:
     out = []
-    for r in clubs.kv_get_json(game, player_id, "raid_rewards", []):
+    for r in _live_rewards(game, player_id):
         info = RAIDS.get(r["raid"])
         if info is None:
             continue
@@ -1828,8 +1876,8 @@ def _pending_rewards(game: Game, player_id: str) -> list[pb.PendingRaidReward]:
         # RAID_REWARDS_TIER_HEROIC's text of the time) there (a 2020 video of a heroic raid's end).
         out.append(pb.PendingRaidReward(
             id=r["id"], raid_title_key=f"{info.reward_tier_key}_{label}", reward_model=info.chest_model,
-            tier_index=r["tier"], raid_id=info.id, cinematic_environment=info.reward_cinematic_environment,
-            cinematic_asset=info.reward_cinematic, title_key="VICTORY_REWARD"))
+            tier_index=r["tier"], raid_id=info.id, cinematic_environment=reward_cinematic(info.id)[0],
+            cinematic_asset=reward_cinematic(info.id)[1], title_key="VICTORY_REWARD"))
     return out
 
 
@@ -1841,7 +1889,7 @@ async def get_pending_raid_rewards(session: Session, req: pb.GetPendingRewardsRe
 @rpc("claim_pending_raid_reward", pb.ClaimRewardRequest)
 async def claim_pending_raid_reward(session: Session, req: pb.ClaimRewardRequest) -> pb.ClaimRewardResponse:
     game, player = session.game, session.player
-    rewards = clubs.kv_get_json(game, player.id, "raid_rewards", [])
+    rewards = _live_rewards(game, player.id)
     r = next((x for x in rewards if x["id"] == req.reward_id), None)
     if r is None or r["raid"] not in RAIDS:
         raise RpcError(pb.NOT_FOUND, "no such raid reward")

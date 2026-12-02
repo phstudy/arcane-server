@@ -492,12 +492,19 @@ def report_token(game, battle_id: str) -> str:
 
 
 def rotation_days() -> int:
-    """Days for every rotating event group to come round at least once: one pass over the longest lane (its groups /
-    its weekly starts, in weeks), plus two weeks. The lanes grow as events are rebuilt, so tests never hard-code it."""
+    """Days for every rotating event group to come round at least once: one pass over the longest slot (in weeks: a
+    slot's own groups one a week, a monthly slot six (its next run is at most 37 days away), the shared groups over
+    the slots sharing them), plus two weeks. The lanes grow as events are rebuilt, so tests never hard-code it."""
     from arcane_server.handlers import events as ev
 
-    weeks = max(-(-len(lane.groups) // max(len(lane.weekly), 1)) for lane in ev.LANES)
-    return 7 * (weeks + 2)
+    def weeks(lane) -> int:
+        shared = [s for s in lane.weekly if not s.groups]
+        slotted = {g for s in lane.weekly for g in s.groups}
+        own = [6 if s.monthly else len(s.groups) for s in lane.weekly if s.groups]
+        rest = [g for g in lane.groups if g not in slotted]
+        return max(own + [-(-len(rest) // max(len(shared), 1))])
+
+    return 7 * (max(weeks(lane) for lane in ev.LANES) + 2)
 
 
 def rotation_times(cat, start: int):

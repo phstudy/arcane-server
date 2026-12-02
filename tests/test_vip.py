@@ -48,7 +48,9 @@ async def test_buying_a_card_gives_vip_initial_and_daily_gems(client, monkeypatc
     std = (await _cards(client))["STORE_ITEM_VIP_STANDARD_NAME"]
     grant_item(player_of(client), GEMS, 0).count = 1000
     res = await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=std.id), pb.BuyStoreItemResponse)
-    assert {i.id: i.count for i in res.inventory_delta.items}[GEMS] == -1000 + 500  # initial 500 gems
+    # the price and the card's initial 500 gems are separate entries: a store purchase lists each granted item as its
+    # own entry (the client deals a card per entry), never netted into the price
+    assert sorted(i.count for i in res.inventory_delta.items if i.id == GEMS) == [-1000, 500]
     p = player_of(client)
     assert p.vip_expire_timestamp == now + 30 * DAY
     pushed = [pb.PlayerVipStatusUpdatedDynamicMessage.FromString(m.payload) for m in client.last_envelope.dynamic_messages

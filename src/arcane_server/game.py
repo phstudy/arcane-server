@@ -53,6 +53,7 @@ def load_saved_player(path: Path) -> pb.Player:
 # Unit / spell stats
 # =====================================================================================
 # Stat formula (matches the client's own stat calculation; checked against the units in content/):
+#   base        = unit.baseStats + unit.rarityProgression[rarity - 1] (that one row; only some units have the table)
 #   level part  = base + base * growth.baseMultiplier * growth.<stat> * (level - 1)   (offense/defense/health)
 #   + gearTierMeritItems[tierGrantedAt == gear_tier].stats
 #   + gear slot bonuses: every slot of every completed tier (< gear_tier) and the equipped slots of the

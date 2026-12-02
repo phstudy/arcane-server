@@ -151,6 +151,12 @@ CHESTS = {
              ((GEMS, 100), (GOLD, 20000), (CLUB_CURRENCY, 600))),
 }
 PLACE_SCALE = {1: 1.0, 2: 0.7, 3: 0.5}
+# Power tiers of the reward tiers list (club_war_tiered_rewards): each tier's highest total power of the registered
+# members, ascending; the last one has no ceiling (the client shows it as "<previous + 1> +"). Known: a 500,000 tier, a
+# 2,500,000 tier and a 3,000,000+ tier; the other bounds and the reward scale per tier are ours.
+POWER_TIERS = (499_999, 999_999, 1_499_999, 1_999_999, 2_499_999, 2_999_999, 2**32 - 1)
+TIER_SCALE_STEP = 0.25  # a tier's chests hold (1 + step x tier index) times the lowest tier's
+TIER_NAME_KEY = "CLUB_WAR_REWARD_TIER_ITEM_LIST_HEADER"  # "POWER TIER" on every tier: the original names are unknown
 RARE_CHESTS = 5
 AI_OPEN_INTERVAL_S = 1800
 REWARD_MAIL = {1: ("CLUBWAR_REWARDS_INBOXMESSAGE_FIRST_PLACE_SUBJECT", "CLUBWAR_REWARDS_INBOXMESSAGE_FIRST_PLACE_BODY"),
@@ -159,8 +165,6 @@ REWARD_MAIL = {1: ("CLUBWAR_REWARDS_INBOXMESSAGE_FIRST_PLACE_SUBJECT", "CLUBWAR_
                3: ("CLUBWAR_REWARDS_INBOXMESSAGE_THIRD_PLACE_SUBJECT", "CLUBWAR_REWARDS_INBOXMESSAGE_THIRD_PLACE_BODY")}
 REWARD_MAIL_SENDER = "CLUBWAR_REWARDS_INBOXMESSAGE_SHARED_SENDER"
 REWARD_MAIL_TTL_S = 7 * 86400
-PLACE_TIER_KEYS = {1: "CLUB_WAR_REWARD_TIER_1ST_PLACE", 2: "CLUB_WAR_REWARD_TIER_2ND_PLACE",
-                   3: "CLUB_WAR_REWARD_TIER_3RD_PLACE"}
 
 
 def now_s() -> int:
@@ -1055,9 +1059,31 @@ def placing(st: dict) -> dict[int, int]:
 # =====================================================================================
 
 
-def _chest_items(kind: str, place: int) -> list[tuple[int, int]]:
-    scale = PLACE_SCALE.get(place, 0.5)
+def power_tier(power: int) -> int:
+    """The reward tier of a club's total power (POWER_TIERS: the first whose ceiling it does not pass)."""
+    return next((i for i, top in enumerate(POWER_TIERS) if power <= top), len(POWER_TIERS) - 1)
+
+
+def _chest_items(kind: str, place: int, tier: int) -> list[tuple[int, int]]:
+    scale = PLACE_SCALE.get(place, 0.5) * (1 + TIER_SCALE_STEP * tier)
     return [(i, max(1, int(c * scale))) for i, c in CHESTS[kind][2]]
+
+
+def tier_rewards_message(places: int) -> pb.ClubWarTierRewardsResponse:
+    """The reward tiers as the client reads them: the entries in thirds by place (1st, 2nd, 3rd), each third a tier per
+    entry in POWER_TIERS order (tier_powerscore = the tier's ceiling; the client takes the previous one + 1 as its
+    floor and the first-place entry's tier_name_key as its name) — fewer than three entries show no tier at all. A
+    place the war does not have (3rd in a two-club war) gets the last place's chests, as the 1v1 definition's
+    rewardsThirdPlace is its second place's. Items: per item, from the fill chest's count to the epic chest's."""
+    res = pb.ClubWarTierRewardsResponse()
+    for rank in (1, 2, 3):
+        place = min(rank, places)
+        for tier, top in enumerate(POWER_TIERS):
+            t = res.club_war_rank_rewards.add(tier_powerscore=top, rank=rank, tier_name_key=TIER_NAME_KEY)
+            low = dict(_chest_items("fill", place, tier))
+            for item_id, high in _chest_items("epic", place, tier):
+                t.reward_ranges.add(item_id=item_id, count_min=low.get(item_id, high), count_max=high)
+    return res
 
 
 def _make_rewards(game: Game, st: dict, club_id: str, team: int, now: int) -> dict:
@@ -1069,7 +1095,7 @@ def _make_rewards(game: Game, st: dict, club_id: str, team: int, now: int) -> di
         chests.append({"id": str(uuid.uuid4()), "kind": kind, "opened_by": "", "opened_at": 0})
     _rng(st, "chests").shuffle(chests)
     return {"place": place, "created": now, "chests": chests, "telemetry": st["war_id"],
-            "eligible": list(_per(st, "registered", team, []))}
+            "eligible": list(_per(st, "registered", team, [])), "tier": power_tier(_power_score(game, st, team))}
 
 
 def _mail_rewards(game: Game, st: dict) -> None:
@@ -1107,12 +1133,12 @@ def _current_rewards(st: dict, team: int) -> dict | None:
     return _per(st, "rewards", team) or _per(st, "prev_rewards", team)
 
 
-def _reward_msg(game: Game, club: pb.Club, c: dict, place: int) -> pb.ClubWarReward:
+def _reward_msg(game: Game, club: pb.Club, c: dict, rw: dict) -> pb.ClubWarReward:
     name, image, _ = CHESTS[c["kind"]]
     r = pb.ClubWarReward(id=c["id"], image=image, name_key=name)
     if c["opened_by"]:
         r.profile.CopyFrom(clubs.member_profile(game, c["opened_by"], club))
-        for i, n in _chest_items(c["kind"], place):
+        for i, n in _chest_items(c["kind"], rw["place"], rw.get("tier", 0)):
             r.items.add(id=i, count=n)
     return r
 
@@ -1659,7 +1685,7 @@ async def club_war_rewards(session: Session, req: pb.ClubWarRewardsRequest) -> p
         res = pb.ClubWarRewardsResponse(place=rw["place"], war_telemetry_id=rw["telemetry"],
                                         is_player_eligible=w.pid in rw.get("eligible", []))
         for c in rw["chests"]:
-            res.club_war_rewards.append(_reward_msg(w.game, w.ctx.club, c, rw["place"]))
+            res.club_war_rewards.append(_reward_msg(w.game, w.ctx.club, c, rw))
         return res
 
 
@@ -1680,10 +1706,10 @@ async def club_war_open_reward(session: Session, req: pb.ClubWarOpenRewardReques
             raise RpcError(pb.PLAYER_ALREADY_CLAIMED_CLUB_REWARD, "chest already opened")
         c["opened_by"], c["opened_at"] = w.pid, w.now
         res = pb.ClubWarOpenRewardResponse()
-        for item_id, n in _chest_items(c["kind"], rw["place"]):
+        for item_id, n in _chest_items(c["kind"], rw["place"], rw.get("tier", 0)):
             grant_item(session.player, item_id, n)
             res.inventory_delta.items.add(id=item_id, count=n)
-        res.reward.CopyFrom(_reward_msg(w.game, w.ctx.club, c, rw["place"]))
+        res.reward.CopyFrom(_reward_msg(w.game, w.ctx.club, c, rw))
         session.save()
         return res
 
@@ -1691,14 +1717,7 @@ async def club_war_open_reward(session: Session, req: pb.ClubWarOpenRewardReques
 @rpc("club_war_tiered_rewards", pb.ClubWarTierRewardsRequest)
 async def club_war_tiered_rewards(session: Session, req: pb.ClubWarTierRewardsRequest) -> pb.ClubWarTierRewardsResponse:
     async with _war(session) as w:
-        power = min(_power_score(w.game, w.st, w.team), 2**32 - 1)
-        res = pb.ClubWarTierRewardsResponse()
-        for place in range(1, len(w.st["teams"]) + 1):
-            t = res.club_war_rank_rewards.add(tier_powerscore=power, rank=place, tier_name_key=PLACE_TIER_KEYS[place])
-            for kind in ("epic", "rare", "fill"):
-                for item_id, n in _chest_items(kind, place):
-                    t.reward_ranges.add(item_id=item_id, count_min=n, count_max=n)
-        return res
+        return tier_rewards_message(len(w.st["teams"]))
 
 
 async def home_club_war(session: Session, req: Any) -> pb.HomeClubWarResponse | None:

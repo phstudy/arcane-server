@@ -92,7 +92,10 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 HOUR, DAY = 3600, 86400
-EPOCH = 1704067200  # 2024-01-01 00:00 UTC, a Monday: rotation slot 0
+# Rotation slot 0: Monday 2023-12-04 00:00 UTC, the first rotating contest of the 2023-12 schedule from the game
+# calendar's start on (12/04 Swann Energy, ROTATION[0]). Slots before it are numbered negative: a contest runs at any
+# game time.
+EPOCH = 1701648000
 START_OFFSET = 16 * HOUR  # 08:00 Pacific (standard time)
 SLOT_DAYS = (0, 2, 4)  # Monday, Wednesday, Friday
 DURATION = 3 * DAY
@@ -446,7 +449,7 @@ def dated_runs(lo: int, hi: int) -> list[Run]:
 def runs(game: Game, now: int, since: int = 0) -> list[Run]:
     """Runs on show at `now` (running or in cooldown); with `since`, every run that ended after `since`."""
     lo = since or now - DURATION - COOLDOWN
-    first = max(0, (lo - EPOCH - START_OFFSET) // (7 * DAY) * len(SLOT_DAYS) - len(SLOT_DAYS))
+    first = (lo - EPOCH - START_OFFSET) // (7 * DAY) * len(SLOT_DAYS) - len(SLOT_DAYS)
     out = []
     n = first
     while True:
@@ -460,6 +463,24 @@ def runs(game: Game, now: int, since: int = 0) -> list[Run]:
         if r.start <= now and (r.end > since if since else now < r.cooldown_end):
             out.append(r)
     return out
+
+
+def runs_between(game: Game, lo: int, hi: int) -> list[Run]:
+    """Every run on at some point of game time [lo, hi), by start (`runs` answers for one moment: its passholder
+    runs are those of the season at `now`)."""
+    from arcane_server.handlers import passport
+
+    out = [r for r in runs(game, hi, since=lo) if r.kind.key != "PASSHOLDER" and r.start < hi]
+    try:
+        slots = passport._slots_from(passport.catalog(game), lo - DURATION)
+    except Exception:  # no served season (tests without gamedata seasons)
+        slots = iter(())
+    for slot in slots:
+        if slot.begin >= hi:
+            break
+        if slot.begin + DURATION > lo:
+            out.append(Run(BY_KEY["PASSHOLDER"], slot.begin, slot.begin + DURATION))
+    return sorted(out, key=lambda r: (r.start, r.kind.key))
 
 
 def find_run(game: Game, def_id: int, start: int, now: int) -> Run | None:
@@ -943,7 +964,7 @@ WATCHED_SCORING = frozenset({"upgrade", "xp"})
 
 def _upgrade_runs(game: Game, now: int) -> list[Run]:
     """Running upgrade / player XP contests (rotating only: cheap enough to ask on every RPC)."""
-    first = max(0, (now - DURATION - EPOCH - START_OFFSET) // (7 * DAY) * len(SLOT_DAYS))
+    first = (now - DURATION - EPOCH - START_OFFSET) // (7 * DAY) * len(SLOT_DAYS)
     out, n = [], first
     while (r := rotating_run(n)).start <= now:
         if r.kind.scoring in WATCHED_SCORING and r.active(now):

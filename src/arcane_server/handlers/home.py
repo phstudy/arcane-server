@@ -233,8 +233,11 @@ async def _b_home_club_invites(session: Session, req: Message, now: int) -> Mess
 
 async def _b_home_store(session: Session, req: Message, now: int) -> Message:
     spec = REGISTRY["store"]
+    from arcane_server.handlers.inbox_store import available_free_items
+
     res = pb.HomeStoreResponse(next_free_item_timestamp=session.player.next_free_store_item_timestamp)
     res.store.CopyFrom(await spec.handler(session, pb.StoreRequest()))
+    res.num_available_free_items = available_free_items(res.store, now)
     return res
 
 

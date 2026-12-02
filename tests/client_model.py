@@ -147,3 +147,15 @@ def avatar_drawn(items: dict[int, dict], avatar_id: int) -> bool:
     """A player avatar (a friend row, a club roster, an opponent): the client loads nothing for avatar id 0 or for an
     id whose inventory item is missing or has no icon, and the circle stays empty."""
     return bool(avatar_id) and bool((items.get(avatar_id) or {}).get("icon"))
+
+
+def pvp_season_view(preview: pb.PvpRankRewardPreviewResponse, now: int) -> tuple[str, int]:
+    """The season part of the PvP Arena result screen and of the Friendly Brawl one, both fed with the
+    pvp_rank_reward_preview answer: the season is active while season_start_time <= now < season_end_time, and then
+    the screen shows trophies, rank and rewards; otherwise only "NEXT SEASON BEGINS IN:" counting to
+    next_season_start_time. Returns ("active", season_end_time) or ("inactive", next_season_start_time).
+    The lobby checks only season_end_time > now ("SEASON ENDS IN"), so a season that has not started yet shows as
+    running there and as over on the result screen."""
+    if preview.season_start_time <= now < preview.season_end_time:
+        return "active", preview.season_end_time
+    return "inactive", preview.next_season_start_time

@@ -72,7 +72,7 @@ async def test_mystic_leap_details_show_each_character_after_the_leap(client, ga
     p = game.player(client.public_id)
     p.level = 80
     b = mystic_leap.BUNDLES[0]
-    t = mystic_leap.EPOCH + DAY
+    t = mystic_leap.sale_window(2025, mystic_leap.SALES[0])[0] + DAY
     monkeypatch.setattr(mystic_leap, "_now", lambda: t)
     d = await client.call("store_item", pb.StoreItemRequest(store_item_id=b.id), pb.StoreItemResponse)
     assert [u.definition_id for u in d.upgrade_units] == list(b.units)

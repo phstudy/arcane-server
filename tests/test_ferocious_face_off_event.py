@@ -32,14 +32,13 @@ def cat(game):
     return ev.catalog(game)
 
 
-def test_served_in_the_trials_rotation_after_spectral_standoff(cat):
+def test_served_in_the_saturday_trials_before_spectral_standoff(cat):
     e = cat.events[FACE_OFF]
     assert e.event_group_id == GROUP and e.battle_limit == cat.events[SPECTRAL].battle_limit == 2
     assert [t.battle_node.name for t in e.tiers] == [f"ST_202006_Stones01_A_{i}_NAME" for i in range(5)]
     for t in e.tiers:
         assert {t.battle_node.name, t.battle_node.description, t.battle_node.recommended_description} <= set(cat.loc)
-    trials = next(lane for lane in ev.LANES if lane.name == "trials")
-    assert trials.groups.index(GROUP) > trials.groups.index(690426003785334)
+    assert ev.TRIALS_SAT == (523986562800488, GROUP, 690426003785334)  # Coastal Conflict, this, Spectral Standoff
     start = int(time.time())
     t = next(t for t in rotation_times(cat, start) if any(w.group_id == GROUP for w in cat.windows(t)))
     assert FACE_OFF in {x.content_id for x in ev.served(cat, t).events}

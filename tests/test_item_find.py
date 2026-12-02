@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from arcane_server.app import GAME
-from arcane_server.handlers import campaign, events, inbox_store, item_find, raids
+from arcane_server import item_sources
+from arcane_server.handlers import campaign, events, inbox_store, passport, raids, special_offers
 from arcane_server.proto import serverproto_pb2 as pb
 
 GOLD, GEMS, TRAINING = 13, 31, 26
@@ -18,9 +19,12 @@ async def find(client, item_id: int) -> pb.ItemFindResponse:
 
 
 def _campaign_item(gd) -> int:
-    """A non-currency item dropped by a campaign battle of the server content (e.g. character tokens / gear)."""
-    idx = item_find._campaign_index(gd)
-    return next(i for i, ids in sorted(idx.items(), key=lambda kv: len(kv[1])) if i not in (GOLD, GEMS, TRAINING, 30))
+    """A non-currency item dropped by few campaign battles (e.g. character tokens / gear)."""
+    battles: dict[int, int] = {}
+    for _ident, loot in item_sources._campaign_battles(gd):
+        for i in {r.item_id for r in loot if r.loot_tag in item_sources.CAMPAIGN_TAGS}:
+            battles[i] = battles.get(i, 0) + 1
+    return next(i for i, _ in sorted(battles.items(), key=lambda kv: kv[1]) if i not in (GOLD, GEMS, TRAINING, 30))
 
 
 async def test_campaign_sources_drop_the_item(client):
@@ -61,7 +65,8 @@ async def test_event_sources_match_served_events(client):
     for ident in res.daily_events:
         e = served_daily[ident.event_content_id]
         tier = next(t for t in e.tiers if t.id.tier_index == ident.tier_index)
-        assert item_find._tier_drops(tier, item)
+        assert any(r.item_id == item for r in list(tier.battle_node.possible_reward_ranges)
+                   + list(tier.reward_chest.possible_rewards))
     # scheduled events: whatever is listed is served right now
     sched = {e.content_id for e in events.served(events.catalog(game), now).events}
     for ident in res.scheduled_events:
@@ -91,8 +96,12 @@ async def test_shipment_and_store_sources(client):
     item = pack.item_counts[0].item_id
     res3 = await find(client, item)
     assert res3.store and pack.id in {it.id for it in res3.store_items}
-    for it in res3.store_items:
-        assert any(c.item_id == item for c in it.item_counts)
+    now = events._now()
+    granting = {r.key[0] for g in item_sources.grants(game_of(client), now, now + 1, item) for r in g.rows
+                if r.field == "store_items"}
+    for it in res3.store_items:  # (a Sorcery Surge pack lists no item_counts: its contents are the pack's grants)
+        assert it.id in granting
+        assert any(c.item_id == item for c in it.item_counts) or not it.item_counts
 
 
 async def test_unknown_item_has_no_sources(client):
@@ -113,3 +122,75 @@ async def test_campaigns_whose_map_chest_gives_the_item(client):
     assert set(res.campaigns_with_map_rewards) == giving
     assert len(res.campaigns_with_map_rewards) == len(giving)
     assert not (await find(client, 999)).campaigns_with_map_rewards
+
+
+async def test_passport_level_rewards_of_the_running_season(client):
+    """passport_season_level_rewards: the item is a tier reward of the season running now (the row opens the
+    season's tiers); not for an item only other seasons give."""
+    game = game_of(client)
+    slot = passport.current_slot(game, events._now())
+    this = {i for level in slot.season.rewards for track in level for i, n in track if n}
+    other = {i for s in passport.catalog(game).seasons for level in s.rewards for track in level for i, n in track
+             if n} - this
+    assert (await find(client, sorted(this)[0])).passport_season_level_rewards
+    assert not (await find(client, sorted(other)[0])).passport_season_level_rewards
+
+
+async def test_towers_of_endurance_rows(client):
+    """towers: one ItemFindTower per Towers of Endurance map whose floors or completion give the item."""
+    game = game_of(client)
+    tower = events.catalog(game).tower_defs[events.STANDARD_TOWER_ID]
+    m = tower.maps[0]
+    item = next(r.item_id for n in m.nodes for r in n.battle_data.possible_reward_ranges
+                if r.item_id not in (GOLD, GEMS, 30) and r.count_max)
+    res = await find(client, item)
+    assert res.towers and res.tower
+    assert all(t.tower_id.tower_id == events.STANDARD_TOWER_ID for t in res.towers)
+    assert (m.id.tower_id, m.id.map_id) in {(t.tower_id.tower_id, t.tower_id.map_id) for t in res.towers}
+
+
+async def test_special_offers_are_store_rows(client):
+    """A special offer on sale now is listed in store_items (the client buys it in place), as the player's store
+    sells it."""
+    game = game_of(client)
+    offer = special_offers.active(events._now(), game.settings.toggles)[0].offer.item
+    item = offer.item_counts[0].item_id
+    res = await find(client, item)
+    assert offer.id in {it.id for it in res.store_items} and res.store
+
+
+async def test_rows_follow_the_one_source_list(client):
+    """Every FIND field filled comes from a grant of item_sources running now (no second list)."""
+    game = game_of(client)
+    now = events._now()
+    for item in (GOLD, GEMS, _campaign_item(game.gamedata)):
+        res = await find(client, item)
+        fields = {r.field for g in item_sources.grants(game, now, now + 3 * 86400, item) for r in g.rows}
+        for field in ("campaigns", "scheduled_events", "tower_events", "towers", "raids", "store_items"):
+            assert not getattr(res, field) or field in fields, (item, field)
+        for flag in ("club_dungeon", "expeditions", "club_war", "arena", "koth", "passport_season_level_rewards"):
+            assert getattr(res, flag) == (flag in {r.field for g in item_sources.grants(game, now, now + 1, item)
+                                                   for r in g.rows}), (item, flag)
+
+
+async def test_a_token_finds_the_packs_that_unlock_its_character(client):
+    """FIND on a character's token lists the packs that unlock the character itself: Sorcery Surge always (Flynn
+    Rider is in the SS I squads), Mystic Leap while on sale for a player who can buy it (level 70)."""
+    from datetime import UTC, datetime
+
+    import time_machine
+
+    from arcane_server.handlers import mystic_leap, sorcery_surge
+
+    game = game_of(client)
+    units = game.gamedata.by_id("unit")
+    flynn = int(units[sorcery_surge.FLYNN]["promotionMaterial"])
+    packs = {p.id for p in sorcery_surge.PACKS if sorcery_surge.FLYNN in p.units}
+    assert packs and packs <= {it.id for it in (await find(client, flynn)).store_items}
+
+    bundle = mystic_leap.BUNDLES[0]
+    token = int(units[bundle.units[0]]["promotionMaterial"])
+    with time_machine.travel(datetime(2026, 12, 20, 12, tzinfo=UTC), tick=True):
+        assert bundle.id not in {it.id for it in (await find(client, token)).store_items}  # (level < 70)
+        game.player(client.public_id).level = mystic_leap.PLAYER_LEVEL
+        assert bundle.id in {it.id for it in (await find(client, token)).store_items}

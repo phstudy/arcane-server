@@ -176,7 +176,9 @@ async def test_token_exchange_needs_a_7_star_character_and_converts_its_tokens(c
     bought = await client.call("buy_shipment_item", pb.BuyShipmentItemRequest(shipment_item_id=slot.id),
                                pb.BuyShipmentItemResponse)
     n = slot.item.count
-    assert delta_map(bought.inventory_delta) == {TOKEN_SHOP: -slot.cost.count + 10 * n}
+    # the price and the converted grant stay two entries: the grant's entry equals its conversion's `to`, so the client
+    # deals it as the tokens bought (netted into one -90 entry it would show no card at all)
+    assert [(i.id, i.count) for i in bought.inventory_delta.items] == [(TOKEN_SHOP, -slot.cost.count), (TOKEN_SHOP, 10 * n)]
     assert conversions(bought.inventory_delta) == [(FACILIER_TOKEN, n, TOKEN_SHOP, 10 * n)]
     assert item_count(player_of(client), TOKEN_SHOP) == 1000 - slot.cost.count + 10 * n
 

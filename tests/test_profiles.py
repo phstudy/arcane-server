@@ -165,7 +165,7 @@ async def test_multiplayer_events_follow_the_official_weekly_calendar(mp_client,
 
     towers, groups, res = await at(2023, 6, 6, 15)  # Tuesday
     assert towers == [names[events.TRITON_TOWER]]
-    assert names[523986562800488] in groups  # trials: Coastal Conflict (2023-06-09 order)
+    assert names[events.MONEY_BIN_HEIST] in groups  # trials: the Tuesday on the 3rd-9th (week of 2023-06-06)
     tower = res.tower_events[0]
     assert tower.begin_timestamp == _pacific(2023, 6, 6, 14) and tower.end_timestamp == _pacific(2023, 6, 8, 14) - 1
     story = {e.event_group_id: e for e in res.scheduled_events if e.event_group_id in
@@ -177,8 +177,8 @@ async def test_multiplayer_events_follow_the_official_weekly_calendar(mp_client,
     assert (await at(2023, 6, 12, 15))[0] == []  # Monday: no tower, as in the original
     assert (await at(2023, 6, 13, 15))[0] == [names[events.RAPUNZEL_TOWER]]  # next Tuesday alternates
     assert (await at(2023, 6, 17, 15))[0] == [names[events.HUNCHBACK_TOWER]]
-    _, groups, _ = await at(2023, 6, 10, 15)  # Saturday trial
-    assert names[8813873355469199] in groups
+    _, groups, _ = await at(2023, 6, 10, 15)  # Saturday trial (Friday 6/9 in 2023-06)
+    assert names[523986562800488] in groups  # Coastal Conflict
     _, groups, _ = await at(2023, 6, 9, 15)  # Friday: no trial (Tuesday's ran Tue-Thu)
     trials = next(lane for lane in events.LANES if lane.name == "trials").groups
     assert not {names[g] for g in trials} & groups

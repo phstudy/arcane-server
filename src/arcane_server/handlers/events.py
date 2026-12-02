@@ -164,10 +164,13 @@ def today_daily_events(now: int) -> list[pb.Event]:
 class WeeklySlot:
     """A start of the 2023-24 weekly event calendar (multiplayer): every week on `weekday` (0 = Monday) at
     CALENDAR_START_HOUR in CALENDAR_TZ, lasting `days`. `groups`: this slot's own rotation, one per week in turn;
-    empty: the slot takes the next group of the lane's shared sequence (Lane.groups)."""
+    empty: the slot takes the next group of the lane's shared sequence (Lane.groups). `monthly`: the own groups
+    follow the month instead, groups[k] on the slot's k-th weekday counted from the one on day MONTH_FIRST_DAY ..
+    MONTH_FIRST_DAY + 6; the slot runs nothing on the month's other such weekdays."""
     weekday: int
     days: int
     groups: tuple[int, ...] = ()
+    monthly: bool = False
 
 
 @dataclass(frozen=True)
@@ -193,13 +196,32 @@ ONWARD = 6725109604398782  # The Path of Peril (content/events/onward.json)
 PERMANENT_LANE = "permanent"
 PERMANENT_PERIOD_DAYS = 28  # display window of always-on events (rolls over, nothing resets)
 
+# Sorcerer's Trials by their start day (the 2023-06 .. 2024-04 weekly schedules list every trial start). Tuesdays
+# follow the month: Scrooge's Money Bin Heist on the Tuesday that falls on the 3rd-9th (every run announced
+# 2021-03 .. 2023-12, e.g. 2022-11-08 and 2023-08-08 when the 1st was a Tuesday, 2021-11-09 when the 2nd was),
+# Galactic Rune Rumble the Tuesday after, Sally's Potent Potions the one after that, no trial on the month's other
+# Tuesdays (e.g. 2023-06-27, 2023-07-25, 2023-08-01). Saturdays (Fridays until 2023-07) take Coastal Conflict,
+# Ferocious Face-Off and Spectral Standoff in turn every week (2023-06-09 Coastal Conflict .. 2024-04-27 Ferocious
+# Face-Off).
+MONEY_BIN_HEIST, FEROCIOUS_FACE_OFF = 5612093870412260, 5612093870412270  # content/events/<name>.json
+TRIALS_TUE = (
+    MONEY_BIN_HEIST,  # ST gold (Scrooge's Money Bin Heist)
+    8813873355469199,  # ST ability upgrade materials (Galactic Rune Rumble)
+    7526355701676612,  # ST XP (Sally's Potent Potions)
+)
+TRIALS_SAT = (
+    523986562800488,  # ST sorcerer stones 03 (Coastal Conflict)
+    FEROCIOUS_FACE_OFF,  # ST sorcerer stones 01 (Ferocious Face-Off)
+    690426003785334,  # ST sorcerer stones 02 (Spectral Standoff)
+)
+MONTH_FIRST_DAY = 3  # a monthly slot's first weekday of the month falls on this day .. this day + 6
+
 # Rotation order: the 2023-06..2024-04 order where the event ran then (only The Sensational Six
 # ran then; the others are 2020-21 events, in the order they ran), then The Path of
 # Peril (2020-03; reruns every ~9 weeks until 2022-11, none in 2023-24, so it rotates like the other
 # rerun events). The other rebuilt events name their own place (content/events/<name>.json "rotation", see
 # _with_content_groups): Mother Knows Best after The Path of Peril, No Capes after it, The Sensational Six: Part 2
-# after Part 1. Trials: the 2023 order Coastal Conflict, Galactic Rune Rumble, Sally's Potent Potions, Spectral
-# Standoff.
+# after Part 1. Trials: every one has its own slot in CALENDAR (TRIALS_TUE, TRIALS_SAT).
 LANES: tuple[Lane, ...] = (
     Lane("story", 0, (
         8218711429086092,  # Sensational Six
@@ -210,12 +232,7 @@ LANES: tuple[Lane, ...] = (
         2918346833003376,  # Villaintines
         ONWARD,  # The Path of Peril (content/events/onward.json)
     ), concurrent=2),
-    Lane("trials", 0, (
-        523986562800488,  # ST sorcerer stones 03 (Coastal Conflict)
-        8813873355469199,  # ST ability upgrade materials (Intergalactic Rune Rumble)
-        7526355701676612,  # ST XP (Sally's Potent Potions)
-        690426003785334,  # ST sorcerer stones 02 (Spectral Standoff)
-    ),),
+    Lane("trials", 0, (*TRIALS_TUE, *TRIALS_SAT)),
     Lane("tower", 0, (
         RAPUNZEL_TOWER,  # Rapunzel tower event
         STITCH_TOWER,  # Stitch tower event (content/towers/stitch.json)
@@ -227,7 +244,7 @@ LANES: tuple[Lane, ...] = (
 
 # The weekly calendar of 2023-24 (2023-06 .. 2024-04): story/legend
 # events last ~7 days, start Thursday or Sunday, two run in parallel; one Sorcerer's Trial starts each Tuesday and
-# Saturday (2023-12 .. 2024-04; mid-2023: Friday); towers: Tuesday Rapunzel / King Triton
+# Saturday (2023-12 .. 2024-04; mid-2023: Friday), which trial on which day: TRIALS_TUE / TRIALS_SAT; towers: Tuesday Rapunzel / King Triton
 # alternating weekly, Saturday Gargoyles / Hunchback alternating weekly. Lengths not known otherwise come from the
 # server content (trials and towers 2 days). Events started at 2 PM Pacific (the content's begin timestamps 21:00
 # UTC in summer, 22:00 UTC in winter). Stitch: retired in 2021, kept here on Thursdays between the two
@@ -238,7 +255,7 @@ CALENDAR_REF_MONDAY = date(2023, 6, 5)  # week 0: Tue 6/6 King Triton, Sat 6/10 
 MON, TUE, WED, THU, FRI, SAT, SUN = range(7)
 CALENDAR: dict[str, tuple[WeeklySlot, ...]] = {
     "story": (WeeklySlot(THU, 7), WeeklySlot(SUN, 7)),
-    "trials": (WeeklySlot(TUE, 2), WeeklySlot(SAT, 2)),
+    "trials": (WeeklySlot(TUE, 2, TRIALS_TUE, monthly=True), WeeklySlot(SAT, 2, TRIALS_SAT)),
     "tower": (WeeklySlot(TUE, 2, (TRITON_TOWER, RAPUNZEL_TOWER)), WeeklySlot(THU, 2, (STITCH_TOWER,)),
               WeeklySlot(SAT, 2, (GARGOYLES_TOWER, HUNCHBACK_TOWER))),
 }
@@ -300,9 +317,9 @@ def _calendar_at(d: date) -> int:
     return int(datetime(d.year, d.month, d.day, CALENDAR_START_HOUR, tzinfo=zone(CALENDAR_TZ)).timestamp())
 
 
-def _weekly_starts(lane: Lane, now: int) -> list[tuple[int, int, int, int]]:
-    """(begin, end, slot index, week) of every slot start of the lane's last and current calendar week, in time
-    order. Week w starts on the Monday CALENDAR_REF_MONDAY + 7w (calendar time zone)."""
+def _weekly_starts(lane: Lane, now: int) -> list[tuple[int, int, int, int, date]]:
+    """(begin, end, slot index, week, day) of every slot start of the lane's last, current and next calendar week,
+    in time order. Week w starts on the Monday CALENDAR_REF_MONDAY + 7w (calendar time zone)."""
     today = datetime.fromtimestamp(now, zone(CALENDAR_TZ)).date()
     week = (today.toordinal() - CALENDAR_REF_MONDAY.toordinal()) // 7
     out = []
@@ -310,11 +327,15 @@ def _weekly_starts(lane: Lane, now: int) -> list[tuple[int, int, int, int]]:
         monday = date.fromordinal(CALENDAR_REF_MONDAY.toordinal() + 7 * w)
         for i, slot in enumerate(lane.weekly):
             d = date.fromordinal(monday.toordinal() + slot.weekday)
-            out.append((_calendar_at(d), _calendar_at(date.fromordinal(d.toordinal() + slot.days)) - 1, i, w))
+            out.append((_calendar_at(d), _calendar_at(date.fromordinal(d.toordinal() + slot.days)) - 1, i, w, d))
     return sorted(out)
 
 
-def _weekly_group(lane: Lane, groups: list[int], slot: int, week: int) -> int | None:
+def _weekly_group(lane: Lane, groups: list[int], slot: int, week: int, day: date) -> int | None:
+    if lane.weekly[slot].monthly:
+        k = (day.day - MONTH_FIRST_DAY) // 7
+        own = lane.weekly[slot].groups
+        return own[k] if 0 <= day.day - MONTH_FIRST_DAY and k < len(own) and own[k] in groups else None
     own = [g for g in lane.weekly[slot].groups if g in groups] if lane.weekly[slot].groups else None
     if own is not None:
         return own[week % len(own)] if own else None
@@ -330,8 +351,8 @@ def lane_window(lane: Lane, now: int, servable: set[int]) -> list[Window]:
         return []
     if lane.weekly:
         out = []
-        for begin, end, slot, week in _weekly_starts(lane, now):
-            g = _weekly_group(lane, groups, slot, week)
+        for begin, end, slot, week, day in _weekly_starts(lane, now):
+            g = _weekly_group(lane, groups, slot, week, day)
             if begin <= now <= end and g is not None and all(w.group_id != g for w in out):
                 out.append(Window(lane.name, g, begin, end))
         return out
@@ -350,7 +371,7 @@ def lane_window(lane: Lane, now: int, servable: set[int]) -> list[Window]:
 def lane_next_change(lane: Lane, now: int) -> int:
     """The first game time after game time `now` at which the lane's windows change (a window starts or ends)."""
     if lane.weekly:
-        return min(t for begin, end, _, _ in _weekly_starts(lane, now) for t in (begin, end + 1) if t > now)
+        return min(t for begin, end, *_ in _weekly_starts(lane, now) for t in (begin, end + 1) if t > now)
     return lane_window(dataclasses.replace(lane, groups=(0,)), now, {0})[0].end + 1
 
 
@@ -422,6 +443,13 @@ class Catalog:
             for g in lane.groups:
                 if g in permanent:
                     problems.append(f"lane {lane.name}: group {g} holds one-time (is_permanent) events")
+            slotted = {g for slot in lane.weekly for g in slot.groups}
+            if stray := slotted - set(lane.groups):
+                problems.append(f"lane {lane.name}: CALENDAR slots name groups {sorted(stray)} the lane does not hold; "
+                                "add them to the lane (LANES or a content/events rotation)")
+            if lane.weekly and all(slot.groups for slot in lane.weekly) and (idle := set(lane.groups) - slotted):
+                problems.append(f"lane {lane.name}: groups {sorted(idle)} are in no CALENDAR slot of the lane (every "
+                                "slot has its own groups), so they never run; add each to the slot it starts on")
         listed = {g for lane in LANES for g in lane.groups} | permanent
         for g in sorted(self.servable_groups() - listed):
             problems.append(f"servable group {g} is in no lane")

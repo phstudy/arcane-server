@@ -195,6 +195,86 @@ def test_weekly_calendar_windows_cover_their_time(cat):
     assert seen == {g for lane in ev.LANES for g in lane.groups} | cat.permanent_groups()
 
 
+HEIST_GROUP, FACE_OFF_GROUP = 5612093870412260, 5612093870412270
+COASTAL, RUNE_RUMBLE, POTIONS, SPECTRAL = 523986562800488, 8813873355469199, 7526355701676612, 690426003785334
+TRIAL_NAMES = {HEIST_GROUP: "Money Bin Heist", COASTAL: "Coastal Conflict", RUNE_RUMBLE: "Galactic Rune Rumble",
+               POTIONS: "Sally's Potent Potions", SPECTRAL: "Spectral Standoff", FACE_OFF_GROUP: "Ferocious Face-Off"}
+
+
+def _trials_at(cat: ev.Catalog, d, hour: int = 15) -> list[int]:
+    """The trial groups running at `hour` (Pacific) on date `d`."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    t = int(datetime(d.year, d.month, d.day, hour, tzinfo=ZoneInfo("America/Los_Angeles")).timestamp())
+    return [w.group_id for w in cat.windows(t) if w.lane == "trials"]
+
+
+def test_trials_follow_the_official_2023_schedule(cat):
+    """Every trial start in the 2023-06 .. 2023-12 weekly schedules: Tuesdays Money Bin Heist (the Tuesday on the 3rd-9th), then
+    Galactic Rune Rumble, then Sally's Potent Potions, no trial on the month's other Tuesdays; Saturdays (Fridays
+    until 2023-07) Coastal Conflict, Ferocious Face-Off, Spectral Standoff in turn. Fridays are checked on the
+    Saturday ours starts (CALENDAR)."""
+    from datetime import date, timedelta
+
+    official = {  # date: trial, as the schedules list them
+        "06-06": HEIST_GROUP, "06-09": COASTAL, "06-13": RUNE_RUMBLE, "06-16": FACE_OFF_GROUP, "06-20": POTIONS,
+        "06-23": SPECTRAL, "06-27": None, "06-30": COASTAL, "07-04": HEIST_GROUP, "07-08": FACE_OFF_GROUP,
+        "07-11": RUNE_RUMBLE, "07-14": SPECTRAL, "07-18": POTIONS, "07-22": COASTAL, "07-25": None,
+        "07-29": FACE_OFF_GROUP, "08-01": None, "08-05": SPECTRAL, "08-08": HEIST_GROUP, "08-12": COASTAL,
+        "08-15": RUNE_RUMBLE, "08-19": FACE_OFF_GROUP, "08-22": POTIONS, "08-26": SPECTRAL, "09-02": COASTAL,
+        "09-05": HEIST_GROUP, "09-19": POTIONS, "09-23": COASTAL, "09-30": FACE_OFF_GROUP, "10-03": HEIST_GROUP,
+        "10-07": SPECTRAL, "10-10": RUNE_RUMBLE, "10-14": COASTAL, "10-17": POTIONS, "10-21": FACE_OFF_GROUP,
+        "10-28": SPECTRAL, "11-04": COASTAL, "11-07": HEIST_GROUP, "11-11": FACE_OFF_GROUP, "11-14": RUNE_RUMBLE,
+        "11-18": SPECTRAL, "11-21": POTIONS, "11-25": COASTAL, "12-02": FACE_OFF_GROUP, "12-05": HEIST_GROUP,
+        "12-09": SPECTRAL, "12-12": RUNE_RUMBLE, "12-16": COASTAL, "12-19": POTIONS, "12-23": FACE_OFF_GROUP,
+        "12-30": SPECTRAL,
+    }
+    for md, want in official.items():
+        d = date(2023, int(md[:2]), int(md[3:]))
+        if d.weekday() == ev.FRI:
+            d += timedelta(days=1)
+        assert _trials_at(cat, d) == ([want] if want else []), (d, [TRIAL_NAMES.get(g, g) for g in _trials_at(cat, d)])
+
+
+def test_money_bin_heist_runs_on_the_tuesday_of_the_3rd_to_9th_only(cat):
+    """Two years, every day: at most one trial at a time; Money Bin Heist exactly on the month's Tuesday that falls
+    on the 3rd-9th (every official run 2021-03 .. 2023-12 did, e.g. 2023-08-08 and 2022-11-08 when the 1st was a
+    Tuesday); each month still runs every other trial."""
+    from datetime import date, timedelta
+
+    d, last = date(2027, 1, 1), date(2028, 12, 31)
+    month: dict[int, int] = {}
+    while d <= last:
+        for hour in (1, 15):
+            running = _trials_at(cat, d, hour)
+            assert len(running) <= 1, (d, hour, running)
+        started = _trials_at(cat, d)
+        if d.weekday() in (ev.TUE, ev.SAT):
+            is_heist_day = d.weekday() == ev.TUE and 3 <= d.day <= 9
+            assert (started == [HEIST_GROUP]) == is_heist_day, (d, started)
+            for g in started:
+                month[g] = month.get(g, 0) + 1
+        if (d + timedelta(days=1)).month != d.month:
+            assert month.get(HEIST_GROUP) == 1, (d, month)
+            assert set(month) == set(TRIAL_NAMES), (d, {TRIAL_NAMES[g]: n for g, n in month.items()})
+            month = {}
+        d += timedelta(days=1)
+
+
+def test_lane_problems_catch_a_trial_without_a_slot(cat, monkeypatch):
+    import dataclasses
+
+    assert cat.lane_problems() == []
+    trials = next(lane for lane in ev.LANES if lane.name == "trials")
+    tue, sat = trials.weekly
+    broken = dataclasses.replace(trials, weekly=(tue, dataclasses.replace(sat, groups=(COASTAL, SPECTRAL, 1))))
+    monkeypatch.setattr(ev, "LANES", tuple(broken if lane is trials else lane for lane in ev.LANES))
+    problems = cat.lane_problems()
+    assert any("[1]" in p and "does not hold" in p for p in problems)
+    assert any(f"[{FACE_OFF_GROUP}]" in p and "never run" in p for p in problems)
+
+
 def test_story_window_is_a_week_from_thursday_or_sunday_2pm_pacific(cat):
     from datetime import datetime
     from zoneinfo import ZoneInfo

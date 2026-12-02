@@ -518,7 +518,7 @@ async def test_three_human_clubs_share_one_war(three_clubs, server, clock_shift)
     assert [places[c.public_id] for c in players] == [1, 2, 3]
     tiers = await players[0].call("club_war_tiered_rewards", pb.ClubWarTierRewardsRequest(),
                                   pb.ClubWarTierRewardsResponse)
-    assert [t.rank for t in tiers.club_war_rank_rewards] == [1, 2, 3]
+    assert [t.rank for t in tiers.club_war_rank_rewards] == [r for r in (1, 2, 3) for _ in cw.POWER_TIERS]
     for c in players:
         await c.ws.close()
 

@@ -27,10 +27,6 @@
    "ST_SS_WILDS_INBOX_BODY"
   ]
  },
- "rotation": {
-  "lane": "trials",
-  "after": 690426003785334
- },
  "events": [
   {
    "key_prefix": "ST_202006_Stones01_A",

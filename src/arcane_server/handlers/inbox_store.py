@@ -169,8 +169,10 @@ def _add_delta(delta: pb.InventoryDelta, item_id: int, count: int) -> None:
     delta.items.add(id=item_id, count=count)
 
 
-def _grant(session: Session, delta: pb.InventoryDelta, items: Iterable[tuple[int, int]]) -> None:
-    """Grant to the session's player; player XP through campaign.grant_xp_into (levels up, player_level_up)."""
+def _grant(session: Session, delta: pb.InventoryDelta, items: Iterable[tuple[int, int]], cards: bool = False) -> None:
+    """Grant to the session's player; player XP through campaign.grant_xp_into (levels up, player_level_up).
+    cards: a pack's draws, one delta entry each (the client deals a card and lists a summary cell per entry, never
+    grouping by item); otherwise one entry per item."""
     from arcane_server.handlers.campaign import XP_ITEM, grant_xp_into  # (campaign imports this module)
 
     for item_id, count in items:
@@ -178,7 +180,10 @@ def _grant(session: Session, delta: pb.InventoryDelta, items: Iterable[tuple[int
             grant_xp_into(session.game.gamedata, session.player, count, delta, _now())
         elif item_id and count > 0:
             grant_item(session.player, item_id, count)
-            _add_delta(delta, item_id, count)
+            if cards:
+                delta.items.add(id=item_id, count=count)
+            else:
+                _add_delta(delta, item_id, count)
 
 
 def _pay(player: pb.Player, delta: pb.InventoryDelta, costs: Iterable[tuple[int, int]]) -> None:
@@ -273,14 +278,21 @@ def send_inbox_message(
 
 
 def _ensure_welcome(game: Game, public_id: str) -> None:
+    """The welcome mail, once per account. New accounts get the mail template that gamedata
+    constants.newAccountInboxMessages names (one id); the client's texts for it are "Welcome Rewards" and the
+    worldwide-launch body (the other body, INBOX_MESSAGE_BODY_WELCOME, promises Hiro Hamada for daily quests, the
+    soft launch's). Its gift (WELCOME_ATTACHMENTS) is ours: the game's (constants.newAccountLoot 27, a server loot
+    table) is not in the client."""
     state = _load_state(game, public_id)
     if state.get("welcome_sent"):
         return
+    templates = game.gamedata.single("constants").get("newAccountInboxMessages") or [0]
     send_inbox_message(
         game,
         public_id,
-        subject_key="CSR_INCONVENIENCE_SUBJECT",
-        body_key="CSR_INCONVENIENCE_BODY",
+        subject_key="INBOX_MESSAGE_SUBJECT_WELCOME",  # "Welcome Rewards"
+        body_key="INBOX_MESSAGE_BODY_WELCOME_WORLDWIDE",  # "Welcome to ... Arena! ..."
+        template_id=int(templates[0]),
         attachments=WELCOME_ATTACHMENTS,
         ttl_s=WELCOME_TTL,
         message_id=WELCOME_ID,
@@ -969,6 +981,66 @@ def _with_content_items(src: pb.StoreResponse) -> pb.StoreResponse:
         items.insert(_anchor(items, c.after) + 1, c.item)
         del tab.items[:]
         tab.items.extend(items)
+    _add_chest_contents(out)
+    return out
+
+# Characters added to the content store's chests later (content/store/chest_contents.json): store item id -> the
+# ItemCountRanges added to its contents. A multi-pack (_5X_ / _10X_ of the same name) lists them summed up, as its
+# content does (8..50 -> 8..250 / 8..500).
+CHEST_CONTENTS = "store/chest_contents.json"
+
+
+@cache
+def _chest_additions() -> dict[int, tuple[pb.ItemCountRange, ...]]:
+    return {int(a["store_item"]): tuple(pb.ItemCountRange(item_id=int(i["item_id"]), count_min=int(i["count_min"]),
+                                                          count_max=int(i["count_max"])) for i in a["items"])
+            for a in content_data.doc(CHEST_CONTENTS)["additions"]}
+
+
+def _multi_of(name_key: str) -> tuple[str, int]:
+    """(the single pack's name key, openings) of a multi-pack name; (name_key, 1) for a single pack."""
+    for tag, n in _MULTI:
+        if tag in name_key:
+            return name_key.replace(tag, "_"), n
+    return name_key, 1
+
+
+def _add_chest_contents(store: pb.StoreResponse) -> None:
+    """Adds CHEST_CONTENTS to its chests and their multi-packs (contents kept in item id order, as in the content)."""
+    adds = _chest_additions()
+    names = {it.name_key: adds[it.id] for it in _all_items(store) if it.id in adds}
+    for it in _all_items(store):
+        single, n = _multi_of(it.name_key)
+        extra = adds.get(it.id) if n == 1 else names.get(single)
+        if not extra:
+            continue
+        rows = list(it.item_counts) + [pb.ItemCountRange(item_id=x.item_id, count_min=x.count_min,
+                                                         count_max=x.count_max * n) for x in extra]
+        del it.item_counts[:]
+        it.item_counts.extend(sorted(rows, key=lambda r: r.item_id))
+
+
+def chest_problems(game: Game) -> list[str]:
+    """Startup check of CHEST_CONTENTS: each chest is a content store item, each addition a gamedata character
+    token the chest does not list yet, with a count range."""
+    src = {it.id: it for it in _all_items(original_store())}
+    tokens = {int(u["promotionMaterial"]) for u in game.gamedata.table("unit")
+              if u.get("obtainable") and u.get("promotionMaterial")}
+    out = []
+    for sid, extra in _chest_additions().items():
+        it = src.get(sid)
+        if it is None:
+            out.append(f"{CHEST_CONTENTS}: store item {sid} is not in the store")
+            continue
+        listed = {c.item_id for c in it.item_counts}
+        for x in extra:
+            if x.item_id not in tokens:
+                out.append(f"{CHEST_CONTENTS}: {it.name_key}: {x.item_id} is no obtainable character's token")
+            if x.item_id in listed:
+                out.append(f"{CHEST_CONTENTS}: {it.name_key}: {x.item_id} is listed twice")
+            listed.add(x.item_id)
+            if not 0 < x.count_min <= x.count_max:
+                out.append(f"{CHEST_CONTENTS}: {it.name_key}: {x.item_id} has no count range")
     return out
 
 
@@ -1309,10 +1381,29 @@ def _offered_item(session: Session, store_item_id: int, state: dict, now: int) -
     return item
 
 
+def _free_pack(it: pb.StoreItem) -> bool:
+    """A free pack of the store: free, not an ad's reward; gem packs (free once a week here) do not count, the content
+    store has none."""
+    return it.is_free and not it.rev_sdk_video_ad_type and not _is_gem_pack(it)
+
+
+def available_free_items(store: pb.StoreResponse, now: int) -> int:
+    """How many free packs the player's store offers to take now (home's store part: the client shows the home's
+    FREE banner while there is one): neither cooling down nor at a purchase limit."""
+    def open_now(it: pb.StoreItem) -> bool:
+        lim = it.purchase_limits
+        if lim.limit_elapsed_timestamp not in (0, NO_LIMIT_TS) and lim.limit_elapsed_timestamp > now:
+            return False
+        return all(d.count < d.remaining_purchases for d in lim.purchase_data)
+
+    seen = {it.id: it for tab in store.tabs
+            for it in [*tab.items, *(i for shelf in tab.shelves for i in shelf.items)]}
+    return sum(1 for it in seen.values() if _free_pack(it) and open_now(it))
+
+
 def _next_free_ts(state: dict, now: int, rules: StoreRules = StoreRules()) -> int:
-    """When the next free pack can be claimed (0 if the store has none). Without cooldowns: always now. Gem packs
-    (free once a week here) do not count: the content store has none."""
-    free = [it for it in _store_index(rules).values() if it.is_free and not it.rev_sdk_video_ad_type and not _is_gem_pack(it)]
+    """When the next free pack can be claimed (0 if the store has none). Without cooldowns: always now."""
+    free = [it for it in _store_index(rules).values() if _free_pack(it)]
     if not free:
         return 0
     return min(max(now, _cooldown_end(it, state, rules)) for it in free)
@@ -1412,7 +1503,7 @@ def _buy(
 
         deliver_gift_pack(session.game, session.public_id, gift_to, items)
     else:
-        passport.grant_bought(session, delta, items, lambda granted: _grant(session, delta, granted))
+        passport.grant_bought(session, delta, items, lambda granted: _grant(session, delta, granted, cards=True))
         if vip.is_vip_card(base):
             vip.buy(session, base, now)
     _save_state(session.game, session.public_id, state)
@@ -1496,7 +1587,7 @@ async def store_ad_reward(session: Session, req: pb.StoreAdRewardRequest) -> pb.
     res = pb.StoreAdRewardResponse(validated=True)
     res.inventory_delta.SetInParent()
     if chest is not None:
-        _grant(session, res.inventory_delta, _roll_pack(session.game, chest, random.Random()))
+        _grant(session, res.inventory_delta, _roll_pack(session.game, chest, random.Random()), cards=True)
     p.daily_store_ad_rewards_claimed = n
     res.daily_store_ad_reward_count = n
     session.save()
@@ -1709,7 +1800,7 @@ def _buy_slot(session: Session, sh: pb.Shipment, idx: int, state: dict, delta: p
     p = session.player
     _pay(p, delta, [(slot.cost.item_id, slot.cost.count)])
     if slot.HasField("store_item"):
-        _grant(session, delta, _roll_pack(session.game, slot.store_item, random.Random()))
+        _grant(session, delta, _roll_pack(session.game, slot.store_item, random.Random()), cards=True)
     else:
         _grant(session, delta, [(slot.item.item_id, slot.item.count)])
     state["shipments"][str(sh.def_id)]["purchased"].append(idx)

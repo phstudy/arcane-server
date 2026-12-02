@@ -26,6 +26,11 @@ tab, item 3630045480001730), the expedition bonus texts (BONUS_LOOT_CLUBEXPEDITI
 Not known, so custom: coin amounts per chest, pack prices and pack contents
 (chosen from the subtitles: gold, loyalty / passholder coins, runes, the named talismans, frames, emotes, tokens).
 
+Mail (feature_mail, the client's texts; sent from the start of the window the body names until it ends): the
+anniversary and Paw Party Club Expedition bonuses ("March 25 - 31", "August 21 - 27") and the Haunted Arena packs
+(INBOX_EVENT_202110_HAUNTED_START_*: "from October 06 - 31 ... in the Store"). The Winter Celebration's mail announces
+Winter Daily Quests, which are not served: none.
+
 Windows are whole days in Pacific time (the schedule's time zone), every year. Same in every profile.
 """
 
@@ -38,6 +43,7 @@ from typing import TYPE_CHECKING
 
 from arcane_server import clock
 from arcane_server.clock import zone
+from arcane_server.handlers.feature_mail import pair as feature_pair
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import RpcError, Session
 from arcane_server.content_data import client_key
@@ -83,6 +89,18 @@ class Festival:
     bonus_title: str
     bonus_desc: str
     packs: tuple[Pack, ...]
+    # The client's mails announcing it (feature_mail; every festival states both, so a new one cannot forget them):
+    # (subject, body) of its Club Expedition bonus, in the inbox while the bonus runs; its store mail (StoreMail).
+    expedition_mail: tuple[str, str] | None
+    store_mail: StoreMail | None
+
+
+@dataclass(frozen=True)
+class StoreMail:
+    """A festival mail about its packs, in the inbox from the day its body names until the packs' sale ends."""
+    subject: str
+    body: str
+    first: tuple[int, int]  # (month, day): the first day the body names, inside the festival's store window
 
 
 def _gold(lo: int = 2000, hi: int = 10000) -> tuple[int, int, int]:
@@ -96,7 +114,8 @@ FESTIVALS: tuple[Festival, ...] = (
                       "store_chest_2x_fireworks/chest_2x_fireworks", (_gold(),),
                       ((4027659145774368, 1), (624920901163561, 1),  # Mickey Fireworks emote, Summoner Celebration
                        (3458870142683905, 5), (1950236319355823, 5))),  # Thunder Mountain Boom, Duke Caboom tokens
-             )),
+             ),
+             expedition_mail=None, store_mail=None),
     Festival("paw_party", 1310606453950184, 1253383321800085, ((8, 8), (8, 27)), ((8, 21), (8, 27)),
              # the 2023 texts ("PAW COINS"); the older BONUS_LOOT_CLUBEXPEDITION_PAWPARTY_* name tokens
              "BONUS_LOOT_202308_CLUBEXPEDITION_PAWPARTY_NAME", "BONUS_LOOT_202308_CLUBEXPEDITION_PAWPARTY_DESC", (
@@ -106,7 +125,8 @@ FESTIVALS: tuple[Festival, ...] = (
                  Pack(7311902564011202, "STORE_ITEM_PAWPARTY_DOGPAWPACK_NAME", "STORE_ITEM_PAWPARTY_202308_DOGPAWPACK_SUBTITLE",
                       "store_pouch_2x_paw/pouch_2x_paw", (_gold(), (LOYALTY_COIN, 1, 1)),
                       ((7629696042608372, 1), (3603323711750461, 1))),
-             )),
+             ),
+             expedition_mail=feature_pair("INBOX_EVENT_202308_PAWPARTY_EXPEDITION"), store_mail=None),
     Festival("haunted", 2070089223357290, 8564881524195548, ((10, 1), (10, 31)), ((10, 15), (10, 21)),
              "BONUS_LOOT_CLUBEXPEDITION_HAUNTEDARENA_NAME", "BONUS_LOOT_CLUBEXPEDITION_HAUNTEDARENA_DESC", (
                  Pack(7311902564011203, "STORE_ITEM_HAUNTED_VILLAINSPACK_NAME", "STORE_ITEM_HAUNTED_VILLAINSPACK_SUBTITLE",
@@ -117,14 +137,16 @@ FESTIVALS: tuple[Festival, ...] = (
                       "store_chest_2x_haunted/chest_2x_haunted", (_gold(), (PASSHOLDER_COIN, 5, 20), (ALPHA_RUNE, 5, 20)),
                       ((6380297970197638, 1), (2063366062859232, 1), (5601270072269350, 1), (7980909285761469, 1),
                        (5938547525650003, 1), (8407281902697543, 1))),  # Fluorescent Oogie emote, Haunted frame, talismans
-             )),
+             ),
+             expedition_mail=None, store_mail=StoreMail(*feature_pair("INBOX_EVENT_202110_HAUNTED_START"), (10, 6))),
     Festival("winter", 3774104913733131, 5535733972096443, ((12, 1), (12, 31)), ((12, 15), (12, 21)),
              "BONUS_LOOT_CLUBEXPEDITION_WINTER_NAME", "BONUS_LOOT_CLUBEXPEDITION_WINTER_DESC", (
                  Pack(7311902564011205, "STORE_ITEM_SPECIAL_WINTERMYSTERYCHEST_NAME", "STORE_ITEM_SPECIAL_WINTERMYSTERYCHEST_DESC",
                       "store_pouch_2x_mistletokens/pouch_2x_mistletokens", (_gold(),),
                       ((5509456823900962, 1), (4414897768293399, 1), (5044298006888480, 1), (7240350000912978, 1),
                        (8663457816762986, 5), (2145162742647060, 5), (6123716423516406, 5))),  # talismans, frame, tokens
-             )),
+             ),
+             expedition_mail=None, store_mail=None),
     Festival("anniversary", 7004655015344722, 1092330893460427, ((3, 8), (3, 31)), ((3, 25), (3, 31)),
              client_key("anniversary_expedition_name"), client_key("anniversary_expedition_desc"), (
                  Pack(7311902564011206, client_key("anniversary_character_pack_name"),
@@ -137,7 +159,10 @@ FESTIVALS: tuple[Festival, ...] = (
                       client_key("anniversary_vanity_pack_art"),
                       (_gold(), (PASSHOLDER_COIN, 5, 20)),
                       ((3775288438991287, 1), (3062505465153143, 1), (331336254540685, 1))),  # 3-year frame, talismans
-             )),
+             ),
+             expedition_mail=(client_key("anniversary_expedition_mail_subject"),
+                              client_key("anniversary_expedition_mail_body")),
+             store_mail=None),
 )
 
 
@@ -297,6 +322,40 @@ async def buy(session: Session, req: pb.BuyStoreItemRequest) -> pb.BuyStoreItemR
     return res
 
 
+# --- mail ------------------------------------------------------------------------------------------------------
+
+
+def _store_mail(session: Session, now: int) -> list:
+    """feature_mail source: the store mail of the festival on sale, from its StoreMail.first until the sale ends."""
+    from arcane_server.handlers.feature_mail import Mail
+
+    w = store_window(now)
+    if w is None or w[0].store_mail is None:
+        return []
+    f, begin, end = w
+    m = f.store_mail
+    year = datetime.fromtimestamp(begin, zone(TZ)).year
+    first = int(datetime(year, *m.first, tzinfo=zone(TZ)).timestamp())
+    return [Mail(f"festival:{f.key}:{first}:store", m.subject, m.body, end)] if now >= first else []
+
+
+def _expedition_mail(session: Session, now: int) -> list:
+    """feature_mail source: the mail of the festival whose Club Expedition bonus runs, until the bonus ends."""
+    from arcane_server.handlers.feature_mail import Mail
+
+    w = expedition_window(now)
+    if w is None or not isinstance(w[0], Festival) or w[0].expedition_mail is None:
+        return []
+    f, begin, end = w
+    return [Mail(f"festival_expedition:{f.key}:{begin}", *f.expedition_mail, end)]
+
+
+def mail_problems() -> list[str]:
+    """Startup check: a store mail's first day is inside its festival's store window."""
+    return [f"festival {f.key}: store mail starts {f.store_mail.first}, outside the sale {f.store}"
+            for f in FESTIVALS if f.store_mail and not f.store[0] <= f.store_mail.first <= f.store[1]]
+
+
 def content_problems(game: Game) -> list[str]:
     """Startup check: every coin, pack item and image exists in the content the client gets."""
     items_ = game.gamedata.by_id("inventoryItem")
@@ -324,4 +383,18 @@ def content_problems(game: Game) -> list[str]:
         problems += [f"expedition bonus {b.key}: no localization {k}" for k in (b.bonus_title, b.bonus_desc)
                      if k not in loc_keys]
         problems += [f"expedition bonus {b.key}: unknown item {i}" for i, _ in b.boss + b.chamber if i not in items_]
-    return problems
+    return problems + mail_problems()
+
+
+def _register_mail() -> None:
+    from arcane_server.handlers import feature_mail
+
+    feature_mail.register("festival", _store_mail,
+                          lambda game: [(f.store_mail.subject, f.store_mail.body, 0) for f in FESTIVALS if f.store_mail],
+                          feature="STORE")
+    feature_mail.register("festival_expedition", _expedition_mail,
+                          lambda game: [(*f.expedition_mail, 0) for f in FESTIVALS if f.expedition_mail],
+                          feature="EXPEDITIONS")
+
+
+_register_mail()

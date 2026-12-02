@@ -326,10 +326,28 @@ def node_loot(gd: Gamedata, ident: Ident) -> list[pb.ItemCountRange]:
                 for i, n in tutorial.TUTORIAL_BATTLE_REWARDS]
     cap = original_node(gd, ident)
     if cap is not None and cap.possible_reward_ranges:
-        return list(cap.possible_reward_ranges)
+        return _current_token(gd, ident, list(cap.possible_reward_ranges))
     if (wb := wiki_nodes().get(ident)) is not None and wb.rewards:  # (none listed for Onward 1-I)
         return _wiki_loot(gd, battle_def(gd, ident), wb)
     return _fallback_loot(battle_def(gd, ident))
+
+
+def _current_token(gd: Gamedata, ident: Ident, ranges: list[pb.ItemCountRange]) -> list[pb.ItemCountRange]:
+    """A battle's chance character token as the game ran in 2023-24: the battle's gamedata monteCarloItem where it
+    names another character's token than the node preview of the content (the elite campaigns' tokens were reassigned
+    after those previews; the 24 battles where the two differ are all elite)."""
+    mc = int(battle_def(gd, ident).get("monteCarloItem") or 0)
+    tokens = {i for i, t in loot.item_types(gd).items() if t == "UNIT_PROMOTION_MATERIAL"}
+    if mc not in tokens or any(r.item_id == mc for r in ranges):
+        return ranges
+    chance = [i for i, r in enumerate(ranges) if r.item_id in tokens and not r.guaranteed]
+    if len(chance) != 1:
+        return ranges
+    out = [pb.ItemCountRange() for _ in ranges]
+    for o, r in zip(out, ranges):
+        o.CopyFrom(r)
+    out[chance[0]].item_id = mc
+    return out
 
 
 def node_enemies(gd: Gamedata, ident: Ident) -> list[pb.EnemyUnitPreview]:

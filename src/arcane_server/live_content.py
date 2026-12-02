@@ -55,13 +55,14 @@ def _takeover(d: dict[str, Any]) -> Takeover:
                     [int(i) for i in d.get("pack_items") or []])
 
 
+def takeovers() -> list[Takeover]:
+    """Every PvP takeover of the content, in order."""
+    return [_takeover(d) for d in _doc(TAKEOVERS)["takeovers"]]
+
+
 def takeover(now: int) -> Takeover | None:
     """The PvP takeover running at `now` (the first that does)."""
-    for d in _doc(TAKEOVERS)["takeovers"]:
-        t = _takeover(d)
-        if _active(t.begin, t.end, now):
-            return t
-    return None
+    return next((t for t in takeovers() if _active(t.begin, t.end, now)), None)
 
 
 def home_pvp(now: int) -> pb.HomePvpResponse:
