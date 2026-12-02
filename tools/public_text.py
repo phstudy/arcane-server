@@ -139,7 +139,8 @@ def private_list(given: Path | None, root: Path) -> Path | None:
         return given
     if os.environ.get(DENYLIST_ENV):
         return Path(os.environ[DENYLIST_ENV])
-    r = subprocess.run(["git", "-C", str(root), "config", "--get", DENYLIST_GIT_CONFIG], capture_output=True, text=True)
+    r = subprocess.run(["git", "-C", str(root), "config", "--get", DENYLIST_GIT_CONFIG], capture_output=True, text=True,
+                       encoding="utf-8")
     return Path(r.stdout.strip()).expanduser() if r.returncode == 0 and r.stdout.strip() else None
 
 

@@ -124,7 +124,7 @@ def test_commit_checks_need_the_private_list(tmp_path, monkeypatch):
     (repo / "tools").mkdir()
     (repo / "tools" / "public_text.py").write_bytes(Path(public_text.__file__).read_bytes())
     r = sp.run([sys.executable, str(repo / "tools" / "public_text.py"), "--require-private"], capture_output=True,
-               text=True, env=env, cwd=repo)
+               text=True, encoding="utf-8", env=env, cwd=repo)
     assert r.returncode == 2 and public_text.DENYLIST_GIT_CONFIG in r.stderr
     for hook in ("pre-commit", "commit-msg"):
         assert "--require-private" in (ROOT / ".githooks" / hook).read_text(encoding="utf-8")
