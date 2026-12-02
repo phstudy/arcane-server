@@ -33,15 +33,15 @@ from pathlib import Path
 
 from google.protobuf import json_format
 
-from arcane_server.bundle_crc import unity_crc
+from arcane_server import bundle_store
+from arcane_server.bundle_crc import unity_crc_of
+from arcane_server.bundle_store import CRC_CACHE, CRC_SEED, BundleStore, DirBundles, ZipBundles  # noqa: F401 (CRC_SEED: tools and tests import it from here)
 from arcane_server.config import Settings
 from arcane_server.proto import serverproto_pb2 as pb
 
 log = logging.getLogger(__name__)
 
 FALLBACK_LANGUAGE = "English"
-CRC_CACHE = ".crc_cache.json"
-CRC_SEED = ".crc_seed.json"  # see Content._actual_crcs
 _NAMESPACE = uuid.UUID("5b0e0d6e-6d2b-4b8f-9a53-2f1f0b6c2d10")
 
 
@@ -59,8 +59,9 @@ def _stat_key(p: Path) -> tuple[str, int, int]:
 
 def _load_key(settings: Settings) -> tuple:
     d = settings.content_dir
-    return tuple(_stat_key(p) for p in (settings.client_release_json, d, d / "asset_bundle_metadata.json", d / "assets",
-                                         d / "localization", d / "gamedata"))
+    bundles = _stat_key(settings.content_zip) if settings.content_zip is not None else _stat_key(d / "assets")
+    return tuple(_stat_key(p) for p in (settings.client_release_json, d, d / "asset_bundle_metadata.json",
+                                         d / "localization", d / "gamedata")) + (bundles,)
 
 
 _LOADED: dict[tuple, "Content"] = {}
@@ -129,32 +130,36 @@ def read_metadata(path: Path) -> pb.AssetBundleMetadata:
     return meta
 
 
-def bundle_crcs(assets_dir: Path, names: list[str]) -> dict[str, int | None]:
-    """Unity CRC of each bundle (None: not a readable bundle), cached in assets_dir/.crc_cache.json keyed by size+mtime.
+def bundle_crcs(bundles: BundleStore | Path, names: list[str], cache_file: Path | None = None) -> dict[str, int | None]:
+    """Unity CRC of each bundle (None: not a readable bundle), cached in `cache_file` (default
+    <assets dir>/.crc_cache.json) keyed by the store's cache key (a folder: size+mtime; a zip: size+the entry's CRC-32).
 
     A copied content set (e.g. the offline build's data zip, whose extraction sets new mtimes) carries
-    assets_dir/.crc_seed.json ({name: [size, crc]}, written at build time), so the CRCs are not recomputed by
+    assets/.crc_seed.json ({name: [size, crc]}, written at build time), so the CRCs are not recomputed by
     decompressing every bundle on a slow device."""
-    cache_file = assets_dir / CRC_CACHE
+    if isinstance(bundles, Path):
+        bundles = DirBundles(bundles)
+    if cache_file is None:
+        cache_file = bundles.assets_dir / CRC_CACHE
     try:
         cache = json.loads(cache_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cache = {}
-    try:
-        seed = json.loads((assets_dir / CRC_SEED).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        seed = {}
+    seed = bundles.seed()
     out, dirty = {}, False
     for name in names:
-        st = (assets_dir / name).stat()
-        key = f"{st.st_size}:{st.st_mtime_ns}"
+        key = bundles.cache_key(name)
         hit = cache.get(name)
         if hit and hit[0] == key:
             out[name] = hit[1]
             continue
         seeded = seed.get(name)
         try:
-            out[name] = seeded[1] if seeded and seeded[0] == st.st_size else unity_crc(assets_dir / name)
+            if seeded and seeded[0] == bundles.size(name):
+                out[name] = seeded[1]
+            else:
+                with bundles.open(name) as f:
+                    out[name] = unity_crc_of(f.read(), name)
         except (ValueError, OSError, EOFError, LookupError, lzma.LZMAError, zlib.error) as e:  # not a readable bundle
             log.warning("bundle %s: %s", name, e)
             out[name] = None
@@ -163,6 +168,7 @@ def bundle_crcs(assets_dir: Path, names: list[str]) -> dict[str, int | None]:
         dirty = True
     if dirty:
         try:
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
             cache_file.write_text(json.dumps(cache), encoding="utf-8")
         except OSError as e:  # read-only content set: fine, just slower next start
             log.warning("cannot write %s: %s", cache_file, e)
@@ -173,6 +179,8 @@ def bundle_crcs(assets_dir: Path, names: list[str]) -> dict[str, int | None]:
 class Content:
     release: ClientRelease
     content_dir: Path
+    # where the bundles are read from: content_dir/assets (default), or a zip holding the set (bundle_store.py)
+    bundles: BundleStore | None = None
     bundle_sizes: dict[str, int] = field(default_factory=dict)
     bundle_version: str = ""
     gamedata_version: str = ""
@@ -180,6 +188,10 @@ class Content:
     asset_metadata: bytes = b""
     # the release's languages whose Loc file is in the set exactly as pinned (load); the others are served English
     languages: frozenset[str] = frozenset()
+
+    def __post_init__(self):
+        if self.bundles is None:
+            self.bundles = DirBundles(self.assets_dir)
 
     @property
     def assets_dir(self) -> Path:
@@ -212,6 +224,10 @@ class Content:
         removing or rewriting a file changes one of them); tests start a server per test on the same set."""
         if not settings.client_release_json.is_file():
             raise ContentError(f"ARCANE_CLIENT={settings.client!r}: no release definition {settings.client_release_json}")
+        if settings.content_zip is not None:
+            prefix = bundle_store.set_prefix(settings.content_zip_root, settings.client)
+            if unpacked := bundle_store.unpack_rest(settings.content_zip, prefix, settings.content_dir):
+                log.info("unpacked %d files of the content set from %s", len(unpacked), settings.content_zip)
         key = _load_key(settings)
         if (hit := _LOADED.get(key)) is not None:
             return hit
@@ -222,7 +238,14 @@ class Content:
 
     @classmethod
     def _load(cls, settings: Settings) -> "Content":
-        c = cls(ClientRelease.load(settings.client_release_json), settings.content_dir)
+        bundles = None
+        if settings.content_zip is not None:
+            try:
+                bundles = ZipBundles(settings.content_zip, bundle_store.bundles_prefix(
+                    settings.content_zip_root, settings.client, settings.content_zip_bundles))
+            except bundle_store.ContentZipError as e:
+                raise ContentError(str(e)) from None
+        c = cls(ClientRelease.load(settings.client_release_json), settings.content_dir, bundles)
         meta = read_metadata(c.asset_metadata_json) if c.asset_metadata_json.is_file() else None
         problems = c.problems(meta)
         if problems:
@@ -274,14 +297,14 @@ class Content:
         missing, size, crc = [], [], []
         present = []
         for b in meta.bundle_info:
-            f = self.assets_dir / b.bundle_name
-            if not f.is_file():
+            have = self.bundles.size(b.bundle_name)
+            if have is None:
                 missing.append(b.bundle_name)
-            elif f.stat().st_size != b.download_size_byte:
+            elif have != b.download_size_byte:
                 size.append(b.bundle_name)
             else:
                 present.append(b)
-        crcs = bundle_crcs(self.assets_dir, [b.bundle_name for b in present]) if present else {}
+        crcs = bundle_crcs(self.bundles, [b.bundle_name for b in present], self.crc_cache_file) if present else {}
         crc = [f"{b.bundle_name} ({crcs[b.bundle_name] if crcs[b.bundle_name] is not None else 'unreadable'} != {want})"
                for b in present
                if crcs[b.bundle_name] != (want := self._expected_crc(b))]
@@ -309,10 +332,23 @@ class Content:
         self.loc_version = _version_of("loc", sorted((k, v) for k, v in self.release.localization_sha256.items()
                                                      if k in self.languages))
 
-    def bundle_path(self, name: str) -> Path | None:
+    @property
+    def crc_cache_file(self) -> Path:
+        """The CRC cache: next to the bundles in a folder; in the content folder when they are in a zip."""
+        return self.assets_dir / CRC_CACHE if isinstance(self.bundles, DirBundles) else self.content_dir / CRC_CACHE
+
+    def bundle_span(self, name: str) -> tuple[Path, int, int] | None:
+        """(file, offset, length) of a bundle of the release's list, None for any other name."""
         if name not in self.bundle_sizes:
             return None
-        return self.assets_dir / name
+        return self.bundles.span(name)
+
+    def bundle_bytes(self, name: str) -> bytes | None:
+        """A bundle of the release's list, None for any other name."""
+        if name not in self.bundle_sizes:
+            return None
+        with self.bundles.open(name) as f:
+            return f.read()
 
     def localization_path(self, language: str) -> Path:
         if language in self.languages:

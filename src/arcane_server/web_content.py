@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING
 
 from aiohttp import web
 
+from arcane_server import bundle_http
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -75,8 +77,8 @@ def served_hashes(content: Content) -> dict[str, str]:
     return out
 
 
-def file_for(content: Content, path: str) -> Path | None:
-    """The served file at a path in the set; None for anything not served."""
+def file_for(content: Content, path: str) -> tuple[Path, int, int] | Path | None:
+    """The served file at a path in the set (a bundle: its span, bundle_store.py); None for anything not served."""
     if path == "asset_bundle_metadata.json":
         return content.asset_metadata_json
     if path == "gamedata/gamedata-static.bin":
@@ -86,7 +88,7 @@ def file_for(content: Content, path: str) -> Path | None:
     if m := _LOC.fullmatch(path):
         return content.localization_dir / f"Loc_{m[1]}.txt" if m[1] in content.languages else None
     if path.startswith("assets/"):
-        return content.bundle_path(path.removeprefix("assets/"))  # only the release's list: no other name
+        return content.bundle_span(path.removeprefix("assets/"))  # only the release's list: no other name
     return None
 
 
@@ -104,8 +106,11 @@ async def http_index(request: web.Request) -> web.Response:
 
 async def http_file(request: web.Request) -> web.StreamResponse:
     _local(request)
-    path = file_for(request.app[GAME].content, request.match_info["path"])
-    if path is None or not path.is_file():
-        raise web.HTTPNotFound()
+    found = file_for(request.app[GAME].content, request.match_info["path"])
     # no-cache: revalidated (ETag / Last-Modified), so a set imported again is read at once
-    return web.FileResponse(path, headers={"Cache-Control": "no-cache"})
+    headers = {"Cache-Control": "no-cache"}
+    if isinstance(found, tuple):
+        return bundle_http.bundle_response(found, headers=headers)
+    if found is None or not found.is_file():
+        raise web.HTTPNotFound()
+    return web.FileResponse(found, headers=headers)

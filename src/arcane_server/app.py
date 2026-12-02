@@ -16,6 +16,7 @@ from google.protobuf.internal import api_implementation
 
 from arcane_server import account_picker, admin, battle_settlement, clock, handlers, remote_battles, time_basis  # noqa: F401  (handlers registers RPC handlers)
 from arcane_server import email_connect, join, news, population, population_growth, remote_pve, scenarios, startup, web_content, websockets  # noqa: F401  (registers its hook)
+from arcane_server import bundle_http
 from arcane_server.config import Settings, settings_problems
 from arcane_server.content import Content, ContentError
 from arcane_server.db import Database
@@ -313,14 +314,17 @@ async def cdn_asset(request: web.Request) -> web.StreamResponse:
     if name == "metadata":  # the bundle list (names, sizes, hashes): what the client asks for next
         return web.Response(body=game.content.asset_metadata, content_type=PROTOBUF)
     _client_files_served(request)
-    path = game.content.bundle_path(name)
-    if path is None:
+    span = game.content.bundle_span(name)
+    if span is None:
         log.warning("missing asset bundle %s", name)
         raise web.HTTPNotFound()
-    return _TrackedDownload(game, path, headers={"Content-Type": PROTOBUF})
+    headers = {"Content-Type": PROTOBUF}
+    if bundle_http.is_whole_file(span):
+        return _TrackedDownload(game, span[0], headers=headers)
+    return _TrackedSlice(game, *span, headers=headers)
 
 
-class _TrackedDownload(web.FileResponse):
+class _Tracked:
     """A bundle download, recorded while it is sent (prepare sends the whole file): a client's downloads in progress
     or just finished hold its PvP battle starts (matchmaking.py)."""
 
@@ -334,6 +338,14 @@ class _TrackedDownload(web.FileResponse):
             return await super().prepare(request)
         finally:
             self._mm.download_finished(request.remote)
+
+
+class _TrackedDownload(_Tracked, web.FileResponse):
+    """A bundle file of a content folder."""
+
+
+class _TrackedSlice(_Tracked, bundle_http.SliceResponse):
+    """A bundle inside the content zip."""
 
 
 async def cdn_gamedata(request: web.Request) -> web.StreamResponse:

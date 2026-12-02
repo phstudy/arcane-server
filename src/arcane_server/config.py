@@ -230,6 +230,14 @@ class Settings:
     scenario: str = ""
     # the scenarios' HTTP route (/scenarios, scenarios.setup): loopback ARCANE_HOST only, refused on multiplayer
     scenario_route: bool = False
+    # The content set read from a zip that holds it under <content_zip_root>content/<client>/ (ARCANE_CONTENT_ZIP,
+    # ARCANE_CONTENT_ZIP_ROOT), e.g. the offline APK that carries it: its bundles are served from the zip in place, its
+    # other files unpacked into content_dir on start (bundle_store.py). None: the content folder holds the whole set.
+    content_zip: Path | None = None
+    content_zip_root: str = ""
+    # where the zip holds the bundles (ARCANE_CONTENT_ZIP_BUNDLES), "" = the set's own assets/; the offline APK keeps them
+    # where the client itself loads bundles shipped with the app (assets/bundles/), so they are on the phone only once
+    content_zip_bundles: str = ""
 
     @property
     def app_package(self) -> str:
@@ -292,6 +300,9 @@ def load_settings() -> Settings:
         population_seed=_population_seed(os.environ.get("ARCANE_POPULATION_SEED", "")),
         scenario=os.environ.get("ARCANE_SCENARIO", "").strip(),
         scenario_route=os.environ.get("ARCANE_SCENARIO_ROUTE", "").strip().lower() in ("1", "true", "yes", "on"),
+        content_zip=Path(z) if (z := os.environ.get("ARCANE_CONTENT_ZIP", "").strip()) else None,
+        content_zip_root=os.environ.get("ARCANE_CONTENT_ZIP_ROOT", "").strip(),
+        content_zip_bundles=os.environ.get("ARCANE_CONTENT_ZIP_BUNDLES", "").strip(),
         **_email_settings(),
         **_admin_settings(),
         **_profile_settings(port),
@@ -352,6 +363,12 @@ def settings_problems(s: Settings) -> list[str]:
     if not s.client_release_json.is_file():
         known = sorted(p.stem for p in s.client_release_json.parent.glob("*.json"))
         problems.append(f"ARCANE_CLIENT={s.client!r}: no release definition {s.client_release_json} (known: {known})")
+    if s.content_zip is not None:
+        from arcane_server.bundle_store import zip_problems
+
+        problems += zip_problems(s.content_zip, s.content_zip_root, s.client, s.content_zip_bundles)
+    elif s.content_zip_root or s.content_zip_bundles:
+        problems.append("ARCANE_CONTENT_ZIP_ROOT / ARCANE_CONTENT_ZIP_BUNDLES are set without ARCANE_CONTENT_ZIP")
     if s.account_picker and s.host not in LOOPBACK_HOSTS:
         problems.append(f"ARCANE_ACCOUNT_PICKER needs a loopback ARCANE_HOST ({', '.join(LOOPBACK_HOSTS)}), not {s.host!r}: "
                         "it lets whoever reaches it play any account")

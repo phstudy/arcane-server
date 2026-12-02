@@ -35,10 +35,14 @@ def _decompress(kind: int, raw: bytes, size: int) -> bytes:
 
 
 def unity_crc(path: Path) -> int:
-    data = path.read_bytes()
+    return unity_crc_of(path.read_bytes(), path.name)
+
+
+def unity_crc_of(data: bytes, name: str) -> int:
+    """unity_crc of a bundle's bytes (`name`: for the error message)."""
     sig, pos = _cstr(data, 0)
     if sig != "UnityFS":
-        raise ValueError(f"{path.name}: not a UnityFS bundle ({sig!r})")
+        raise ValueError(f"{name}: not a UnityFS bundle ({sig!r})")
     (version,) = struct.unpack_from(">I", data, pos)
     pos += 4
     _, pos = _cstr(data, pos)  # unity version

@@ -160,7 +160,7 @@ def available(game: "Game", image_id: str) -> bool:
     if p.is_file():
         return True
     return ((game.settings.client, image_id) not in _MISSING and extractor_available()
-            and game.content.bundle_path(image_id.split("/")[0]) is not None)
+            and image_id.split("/")[0] in game.content.bundle_sizes)
 
 
 def image(game: "Game", image_id: str) -> bytes | None:
@@ -174,7 +174,7 @@ def image(game: "Game", image_id: str) -> bytes | None:
         return None
     with _LOCK:
         if not p.is_file():
-            data = extract(game.content.bundle_path(image_id.split("/")[0]), image_id.split("/")[1],
+            data = extract(game.content.bundle_bytes(image_id.split("/")[0]), image_id.split("/")[1],
                            FAMILIES[family(image_id)].aspect)
             if data is None:
                 _MISSING.add((game.settings.client, image_id))
@@ -211,15 +211,15 @@ def store(p: Path, data: bytes) -> None:
         raise
 
 
-def extract(bundle: Path | None, texture: str, aspect: float) -> bytes | None:
-    """The texture (or sprite) named `texture` in a bundle file as a WebP at `aspect` (width / height: its family's
+def extract(bundle: bytes | None, texture: str, aspect: float) -> bytes | None:
+    """The texture (or sprite) named `texture` in a bundle (its bytes) as a WebP at `aspect` (width / height: its family's
     display shape), scaled down to at most MAX_WIDTH x MAX_HEIGHT."""
     import UnityPy
     from PIL import Image
 
     if bundle is None:
         return None
-    env = UnityPy.load(str(bundle))
+    env = UnityPy.load(bundle)
     found = {}
     for obj in env.objects:  # the client looks assets up by name ignoring case (e.g. special_offer_BH6_team)
         if obj.type.name in ("Texture2D", "Sprite"):
