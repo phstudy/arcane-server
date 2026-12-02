@@ -267,6 +267,7 @@ async def websocket(request: web.Request) -> web.StreamResponse:
     try:
         if not was_online:
             try:
+                await ready(request.app)  # it reads players and builds a profile: not while the caches still warm
                 await friends.announce_online(game, acc.public_id)
             except Exception:  # friends not told: no reason to refuse the session
                 log.exception("announcing %s online failed", acc.public_id)

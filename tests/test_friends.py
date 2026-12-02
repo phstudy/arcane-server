@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import pytest
@@ -299,3 +300,30 @@ async def test_a_failing_online_announcement_leaves_no_ghost_session(server, mon
     await _list(a)  # the session works
     await a.ws.close()
     await _until_offline(server, a.public_id)
+
+
+async def test_a_friend_coming_online_is_announced_once_the_caches_are_warm(server, monkeypatch):
+    """The announcement reads both players and builds a profile. Before app.warm_caches is done it would build those
+    caches on the event loop (what warming them from startup avoids: the first login passed the client's RPC
+    timeout on a phone), so it waits for them like every RPC does (app.ready)."""
+    from arcane_server import app as app_module
+
+    announced: list[str] = []
+
+    async def record(game, pid):
+        announced.append(pid)
+
+    monkeypatch.setattr(friends, "announce_online", record)
+    warming = asyncio.get_running_loop().create_future()
+    server.app[app_module.WARM]["future"] = warming
+    c = await _login(server)
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert _game(server).is_online(c.public_id) and announced == []
+    warming.set_result(None)
+    for _ in range(1000):
+        if announced:
+            break
+        await asyncio.sleep(0.005)
+    assert announced == [c.public_id]
+    await c.ws.close()
