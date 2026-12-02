@@ -1,9 +1,9 @@
-"""The desktop app's entry point (packaging/arcane-server.spec builds it into one program per platform).
+"""The desktop app's entry point (packaging/arcane-play.spec builds it into one program per platform).
 
-    arcane-server [--port 18080] [--no-browser] [--web-client DIR] [--console]
-    arcane-server serve-game | serve-battle      the two servers (the app starts them as its own children)
-    arcane-server import-client SRC              python -m arcane_server import-client, with the bundled flatc
-    arcane-server --self-check                   checks the bundle's parts run (the release workflow's smoke test)
+    arcane-play [--port 18080] [--no-browser] [--web-client DIR] [--console]
+    arcane-play serve-game | serve-battle      the two servers (the app starts them as its own children)
+    arcane-play import-client SRC              python -m arcane_server import-client, with the bundled flatc
+    arcane-play --self-check                   checks the bundle's parts run (the release workflow's smoke test)
 
 The first run, while the battle host or the content set is missing, serves the setup page (setup_page.py) on the
 game's port and opens it in the browser; once the player's files are in, and on every later run, it starts the game
@@ -28,6 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
+from arcane_server.desktop.names import APP_NAME, DISPLAY_NAME
 from arcane_server.desktop.paths import Home, default_home
 
 DEFAULT_PORT = 18080
@@ -91,7 +92,7 @@ async def run(args: argparse.Namespace, home: Home, stop: asyncio.Event, out: Te
     port = args.port
     play = play_url(port)
     if not ports_free(port):
-        say(f"port {port} or {port + 1} is in use: arcane-server is probably running already; opening {play}")
+        say(f"port {port} or {port + 1} is in use: {DISPLAY_NAME} is probably running already; opening {play}")
         open_url(play)
         return 0
     web_client = args.web_client or bundled("web_client")
@@ -230,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
         return _child(argv)
     if argv == ["--self-check"]:
         return self_check()
-    ap = argparse.ArgumentParser(prog="arcane-server", description="Play in your browser: runs the game server, its "
+    ap = argparse.ArgumentParser(prog=APP_NAME, description="Play in your browser: runs the game server, its "
                                  "battle server and the browser client on this computer.")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT,
                     help=f"the game's port; the battle server takes the next one (default {DEFAULT_PORT})")

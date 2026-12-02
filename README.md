@@ -17,21 +17,26 @@ The companion patcher turns your own copy of the v29 Android client into one of 
   phone. `tools/data_zip.py` writes that content-set zip from your imported set.
 
 And [arcane-web](https://github.com/phstudy/arcane-web), a browser client, plays against this server from a desktop
-browser (Chromium-based browsers first): see [Download and play](#download-and-play).
+browser (Chromium-based browsers first).
 
-## Download and play
+Two ways to use it:
 
-One program runs the game server, its battle server and the browser client on your own computer; you play at
+- **Players**: [Arcane Play](#arcane-play-download-and-play), one download that runs everything on your computer.
+- **Hosts**: [Arcane Server](#arcane-server-host-it), the server itself, from a checkout or Docker.
+
+## Arcane Play: download and play
+
+Arcane Play runs the game server, its battle server and the browser client on your own computer; you play at
 `http://localhost:18080/play/`. Download it for your system from the
 [latest release](https://github.com/phstudy/arcane-server/releases/latest) (`SHA256SUMS.txt` there lists each
 file's sha256):
 
 | System | Download |
 | --- | --- |
-| Windows 10 / 11, x64 | `arcane-server-<version>-windows-x64.exe` |
-| macOS 11 or later, Apple silicon | `arcane-server-<version>-macos-arm64.zip` |
-| macOS 11 or later, Intel | `arcane-server-<version>-macos-x64.zip` |
-| Linux x64 / arm64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 and later) | `arcane-server-<version>-linux-x64.tar.gz` / `-linux-arm64.tar.gz` |
+| Windows 10 / 11, x64 | `arcane-play-<version>-windows-x64.exe` |
+| macOS 11 or later, Apple silicon | `arcane-play-<version>-macos-arm64.zip` |
+| macOS 11 or later, Intel | `arcane-play-<version>-macos-x64.zip` |
+| Linux x64 / arm64 (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 and later) | `arcane-play-<version>-linux-x64.tar.gz` / `-linux-arm64.tar.gz` |
 
 **What you supply** (neither is in this repository or its releases, and neither may be shared):
 
@@ -43,25 +48,29 @@ file's sha256):
 info**, then **Run anyway** (once). A console window shows the servers' log; closing it (or Ctrl-C in it) stops
 them.
 
-**macOS**: unzip, move `arcane-server.app` to Applications and open it. It is signed and notarized by Apple, so the
+**macOS**: unzip, move `Arcane Play.app` to Applications and open it. It is signed and notarized by Apple, so the
 first open only asks whether to open an app downloaded from the internet: click **Open**. Its window shows the
 servers' log; **Quit** (or closing the window, or Cmd-Q) stops them.
 
-**Linux**: unpack and run it from a terminal (`tar xzf arcane-server-<version>-linux-x64.tar.gz` then
-`./arcane-server-<version>-linux-x64/arcane-server`); Ctrl-C stops the servers.
+**Linux**: unpack and run it from a terminal (`tar xzf arcane-play-<version>-linux-x64.tar.gz` then
+`./arcane-play-<version>-linux-x64/arcane-play`); Ctrl-C stops the servers.
 
-**The first run** opens a setup page in your browser: pick your APK and your content set (its folder, or its zip),
-press **Set up and play**. The files are copied into the app's data folder (nothing leaves your computer), the
-battle engine is set up from the APK, the content set is checked against the release and imported (a minute or
-two), and the game opens. Every later run starts the servers right away and opens the game. Opening the program
-while it already runs just opens the game.
+**The first time** it opens a setup page in your browser: pick your APK and your content set (its folder, or its
+zip), press **Set up and play**. The files are copied into the app's data folder (nothing leaves your computer), and
+after a minute or two the game opens. **After that**, opening Arcane Play goes straight into the game; opening it
+while it already runs just opens the game. A newer Arcane Play keeps your account and progress.
 
-Everything the app keeps (the database, the battle engine library, the imported content set, a log) is in your
-user's app data folder: `%LOCALAPPDATA%\arcane-server` on Windows, `~/Library/Application Support/arcane-server` on
-macOS, `~/.local/share/arcane-server` on Linux (`ARCANE_HOME` moves it). Delete the folder to start over. The program
-uses ports 18080 and 18081 on this computer only; `--port N` moves them to N and N + 1, `--no-browser` opens nothing.
+Everything it keeps (your account and progress, the battle engine library, the imported content set, a log) is in
+your user's app data folder: `%LOCALAPPDATA%\arcane-play` on Windows, `~/Library/Application Support/arcane-play`
+on macOS, `~/.local/share/arcane-play` on Linux (`ARCANE_HOME` moves it). Delete the folder to start over. It uses
+ports 18080 and 18081 on this computer only; `--port N` moves them to N and N + 1, `--no-browser` opens nothing.
 
-The battle engine is the client's own arm64 library: the program runs its machine code through **cas_jit**
+## Arcane Server: host it
+
+For running the server yourself: on a server for the patcher's multiplayer app, in Docker, or from a checkout to
+work on it. Arcane Play is this same server with the browser client in one program.
+
+The battle engine is the client's own arm64 library: the server runs its machine code through **cas_jit**
 (`native/cas_jit/`), a small ARM recompiler host with its own minimal C library, so no Android system, emulator or
 virtual machine is needed on any of the five platforms.
 
@@ -83,7 +92,7 @@ uv run python -m arcane_server.local                                          # 
 moves the game server to N and the battle server to N + 1. Both listen on this computer only (`127.0.0.1`). The
 browser client at `http://localhost:18080/play/` reads the imported content set from the game server, so it needs no
 import of its own on this computer.
-`python -m arcane_server.desktop.launcher --web-client <dir>` runs the desktop program's first-run flow from a
+`python -m arcane_server.desktop.launcher --web-client <dir>` runs Arcane Play's first-run flow from a
 checkout.
 
 What setup downloads, each checked against a sha256 published with it: this version's **cas_jit** helper for your
@@ -97,7 +106,7 @@ release). To use your own builds instead:
   `native/cas_jit/out/<platform>/cas_jit`.
 - **The browser client**: build [arcane-web](https://github.com/phstudy/arcane-web) (`npm ci && npm run build`) and
   pass `--web-client /path/to/arcane-web/dist` to `python -m arcane_server.local` (instead of `--fetch-web-client`).
-- **The desktop program**: `packaging/build.py` (see its header).
+- **Arcane Play**: `packaging/build.py` (see its header).
 
 ### With Docker (a Linux server)
 
@@ -243,7 +252,7 @@ address and the page answers loopback host names only.
 | `ARCANE_SCENARIO_ROUTE` | off | `1`: `GET /scenarios` and `POST /scenarios/apply {"scenario", "player" \| "anon_id"}` for test scripts; loopback `ARCANE_HOST` only, refused on `multiplayer` |
 | `ARCANE_ENGINE_CMD` | `var/battle_host/` | the battle engine helper's command (shell words) |
 | `ARCANE_WEB_CLIENT_DIR` | | the built browser client served at `/play/` |
-| `ARCANE_LOCAL_WEB_CONTENT` | off (`1` from `arcane_server.local` and the desktop program on a loopback host) | `1`: the browser client on this computer reads the imported content set from the server (`GET /web/content`), so it needs no import of its own; loopback `ARCANE_HOST` only, and only for this computer's own browser (no proxy or tunnel, no other site's name) |
+| `ARCANE_LOCAL_WEB_CONTENT` | off (`1` from `arcane_server.local` and Arcane Play on a loopback host) | `1`: the browser client on this computer reads the imported content set from the server (`GET /web/content`), so it needs no import of its own; loopback `ARCANE_HOST` only, and only for this computer's own browser (no proxy or tunnel, no other site's name) |
 | `ARCANE_GAME_EPOCH` | | the start of the game calendar |
 | `ARCANE_EMAIL_CONNECT` | `off` | Settings > EMAIL: off, the server collects no email addresses and the game shows no EMAIL button; `on` offers it (the server never keeps the address, only whether one was verified) |
 | `ARCANE_EMAIL_DELIVERY` | `smtp` if `ARCANE_SMTP_HOST` is set, else `inbox` | how Settings > EMAIL's verification PIN reaches the player: a real email, or the in-game inbox |
@@ -273,7 +282,7 @@ library, a synthetic engine run natively and in the JIT); `uv run pytest` then a
 determinism tests (they skip without a build). CI runs both on Linux x64 / arm64, macOS arm64 / x64 and Windows x64.
 
 A version tag `v<version>` runs `.github/workflows/release.yml`: on those five platforms it builds and tests cas_jit,
-builds the desktop program (`packaging/build.py`; macOS: signed, notarized, stapled), and attaches the programs,
+builds Arcane Play (`packaging/build.py`; macOS: signed, notarized, stapled), and attaches the programs,
 each platform's `cas_jit` with its sha256, the server zip and `SHA256SUMS.txt` to the tag's release.
 
 ## Legal
@@ -292,6 +301,6 @@ each platform's `cas_jit` with its sha256, the server zip and `SHA256SUMS.txt` t
 
 Copyright (C) the arcane-server contributors. GNU General Public License v3.0 only (see LICENSE).
 `native/cas_jit/src/main.cpp` adds a linking exception for the client's battle engine library; it grants no rights to
-that library, which you take from your own copy of the client and may not redistribute. The desktop program bundles
+that library, which you take from your own copy of the client and may not redistribute. Arcane Play bundles
 third-party software under its own licenses, listed in its `THIRD_PARTY_NOTICES.txt` (Dynarmic and its parts:
 `native/cas_jit/third_party/VENDORED.txt`).

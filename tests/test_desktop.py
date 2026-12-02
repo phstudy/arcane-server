@@ -15,12 +15,12 @@ from arcane_server.desktop.setup_page import Jobs, Needs, SetupServer, safe_rela
 
 
 def test_the_data_folder_is_the_os_per_user_app_data_folder():
-    assert default_home("darwin", {"HOME": "/h"}) == Path("/h/Library/Application Support/arcane-server")
+    assert default_home("darwin", {"HOME": "/h"}) == Path("/h/Library/Application Support/arcane-play")
     assert default_home("win32", {"HOME": "C:/h", "LOCALAPPDATA": "C:/h/AppData/Local"}) == \
-        Path("C:/h/AppData/Local/arcane-server")
-    assert default_home("win32", {"HOME": "C:/h"}) == Path("C:/h/AppData/Local/arcane-server")
-    assert default_home("linux", {"HOME": "/h"}) == Path("/h/.local/share/arcane-server")
-    assert default_home("linux", {"HOME": "/h", "XDG_DATA_HOME": "/x"}) == Path("/x/arcane-server")
+        Path("C:/h/AppData/Local/arcane-play")
+    assert default_home("win32", {"HOME": "C:/h"}) == Path("C:/h/AppData/Local/arcane-play")
+    assert default_home("linux", {"HOME": "/h"}) == Path("/h/.local/share/arcane-play")
+    assert default_home("linux", {"HOME": "/h", "XDG_DATA_HOME": "/x"}) == Path("/x/arcane-play")
     assert default_home("darwin", {"HOME": "/h", "ARCANE_HOME": "/elsewhere"}) == Path("/elsewhere")
     home = Home(Path("/h"))
     assert home.environ() == {"ARCANE_VAR_DIR": str(Path("/h/var")), "ARCANE_DATA_DIR": str(Path("/h/data"))}

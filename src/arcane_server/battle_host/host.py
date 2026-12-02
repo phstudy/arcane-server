@@ -61,7 +61,7 @@ def helper_asset(version: str | None = None, p: Platform | None = None) -> Relea
 
 
 def bundled_helper() -> Path | None:
-    """The helper inside the desktop app (packaging/arcane-server.spec puts it next to the code)."""
+    """The helper inside the desktop app (packaging/arcane-play.spec puts it next to the code)."""
     meipass = getattr(sys, "_MEIPASS", None)
     return Path(meipass) / HELPER if getattr(sys, "frozen", False) and meipass else None
 

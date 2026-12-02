@@ -14,6 +14,7 @@ import webbrowser
 from collections.abc import Awaitable, Callable
 from typing import TextIO
 
+from arcane_server.desktop.names import DISPLAY_NAME
 from arcane_server.desktop.paths import Home
 
 POLL_MS = 100
@@ -49,7 +50,7 @@ def run_window(start: Callable[[asyncio.Event, TextIO], Awaitable[int]], play_ur
             lines.put(None)
 
     root = tk.Tk()
-    root.title("arcane-server")
+    root.title(DISPLAY_NAME)
     root.geometry("820x480")
     top = ttk.Frame(root, padding=8)
     top.pack(fill="x")

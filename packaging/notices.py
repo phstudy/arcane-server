@@ -93,7 +93,7 @@ def runtime_distributions(root: str = "arcane-server") -> list[str]:
 
 
 def notices(web_client: Path) -> str:
-    out = ["Third-party software in this arcane-server program (arcane-server itself: GNU GPL version 3, see LICENSE).",
+    out = ["Third-party software in Arcane Play (its own code, arcane-server: GNU GPL version 3, see LICENSE).",
            ""]
     out += _section(f"CPython {sys.version.split()[0]}: Python Software Foundation License", _python_license())
     if sys.platform == "darwin":

@@ -1,9 +1,9 @@
-"""Build the desktop app for this platform: dist/arcane-server-<platform>[.exe] (macOS: dist/arcane-server.app).
+"""Build the desktop app, Arcane Play, for this platform: dist/arcane-play-<platform>[.exe] (macOS: dist/Arcane Play.app).
 
     uv run --no-sync python packaging/build.py [--web-client DIR] [--cas-jit PATH] [--flatc PATH]
       (in the release environment: UV_PROJECT_ENVIRONMENT=build/release-venv uv sync --locked --no-dev --group release)
 
-Stages build/bundle/ and runs PyInstaller on packaging/arcane-server.spec. The bundle holds:
+Stages build/bundle/ and runs PyInstaller on packaging/arcane-play.spec. The bundle holds:
   src/arcane_server, content, proto, LICENSE, README.md   this repository's tracked files (as tools/android_package.py
                                                            packs them), the code with unchecked-hash .pyc beside it
   web_client/          the browser client: --web-client, else the arcane-web release this server version serves
@@ -47,6 +47,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from android_package import files as tracked_files  # noqa: E402
 
 from arcane_server.battle_host.host import local_build, platform_name  # noqa: E402
+from arcane_server.desktop.names import MACOS_APP  # noqa: E402
 
 
 def stage_code() -> None:
@@ -137,9 +138,9 @@ def main(argv: list[str] | None = None) -> int:
                     "--web-client", str(STAGE / "web_client")], check=True)
     env = {**os.environ, "ARCANE_BUNDLE": str(STAGE), "ARCANE_PLATFORM": platform_name()}
     subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", str(ROOT / "dist"),
-                    "--workpath", str(BUILD / "pyinstaller"), str(HERE / "arcane-server.spec")], check=True, env=env)
+                    "--workpath", str(BUILD / "pyinstaller"), str(HERE / "arcane-play.spec")], check=True, env=env)
     if sys.platform == "darwin":
-        app = ROOT / "dist" / "arcane-server.app"
+        app = ROOT / "dist" / MACOS_APP
         sign(app / "Contents" / "Frameworks" / "cas_jit", ENTITLEMENTS, runtime=True)
         sign(app)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)

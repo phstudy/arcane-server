@@ -1,8 +1,9 @@
 # The server release on a version tag (v<version>, the version in pyproject.toml), attached to the tag's GitHub release:
-# - the desktop app, one per platform (packaging/build.py: the servers, the cas_jit battle engine helper, flatc and the
-#   browser client of the arcane-web release this version serves, in one program): arcane-server-<version>-linux-x64
-#   and -linux-arm64 (.tar.gz), -windows-x64.exe (unsigned), -macos-arm64 and -macos-x64 (.zip of arcane-server.app,
-#   signed with a Developer ID, notarized, the ticket stapled);
+# - Arcane Play, the players' desktop program, one per platform (packaging/build.py: the servers, the cas_jit battle
+#   engine helper, flatc and the browser client of the arcane-web release this version serves, in one program):
+#   arcane-play-<version>-linux-x64 and -linux-arm64 (.tar.gz), -windows-x64.exe (unsigned), -macos-arm64 and
+#   -macos-x64 (.zip of "Arcane Play.app", signed with a Developer ID, notarized, the ticket stapled); its names are
+#   APP and MACOS_APP below, the ones src/arcane_server/desktop/names.py gives (tests/test_workflows.py checks);
 # - cas_jit-<platform>-<version>[.exe], the helper alone: tools/battle_host.py setup on a checkout downloads its own
 #   platform's (battle_host/host.py helper_asset), each with its sha256;
 # - the zip the patcher's offline variant embeds (tools/android_package.py; reproducible) and its sha256;
@@ -55,6 +56,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       UV_PROJECT_ENVIRONMENT: build/release-venv
+      APP: arcane-play
+      MACOS_APP: Arcane Play.app
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       # CPython 3.14 from python.org builds (the macOS window's Tk), the packages from uv.lock
@@ -115,15 +118,15 @@ jobs:
       - name: Smoke test of the app
         shell: bash
         run: |
-          exe="dist/arcane-server-${{ matrix.name }}"; [ -f "$exe.exe" ] && exe="$exe.exe"
-          [ -d dist/arcane-server.app ] && exe=dist/arcane-server.app/Contents/MacOS/arcane-server
+          exe="dist/$APP-${{ matrix.name }}"; [ -f "$exe.exe" ] && exe="$exe.exe"
+          [ -d "dist/$MACOS_APP" ] && exe="dist/$MACOS_APP/Contents/MacOS/$APP"
           "$exe" --help
           "$exe" --self-check
       - name: Check the signature (macOS)
         if: env.ARCANE_CODESIGN_IDENTITY != ''
         run: |
-          codesign --verify --deep --strict --verbose=2 dist/arcane-server.app
-          codesign -d --entitlements - dist/arcane-server.app/Contents/Frameworks/cas_jit | grep -q com.apple.security.cs.allow-jit
+          codesign --verify --deep --strict --verbose=2 "dist/$MACOS_APP"
+          codesign -d --entitlements - "dist/$MACOS_APP/Contents/Frameworks/cas_jit" | grep -q com.apple.security.cs.allow-jit
       # Apple's notary service checks the signed app; the ticket is stapled into it, so Gatekeeper opens it offline too
       - name: Notarize and staple (macOS)
         if: env.ARCANE_CODESIGN_IDENTITY != ''
@@ -133,23 +136,23 @@ jobs:
           ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           echo "$KEY_P8" > "$RUNNER_TEMP/key.p8"
-          ditto -c -k --keepParent dist/arcane-server.app "$RUNNER_TEMP/notarize.zip"
+          ditto -c -k --keepParent "dist/$MACOS_APP" "$RUNNER_TEMP/notarize.zip"
           xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --key "$RUNNER_TEMP/key.p8" \
             --key-id "$KEY_ID" --issuer "$ISSUER_ID" --wait --timeout 30m --output-format json | tee notary.json
           rm "$RUNNER_TEMP/key.p8"
           python3 -c "import json,sys; s=json.load(open('notary.json'))['status']; sys.exit(0 if s=='Accepted' else f'notarization: {s}')"
-          xcrun stapler staple dist/arcane-server.app
-          xcrun stapler validate dist/arcane-server.app
+          xcrun stapler staple "dist/$MACOS_APP"
+          xcrun stapler validate "dist/$MACOS_APP"
       - name: Name the downloads
         shell: bash
         run: |
           case "$GITHUB_REF_NAME" in v[0-9]*) ver="${GITHUB_REF_NAME#v}";; *) ver=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])');; esac
           out=release; mkdir -p "$out"
-          name="arcane-server-$ver-${{ matrix.name }}"
+          name="$APP-$ver-${{ matrix.name }}"
           case "${{ matrix.name }}" in
-            macos-*) ditto -c -k --keepParent dist/arcane-server.app "$out/$name.zip" ;;
-            windows-*) cp "dist/arcane-server-${{ matrix.name }}.exe" "$out/$name.exe" ;;
-            linux-*) mkdir -p "stage/$name" && cp "dist/arcane-server-${{ matrix.name }}" "stage/$name/arcane-server" \
+            macos-*) ditto -c -k --keepParent "dist/$MACOS_APP" "$out/$name.zip" ;;
+            windows-*) cp "dist/$APP-${{ matrix.name }}.exe" "$out/$name.exe" ;;
+            linux-*) mkdir -p "stage/$name" && cp "dist/$APP-${{ matrix.name }}" "stage/$name/$APP" \
                        && cp LICENSE build/bundle/THIRD_PARTY_NOTICES.txt "stage/$name/" \
                        && tar -C stage -czf "$out/$name.tar.gz" "$name" ;;
           esac
@@ -189,6 +192,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release create "$GITHUB_REF_NAME" release/* --title "$GITHUB_REF_NAME"
-          --notes "The desktop app for Linux, macOS and Windows (see the README's Download and play), the cas_jit battle engine helper per platform, and the server zip for the patcher's offline variant. SHA256SUMS.txt lists every file's sha256."
+        # the page in two parts, Arcane Play for players and Arcane Server for hosts (.github/release-notes.md)
+        run: |
+          sed "s/VERSION/${GITHUB_REF_NAME#v}/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" release/* --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"

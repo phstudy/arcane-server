@@ -9,6 +9,7 @@ from pathlib import Path
 from yaml_lines import colon_in_plain_values
 
 from arcane_server.battle_host import host as bh
+from arcane_server.desktop import names
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
@@ -61,9 +62,9 @@ def test_the_release_attaches_the_helper_setup_downloads():
 
 
 def test_the_macos_app_is_signed_with_allow_jit_notarized_and_stapled():
-    assert "codesign -d --entitlements - dist/arcane-server.app/Contents/Frameworks/cas_jit | grep -q " \
+    assert 'codesign -d --entitlements - "dist/$MACOS_APP/Contents/Frameworks/cas_jit" | grep -q ' \
            "com.apple.security.cs.allow-jit" in RELEASE
-    assert "xcrun notarytool submit" in RELEASE and "xcrun stapler staple dist/arcane-server.app" in RELEASE
+    assert "xcrun notarytool submit" in RELEASE and 'xcrun stapler staple "dist/$MACOS_APP"' in RELEASE
     for secret in ("MACOS_SIGN_P12", "MACOS_SIGN_P12_PASSWORD", "ASC_KEY_P8", "ASC_KEY_ID", "ASC_ISSUER_ID"):
         assert f"secrets.{secret}" in RELEASE
     plist = (WORKFLOWS.parents[1] / "packaging" / "cas_jit.entitlements.plist").read_text(encoding="utf-8")
@@ -95,3 +96,22 @@ def test_uv_uses_the_python_set_up_in_each_job():
             uv_at = [i for i, line in enumerate(lines) if re.search(r"\buv (?:sync|run)\b", line)]
             assert set_at, f"{f.name}: set UV_PYTHON from the job's setup-python"
             assert not uv_at or set_at[0] < uv_at[0], f"{f.name}: set UV_PYTHON before the first uv command"
+
+
+def test_arcane_play_has_one_name_everywhere():
+    """Players download Arcane Play; the names come from desktop/names.py, and the release workflow, the setup page,
+    the release page and the README use the same ones (the server and its Android zip stay arcane-server)."""
+    root = WORKFLOWS.parents[1]
+    assert f"      APP: {names.APP_NAME}\n" in RELEASE and f"      MACOS_APP: {names.MACOS_APP}\n" in RELEASE
+    assert not re.search(r"arcane-server[-.](?!android)", RELEASE), "the desktop program's files are named by $APP"
+    page = (root / "src" / "arcane_server" / "desktop" / "setup.html").read_text(encoding="utf-8")
+    assert f"<title>{names.DISPLAY_NAME} setup</title>" in page and f"<h1>Set up {names.DISPLAY_NAME}</h1>" in page
+    notes = (root / ".github" / "release-notes.md").read_text(encoding="utf-8")
+    assert "--notes-file" in RELEASE and ".github/release-notes.md" in RELEASE
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    for text, version in ((notes, "VERSION"), (readme, "<version>")):
+        assert f"## {names.DISPLAY_NAME}: download and play" in text and "## Arcane Server: host it" in text
+        for platform in sorted(PLATFORMS - {"linux-arm64"}):
+            ext = {"windows": ".exe", "macos": ".zip", "linux": ".tar.gz"}[platform.split("-")[0]]
+            assert f"`{names.APP_NAME}-{version}-{platform}{ext}`" in text
+    assert f"`{names.MACOS_APP}`" in readme

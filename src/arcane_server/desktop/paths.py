@@ -1,8 +1,8 @@
 """Where the desktop app keeps the player's data: the OS's per-user app data folder.
 
-    macOS    ~/Library/Application Support/arcane-server
-    Windows  %LOCALAPPDATA%\\arcane-server
-    Linux    $XDG_DATA_HOME/arcane-server (default ~/.local/share/arcane-server)
+    macOS    ~/Library/Application Support/arcane-play
+    Windows  %LOCALAPPDATA%\\arcane-play
+    Linux    $XDG_DATA_HOME/arcane-play (default ~/.local/share/arcane-play)
 
 ARCANE_HOME overrides it. Inside: var/ (the database, the battle host, the battle secret, logs) and data/ (the
 imported content set), the same two folders a checkout uses, plus upload/ while the setup page receives files.
@@ -15,7 +15,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-APP_NAME = "arcane-server"
+from arcane_server.desktop.names import APP_NAME
+
 HOME_ENV = "ARCANE_HOME"
 
 
@@ -49,7 +50,7 @@ class Home:
 
     @property
     def log_file(self) -> Path:
-        return self.var_dir / "arcane-server.log"
+        return self.var_dir / f"{APP_NAME}.log"
 
     def environ(self) -> dict[str, str]:
         """The settings that put the servers' files here (read by config.py at import: set them before)."""

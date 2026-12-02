@@ -1,5 +1,5 @@
 # PyInstaller spec of the desktop app; run by packaging/build.py, which stages the bundle (ARCANE_BUNDLE) first.
-# Linux / Windows: one executable, dist/arcane-server-<platform>[.exe], a console program. macOS: dist/arcane-server.app
+# Linux / Windows: one executable, dist/arcane-play-<platform>[.exe], a console program. macOS: dist/Arcane Play.app
 # (its window: arcane_server/desktop/window.py), signed by ARCANE_CODESIGN_IDENTITY (hardened runtime) when set, so it
 # can be notarized with the ticket stapled; Gatekeeper then opens it offline too.
 #
@@ -16,6 +16,7 @@ ROOT = Path(SPECPATH).parent
 STAGE = Path(os.environ["ARCANE_BUNDLE"])
 PLATFORM = os.environ["ARCANE_PLATFORM"]
 sys.path.insert(0, str(STAGE / "src"))
+from arcane_server.desktop.names import APP_NAME, BUNDLE_ID, MACOS_APP  # noqa: E402
 
 datas = []
 binaries = []
@@ -39,11 +40,11 @@ pyz = PYZ(a.pure)
 
 if sys.platform == "darwin":
     identity = os.environ.get("ARCANE_CODESIGN_IDENTITY") or None
-    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="arcane-server", console=False, upx=False,
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=APP_NAME, console=False, upx=False,
               strip=False, codesign_identity=identity)
-    coll = COLLECT(exe, a.binaries, a.datas, name="arcane-server", upx=False, strip=False)
-    app = BUNDLE(coll, name="arcane-server.app", bundle_identifier="io.github.phstudy.arcane-server", version=None,
+    coll = COLLECT(exe, a.binaries, a.datas, name=APP_NAME, upx=False, strip=False)
+    app = BUNDLE(coll, name=MACOS_APP, bundle_identifier=BUNDLE_ID, version=None,
                  info_plist={"NSHighResolutionCapable": True}, codesign_identity=identity)
 else:
-    exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name=f"arcane-server-{PLATFORM}", console=True, upx=False,
+    exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name=f"{APP_NAME}-{PLATFORM}", console=True, upx=False,
               strip=False, runtime_tmpdir=None)

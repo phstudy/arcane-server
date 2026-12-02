@@ -16,6 +16,7 @@ body:
         - **Build** number shown at the bottom right of the game screen (e.g. `2100004000`)
         - **Patcher** version: the `arcane-patch-<version>.zip` you used (e.g. `0.4.0`)
         - **Server** version: the `arcane-server-android-<version>.zip` or the release you run (e.g. `0.2.1`)
+        - **Arcane Play** version: the `arcane-play-<version>-<system>` file you downloaded (e.g. `0.3.0`)
       placeholder: "Build 2100004000 / patcher 0.4.0 / server 0.2.1"
     validations:
       required: true
