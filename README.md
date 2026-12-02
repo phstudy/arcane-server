@@ -19,6 +19,8 @@ The companion patcher turns your own copy of the v29 Android client into one of 
 And [arcane-web](https://github.com/phstudy/arcane-web), a browser client, plays against this server from a desktop
 browser (Chromium-based browsers first).
 
+Questions and help: [the community Discord](https://discord.gg/KCTzcPcZcz).
+
 Two ways to use it:
 
 - **Players**: [Arcane Play](#arcane-play-download-and-play), one download that runs everything on your computer.

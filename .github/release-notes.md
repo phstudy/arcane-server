@@ -20,4 +20,6 @@ engine helper; `tools/battle_host.py setup` downloads it) and `arcane-server-and
 patcher's offline variant embeds). See [Arcane Server](https://github.com/phstudy/arcane-server#arcane-server-host-it)
 in the README.
 
+Questions and help: [the community Discord](https://discord.gg/KCTzcPcZcz).
+
 `SHA256SUMS.txt` lists every file's sha256.
