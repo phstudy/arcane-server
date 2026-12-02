@@ -346,6 +346,62 @@ async def test_hard_campaign_daily_attempts_and_refresh(client):
     assert res.updated_progress.limited_attempt_count == 3 and res.updated_progress.limited_attempt_refresh_count == 0
 
 
+def _limited_nodes(gd: Gamedata) -> dict[str, tuple[int, int, int, int]]:
+    """One battle of each kind of daily attempt limit: a campaign's limit (elite, and the other limited campaigns) and a
+    node's own (shouldOverrideAttempts, as on the side campaigns' nodes)."""
+    found: dict[str, tuple[int, int, int, int]] = {}
+    for cid, camp in gd.by_id("campaign").items():
+        campaign_limit = camp.get("attemptLimitType") == "DAILY" and int(camp.get("attemptLimitNum", 0)) > 0
+        for mi, m in enumerate(camp.get("maps", [])):
+            for ni, n in enumerate(m.get("nodes", [])):
+                for bi, b in enumerate(n.get("battles", [])):
+                    if b.get("shouldOverrideAttempts"):
+                        kind = f"node limit {b.get('overrideAttempts')}" if int(b.get("overrideAttempts", 0)) else None
+                    elif campaign_limit:
+                        kind = "elite campaign" if camp.get("normalCampaign") else "other limited campaign"
+                    else:
+                        kind = None
+                    if kind:
+                        found.setdefault(kind, (cid, mi, ni, bi))
+    return found
+
+
+@pytest.mark.parametrize("vip", [True, False])
+async def test_vip_bonus_attempt_on_every_limited_node(client, vip):
+    """The client adds the VIP perk's eliteBonusAttempts to every battle with a daily attempt limit (campaign or node
+    limit), not only elite ones: a VIP's AUTO MAX asks for limit + 1, and the gold heart is one more single battle."""
+    gd = game(client).gamedata
+    nodes = _limited_nodes(gd)
+    assert {"elite campaign", "other limited campaign", "node limit 3", "node limit 1"} <= set(nodes)
+    p = player(client)
+    if vip:
+        p.vip_expire_timestamp = energy.now_s() + 86400
+    bonus = int(g.vip_perks(gd).get("eliteBonusAttempts", 0)) if vip else 0
+    assert not vip or bonus == 1
+    for kind, node in nodes.items():
+        c.get_progress(p, node).star_level = 3
+        bdef = c.battle_def(gd, node)
+        grant_item(p, int(bdef["entryCostId"]), 100 * int(bdef["entryCostCount"]))
+        limit = c.attempt_limit(gd, node)
+        assert c.attempts_left(gd, p, node, energy.now_s()) == limit + bonus, kind
+        ci = ident(*node)
+        # AUTO MAX: every attempt left in one request
+        r = await client.call_raw("instant_battle", pb.InstantBattleRequest(campaign_identifier=ci, num_battles=limit + 1))
+        assert (r.response_code == pb.OK) == vip, kind
+        if not vip:
+            continue
+        r = await client.call_raw("instant_battle", pb.InstantBattleRequest(campaign_identifier=ci, num_battles=1))
+        assert r.response_code == pb.BAD_REQUEST, kind
+        # one at a time: the red hearts, then the gold one
+        grant_item(p, GEMS, 1000)
+        await client.call("buy_pve_refresh", pb.BuyPveRefreshRequest(campaign_identifier=ci), pb.BuyPveRefreshResponse)
+        for _ in range(limit + 1):
+            res = await client.call("instant_battle", pb.InstantBattleRequest(campaign_identifier=ci, num_battles=1),
+                                    pb.InstantBattleResponse)
+            assert res.inventory_delta.items, kind
+        assert c.attempts_left(gd, player(client), node, energy.now_s()) == 0, kind
+
+
 async def test_hard_campaign_refreshes_have_no_daily_cap(client):
     """Refreshes past the end of hardRefreshCosts are sold at its last price, as the refresh popup shows."""
     hard = ident(HERO_HARD)

@@ -480,7 +480,7 @@ def attempts_left(gd: Gamedata, player: pb.Player, ident: Ident, now: int) -> in
     limit = attempt_limit(gd, ident)
     if limit is None:
         return None
-    if g.is_vip(player, now) and campaign_def(gd, ident[0]).get("normalCampaign"):  # elite (hard) campaign
+    if g.is_vip(player, now):  # the client adds the perk to every limited battle (side nodes too), not only elite ones
         limit += int(g.vip_perks(gd).get("eliteBonusAttempts", 0))
     prog = find_progress(player, ident)
     if prog is None:
