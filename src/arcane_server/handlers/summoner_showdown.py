@@ -1028,8 +1028,11 @@ async def limited_time_arena_battle_start(session: Session, req: pb.LimitedTimeA
     mine = _check_squad(gd, player, r, rs, req)
     fighting = bolstered_squad(gd, mine, r)
     pvp.browser_battle(session)  # a browser's battle needs the battle server: refused before the wait without one
-    if not await pvp.search(session):  # the matchmaking popup's wait (matchmaking.py)
+    reach = pvp.Reach(f"lta:{r.season().code}", lambda p: opponent_squad(gd, p, r), lambda: mine.power)
+    if not await pvp.search(session, "limited_time_arena_battle_start", reach):  # the popup's wait, the population's too
         return pb.LimitedTimeArenaBattleStartResponse(result=pb.CANCELED)
+    if pvp.must_wait(session, reach):
+        return pb.LimitedTimeArenaBattleStartResponse(result=pb.FAILED_ae72)
     if req.HasField("squad_save"):
         pvp.save_squad(player, req.squad_save, mine)
     started = await _match_human(session, r, fighting) if pvp.has_battle_server(game) else None

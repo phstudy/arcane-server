@@ -72,8 +72,11 @@ class Matchmaking:
 
     # --- the wait ---------------------------------------------------------------------------------------------
 
-    async def search(self, public_id: str, remote: str | None) -> bool:
-        """Hold a battle start until the client is ready for its answer. False: the player canceled meanwhile."""
+    async def search(self, public_id: str, remote: str | None, ready: Callable[[], bool] = lambda: True,
+                     ready_s: float = MAX_S) -> bool:
+        """Hold a battle start until the client is ready for its answer and `ready()` (the server's opponents are
+        ready: population_growth.behind), at most `ready_s` for the latter (the caller then sees it is not ready).
+        False: the player canceled meanwhile."""
         cancel = self.searching[public_id] = asyncio.Event()
         start = self.monotonic()
         try:
@@ -83,8 +86,11 @@ class Matchmaking:
                 if cancel.is_set():
                     log.info("matchmaking: %s canceled after %.1f s", public_id, waited)
                     return False
-                if waited >= MAX_S or (waited >= MIN_S and self.downloads_settled(remote, now)):
-                    log.info("matchmaking: %s answered after %.1f s", public_id, waited)
+                ok = ready()
+                if waited >= MAX_S or (not ok and waited >= ready_s) or \
+                        (ok and waited >= MIN_S and self.downloads_settled(remote, now)):
+                    log.info("matchmaking: %s answered after %.1f s%s", public_id, waited,
+                             "" if ok else " (opponents not ready)")
                     return True
                 await self.pause(cancel)
         finally:

@@ -1,5 +1,6 @@
 """population_growth.py: the generated players follow a human's collection power as a normal distribution (median =
-that human, sd 20%): up at most 15% a game day, down at once (a new account is in the middle at its first login)."""
+that human, sd 20%): up at most 15% a game day (at once to a far stronger human: test_population_matchmaking.py), down
+at once (a new account is in the middle at its first login)."""
 
 from __future__ import annotations
 
@@ -135,8 +136,9 @@ def _mode(settings, mode: str):
 
 
 async def test_the_first_login_of_a_day_grows_and_stores_it(aiohttp_client, settings, monkeypatch):
-    """Day 1: the login records the human and runs that day's growth; a stronger human seen later grows the
-    population on the next day's first login; a restart loads the grown population. (Mode "strongest".)"""
+    """Day 1: the login records the human and runs that day's growth; a far stronger human seen later the same day
+    (an import, a switch of accounts) is caught up with at once, past the daily step; a restart loads the grown
+    population. (Mode "strongest".)"""
     day = {"n": 1000}
     monkeypatch.setattr(pg, "game_day", lambda: day["n"])
     settings = _mode(settings, "strongest")
@@ -148,16 +150,12 @@ async def test_the_first_login_of_a_day_grows_and_stores_it(aiohttp_client, sett
     strong = 3 * int(statistics.median(_powers(game.gamedata, doc).values()))
     population.install({**doc, "humans": {**doc["humans"], "STRONG01": [strong, 1000]}})  # (a strong human, that day)
     before = _powers(game.gamedata, population.load())
-    await c.call("player", pb.PlayerRequest(), pb.PlayerResponse)  # same day: no growth
-    await _settled()
-    assert _powers(game.gamedata, population.load()) == before
-    day["n"] = 1001
-    await c.call("player", pb.PlayerRequest(), pb.PlayerResponse)
+    await c.call("player", pb.PlayerRequest(), pb.PlayerResponse)  # same day: caught up at once
     await _settled()
     grown = population.load()
-    assert grown["grown_day"] == 1001 and grown["human_power"] == strong  # the strongest of the recent ones
+    assert grown["grown_day"] == 1000 and grown["human_power"] == strong  # the strongest of the recent ones
     after = _powers(game.gamedata, grown)
-    assert sum(after[p] > before[p] for p in before) > len(before) // 2
+    assert sum(after[p] > before[p] * (1 + pg.DAILY_STEP) * 1.05 for p in before) > len(before) // 2
     await c.ws.close()
     again = await aiohttp_client(create_app(settings))  # restart: the stored, grown population
     assert population.load() == grown and again.server.app[GAME]

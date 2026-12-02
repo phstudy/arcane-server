@@ -116,6 +116,8 @@ class UnitRules:
 
     gd: Gamedata
     stones: Mapping[int, SorcererStone] = field(default_factory=dict)
+    _ability_caps: dict = field(default_factory=dict, repr=False)  # ability_caps memo: (unit id, level, gear tier, slots)
+    _gear_steps: dict = field(default_factory=dict, repr=False)  # _gear_bonus_steps memo: (unit id, gear tier, equipped)
 
     # gamedata lookups
     def unit_def(self, definition_id: int) -> dict[str, Any] | None:
@@ -179,6 +181,19 @@ class UnitRules:
             if unit.ability_level[aid] == 0 and levels and self.meets(unit, levels[0].get("requirements")):
                 unit.ability_level[aid] = 1
 
+    def ability_caps(self, unit: pb.Unit) -> list[int]:
+        """Per ability_level slot: the highest level whose requirements the unit meets (its gamedata ability levels'
+        level / gear tier requirements), 0 for a slot without an ability."""
+        key = (unit.definition_id, unit.level, unit.gear_tier, len(unit.ability_level))
+        if (caps := self._ability_caps.get(key)) is None:
+            udef = self.unit_def(unit.definition_id)
+            ids = self.ability_ids(udef) if udef else []
+            caps = [0] * max(len(unit.ability_level), max(ids) + 1 if ids else 0)
+            for aid, a in zip(ids, (udef or {}).get("abilities") or []):
+                caps[aid] = sum(1 for lv in a.get("levels") or [] if self.meets(unit, lv.get("requirements")))
+            caps = self._ability_caps[key] = tuple(caps)
+        return list(caps)
+
     @staticmethod
     def meets(unit: pb.Unit, req: Mapping[str, Any] | None) -> bool:
         req = req or {}
@@ -204,15 +219,8 @@ class UnitRules:
                 per_level = f32(f32(g.get("baseMultiplier", 0)) * f32(g.get(k, 0)))
                 bonus[k] += base.get(k, 0) * f32(per_level * (unit.level - 1))
 
-        gst = (self.gd.by_id("gearSlotTable").get(int(udef.get("gearSlotTable", 0))) or {}).get("data") or {}
-        tiers = udef.get("gearTiers") or []
-        for t in range(min(unit.gear_tier, len(tiers))):
-            current = t == unit.gear_tier - 1
-            for i, slot in enumerate(tiers[t].get("slot") or []):
-                if current and not (i < len(unit.gear_slot_equipped) and unit.gear_slot_equipped[i]):
-                    continue
-                for k, v in self.gear_slot_stats(gst, slot, t).items():
-                    bonus[k] += v
+        for k, v in self._gear_bonus_steps(udef, unit):
+            bonus[k] += v
         for merit in udef.get("gearTierMeritItems") or []:
             if int(merit.get("tierGrantedAt", 0)) == unit.gear_tier:
                 for k in STAT_FIELDS:
@@ -228,6 +236,23 @@ class UnitRules:
             for k, v in stone.stats.items():
                 out[k] = math.floor(out[k] * (1 + v)) if k in INTEGER_STATS else out[k] + v
         return {k: (int(v) if k in INTEGER_STATS else round(v, 6)) for k, v in out.items()}
+
+    def _gear_bonus_steps(self, udef: Mapping[str, Any], unit: pb.Unit) -> tuple[tuple[str, float], ...]:
+        """The gear pieces' stat bonuses of `unit` (every piece of the completed tiers, the equipped ones of the
+        current tier), as (stat, value) in the order they add up (memoized: same floats as adding them one by one)."""
+        key = (unit.definition_id, unit.gear_tier, tuple(unit.gear_slot_equipped))
+        if (steps := self._gear_steps.get(key)) is None:
+            gst = (self.gd.by_id("gearSlotTable").get(int(udef.get("gearSlotTable", 0))) or {}).get("data") or {}
+            tiers = udef.get("gearTiers") or []
+            out = []
+            for t in range(min(unit.gear_tier, len(tiers))):
+                current = t == unit.gear_tier - 1
+                for i, slot in enumerate(tiers[t].get("slot") or []):
+                    if current and not (i < len(unit.gear_slot_equipped) and unit.gear_slot_equipped[i]):
+                        continue
+                    out.extend(self.gear_slot_stats(gst, slot, t).items())
+            steps = self._gear_steps[key] = tuple(out)
+        return steps
 
     @staticmethod
     def gear_slot_stats(gst: Mapping[str, Any], slot: Mapping[str, Any], tier_index: int) -> dict[str, float]:

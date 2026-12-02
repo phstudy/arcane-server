@@ -106,7 +106,8 @@ class Toggles:
         "reads the player's own imported copy and gets only the server's gamedata changes (app.py)")
     population_growth: str = _toggle(
         "current", "strongest", "the generated players follow a human's collection power as a normal distribution "
-        "(median = that human, sd 20%): up at most +15% a game day, down at once. current: the account that logged in "
+        "(median = that human, sd 20%): up at most +15% a game day, at once to a far stronger human (an import), down at "
+        "once. current: the account that logged in "
         "last; strongest: the strongest human of the last 7 days; off (population_growth.py)")
     server_played_lta_scores: bool = _toggle(
         True, False, "server-played players score on the Summoner Showdown leaderboards (summoner_showdown.py)")

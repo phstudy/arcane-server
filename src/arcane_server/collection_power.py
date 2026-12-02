@@ -99,11 +99,15 @@ class CollectionScore:
                 score += GEAR_SLOTS * tiers[t]
         return score
 
+    def player_level_score(self, level: int) -> int:
+        """What the player level adds to `player` (the rest is the units, spells, campaign stars and items)."""
+        return _at(self.player_level, level)
+
     def player(self, p: pb.Player) -> int:
         stars = self.completion_stars
         total = sum(self.unit(u) for u in p.unit_inventory)
         total += sum(_at(self.spell_level, s.level) for s in p.spell_inventory)
-        total += _at(self.player_level, p.level)
+        total += self.player_level_score(p.level)
         total += sum(stars[min(c.star_level, len(stars) - 1)] for c in p.campaign_progress) if stars else 0
         owned = {i.id for i in p.item_inventory if i.count > 0}
         total += sum(v for item_id, v in self.owned_item_values.items() if item_id in owned)

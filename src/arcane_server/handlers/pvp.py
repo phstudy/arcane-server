@@ -44,11 +44,12 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
+from collections.abc import Callable
 from typing import Any
 
 from arcane_server import battle_bootstrap as bb
 from arcane_server import battle_settlement
-from arcane_server import content_data, clock, live_content, opponents, remote_battles, remote_pve
+from arcane_server import content_data, clock, live_content, opponents, population, population_growth, remote_battles, remote_pve
 from arcane_server.clock import day_end
 from arcane_server.config import battle_address
 from arcane_server.game import next_koth_payout, shown_avatar
@@ -780,9 +781,14 @@ def apply_pvp_result(gd: Gamedata, ps: pb.PvpScore, won: bool) -> int:
     return delta
 
 
+def pvp_target(my_power: int, score: int) -> float:
+    """The PvP squad power an opponent should have: the attacking squad's, a bit more in higher leagues."""
+    return my_power * (0.85 + min(score, 7000) / 7000 * 0.3)
+
+
 def pick_pvp_opponent(gd: Gamedata, pool: list[pb.Player], my_power: int, score: int, rng: random.Random) -> pb.Player:
     """Someone whose PvP squad is about as strong as the attacking squad, a bit stronger in higher leagues."""
-    target = my_power * (0.85 + min(score, 7000) / 7000 * 0.3)
+    target = pvp_target(my_power, score)
     ranked = sorted(pool, key=lambda p: (abs(pvp_squad(gd, p).power - target), p.id))
     return rng.choice(ranked[:5])
 
@@ -835,6 +841,9 @@ async def koth_battle_start(session: Session, req: pb.KothBattleStartRequest) ->
     if state.get("cooldown_end", 0) > now:
         raise RpcError(pb.BAD_REQUEST, "KOTH attack on cooldown")
     mine = attack_squad(gd, player, list(req.units), list(req.spells), req.leader_unit)
+    if not await population_ready(session, "koth_battle_start",
+                                  Reach("koth", lambda p: defense_squad(gd, p), lambda: mine.power)):
+        raise RpcError(pb.KOTH_OPPONENT_IS_UNAVAILABLE, "the population is still being adjusted")
     ladder = koth_ladder(session)
     rank = my_koth_rank(player, len(ladder))
     opp_rank = int(req.opponent_rank)
@@ -896,6 +905,9 @@ async def koth_challenge_battle_start(session: Session, req: pb.KothChallengeBat
     """Practice fight against anyone on the leaderboard: simulated by the client (a browser's on the battle server),
     no result is reported."""
     gd, player = session.game.gamedata, session.player
+    if not await population_ready(session, "koth_challenge_battle_start",
+                                  attack_reach(session, req, lambda p: defense_squad(gd, p), "koth")):
+        raise RpcError(pb.KOTH_OPPONENT_IS_UNAVAILABLE, "the population is still being adjusted")
     opp = opponents.find(session.game, req.enemy_player_id)
     if opp is None or opp.id == session.public_id:
         raise RpcError(pb.NOT_FOUND, f"no player {req.enemy_player_id}")
@@ -1046,11 +1058,95 @@ async def pvp_rank_reward_preview(session: Session, req: pb.PvpRankRewardPreview
     return res
 
 
-async def search(session: Session) -> bool:
+# Every battle start whose opponent can be a population player, and how long (s) it may wait until the population
+# follows the human who plays (population_growth.settled: after an import or a switch to a stronger or weaker
+# account the population is adjusted in the background, and until that is done every population player is still the
+# old one). The wait stays within the client's timeout for that RPC: 20 s for the first four (measured client
+# setting), the gamedata constant socialPvpMatchRpcTimeout (126 s) for friendly brawls, the default 7 s otherwise.
+# Not ready by then: the start fails (the player tries again) rather than meeting an opponent of the old population.
+# Who waits: `must_wait`. tests/test_population_window.py checks every RPC that starts a battle against an opponent
+# is listed here.
+POPULATION_WAITS = {
+    "pvp_find_match": 15.0,
+    "koth_battle_start": 15.0,
+    "limited_time_arena_battle_start": 15.0,
+    "club_war_battle_start": 15.0,
+    "social_pvp_match": 100.0,
+    "koth_challenge_battle_start": 5.0,
+}
+# Multiplayer: the population as it is reaches a request when at least REACH_FEW of its players field a squad of at
+# least REACH_SHARE of the request's target (PvP picks among the five closest; 0.85 is its lowest aim, the bottom of
+# pick_pvp_opponent's band)
+REACH_FEW, REACH_SHARE = 5, 0.85
+
+
+@dataclass(frozen=True)
+class Reach:
+    """What a battle start asks of the population: `squad(p)` is what population player p fields in that mode (None:
+    nothing), `target()` the squad power its opponent should have by that mode's pick (computed only when needed);
+    `key` names the squad rule (its powers are kept per installed population)."""
+
+    key: str
+    squad: Callable[[pb.Player], Squad | None]
+    target: Callable[[], float]
+
+
+_POWERS: dict[tuple[int, str], list[int]] = {}  # (id of the installed population, Reach.key) -> squad powers, high first
+
+
+def population_reaches(game, reach: Reach) -> bool:
+    """The population as it is now has REACH_FEW players whose squad for this mode is at least REACH_SHARE of the
+    request's target."""
+    doc = id(population.load())
+    if (powers := _POWERS.get((doc, reach.key))) is None:
+        if any(k[0] != doc for k in _POWERS):
+            _POWERS.clear()
+        powers = _POWERS[(doc, reach.key)] = sorted(
+            (sq.power for p in opponents.population_players(game) if (sq := reach.squad(p)) is not None), reverse=True)
+    return len(powers) >= REACH_FEW and powers[REACH_FEW - 1] >= REACH_SHARE * reach.target()
+
+
+def must_wait(session: Session, reach: Reach) -> bool:
+    """Whether this battle start waits for the population: it is being adjusted (population_growth.behind) and
+    - single-player (the offline app, Arcane Play): always (the population follows the one account that plays, so the
+      old one was made for another account);
+    - multiplayer: only when the population as it is does not reach this request (`population_reaches`). The old
+      population followed the strongest human so far: everyone it reaches plays at once, only a newcomer stronger than
+      it waits for the catch-up."""
+    if not population_growth.behind():
+        return False
+    if session.game.settings.profile != "multiplayer":
+        return True
+    try:
+        return not population_reaches(session.game, reach)
+    except RpcError:  # the request itself is invalid: the handler answers that
+        return False
+
+
+async def search(session: Session, rpc_name: str, reach: Reach) -> bool:
     """The matchmaking wait of a battle start behind the client's searching popup (PVP_FINDING_MATCH)
-    (matchmaking.py). False: the player canceled it (answer with result CANCELED)."""
+    (matchmaking.py), which also waits for the population when this start must (`must_wait`, at most
+    POPULATION_WAITS). False: the player canceled it (answer with result CANCELED); afterwards `must_wait` tells
+    whether it still must (answer FAILED)."""
     game = session.game
-    return await game.matchmaking.search(session.public_id, game.remotes.get(session.public_id))
+    with population_growth.holding():
+        return await game.matchmaking.search(session.public_id, game.remotes.get(session.public_id),
+                                             lambda: not must_wait(session, reach), POPULATION_WAITS[rpc_name])
+
+
+async def population_ready(session: Session, rpc_name: str, reach: Reach) -> bool:
+    """A battle start without the searching popup: True at once unless it must wait (`must_wait`), else once the
+    population follows (False: not within POPULATION_WAITS)."""
+    if not must_wait(session, reach):
+        return True
+    return await population_growth.settled(POPULATION_WAITS[rpc_name])
+
+
+def attack_reach(session: Session, req: Any, squad: Callable[[pb.Player], Squad | None], key: str) -> Reach:
+    """A start whose opponent should be about as strong as the attacking squad of `req` (units, spells, leader_unit)."""
+    gd = session.game.gamedata
+    return Reach(key, squad, lambda: attack_squad(gd, session.player, list(req.units), list(req.spells),
+                                                  req.leader_unit).power)
 
 
 @rpc("cancel_matchmaking", pb.CancelMatchmakingRequest)
@@ -1065,8 +1161,12 @@ async def cancel_matchmaking(session: Session, req: pb.CancelMatchmakingRequest)
 async def pvp_find_match(session: Session, req: pb.PvpFindMatchRequest) -> pb.PvpFindMatchResponse:
     gd, player = session.game.gamedata, session.player
     mine = attack_squad(gd, player, list(req.units), list(req.spells), req.leader_unit)
-    if not await search(session):
+    reach = Reach("pvp", lambda p: pvp_squad(gd, p),
+                  lambda: pvp_target(mine.power, int(player.pvp_score.current_season_score)))
+    if not await search(session, "pvp_find_match", reach):
         return pb.PvpFindMatchResponse(result=pb.CANCELED)
+    if must_wait(session, reach):
+        return pb.PvpFindMatchResponse(result=pb.FAILED_ae72)
     now = _now()
     state = _load_state(session)
     ps = roll_pvp(session, state, now)

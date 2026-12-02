@@ -1560,6 +1560,10 @@ def _drop_battles_of(st: dict, pid: str) -> None:
 
 @rpc("club_war_battle_start", pb.ClubWarBattleStartRequest)
 async def club_war_battle_start(session: Session, req: pb.ClubWarBattleStartRequest) -> pb.ClubWarBattleStartResponse:
+    gd = session.game.gamedata
+    reach = pvp.attack_reach(session, req, lambda p: pvp.defense_squad(gd, p), "koth")  # defenders: defense squads
+    if not await pvp.population_ready(session, "club_war_battle_start", reach):  # outside the war's lock
+        raise RpcError(pb.CLUB_WAR_DEFENSE_NOT_AVAILABLE, "the population is still being adjusted")
     async with _war(session) as w:
         game, player, st, now, d = w.game, session.player, w.st, w.now, war_def(w.game, w.st)
         gd = game.gamedata

@@ -128,10 +128,21 @@ def choose(game: Game, choice: str) -> None:
     if device is None:  # the game never logged in: bind at its first login
         _set(db, "pending", None if choice == NEW else choice)
         publish_list(game)
+        _follow(game, choice)
         return
     _set(db, "pending", None)
     _apply(db, choice, device)
     publish_list(game)
+    _follow(game, choice)
+
+
+def _follow(game: Game, choice: str) -> None:
+    """The population starts following the picked account now, while the game loads (population_growth.follow:
+    after an import or a switch to a stronger or weaker account its adjustment takes a while on a phone)."""
+    from arcane_server import population_growth
+
+    if choice != NEW and (p := game.peek_player(choice)) is not None:
+        population_growth.follow(game, choice, p)
 
 
 # --- listing --------------------------------------------------------------------------------------------------

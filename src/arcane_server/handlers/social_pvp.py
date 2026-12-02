@@ -499,8 +499,13 @@ async def social_pvp_match(session: Session, req: pb.SocialPvpMatchRequest) -> p
 
 
 async def _ai_match(session: Session, challenge_id: str, ch: Challenge, fighting: pvp.Squad) -> pb.SocialPvpMatchResponse:
-    """Against a server-played friend: their saved PvP squad on auto."""
+    """Against a server-played friend: their saved PvP squad on auto (once the population follows the human:
+    pvp.POPULATION_WAITS)."""
     game = session.game
+    gd = game.gamedata
+    if not await pvp.population_ready(session, "social_pvp_match",
+                                      pvp.Reach("pvp", lambda p: pvp.pvp_squad(gd, p), lambda: fighting.power)):
+        raise RpcError(pb.OPPONENT_NOT_AVAILABLE_ERROR, "the population is still being adjusted")
     opp = _friend(session, ch.friend_id)
     bs = pvp.pvp_bootstrap(game.gamedata, session.player, fighting, opp, pvp.pvp_squad(game.gamedata, opp))
     battle_id, token = await pvp._start_remote("social", session, opp, bs)
