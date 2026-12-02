@@ -13,8 +13,8 @@ expeditions, PvP, club war, leaderboards) and real-time PvP and club war battles
 The companion patcher turns your own copy of the v29 Android client into one of two apps:
 
 - **Multiplayer**: connects to a server you host with this repository (the `multiplayer` profile, below).
-- **Offline**: runs this server on the phone itself (the `single` profile), with the content set imported on the
-  phone. `tools/data_zip.py` writes that content-set zip from your imported set.
+- **Offline**: runs this server on the phone itself (the `single` profile), with the content set inside the APK:
+  the patcher builds it in from the content-set zip that `tools/data_zip.py` writes from your imported set.
 
 And [arcane-web](https://github.com/phstudy/arcane-web), a browser client, plays against this server from a desktop
 browser (Chromium-based browsers first).
