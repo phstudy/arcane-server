@@ -46,14 +46,24 @@ def flatc_command() -> str:
     return str(exe) if exe and exe.is_file() else "flatc"
 
 
-def ports_free(port: int) -> bool:
-    for p in (port, port + 1):
-        with socket.socket() as s:
-            try:
-                s.bind(("127.0.0.1", p))
-            except OSError:
-                return False
+def port_free(port: int) -> bool:
+    """Whether the servers can listen on `port`: bound as they bind it (aiohttp, through asyncio's create_server, sets
+    SO_REUSEADDR on POSIX). Without it, the connections a game closed seconds ago (TIME_WAIT: a minute on Linux) made the
+    port look taken, and reopening the game right after Ctrl-C only said it was running already. A port something
+    listens on stays taken either way; Windows binds without the option, as asyncio does there (it would allow taking
+    a port in use)."""
+    with socket.socket() as s:
+        if os.name == "posix":
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            return False
     return True
+
+
+def ports_free(port: int) -> bool:
+    return port_free(port) and port_free(port + 1)
 
 
 class Tee(io.TextIOBase):

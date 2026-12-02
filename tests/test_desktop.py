@@ -216,6 +216,42 @@ def test_launcher_opens_the_running_game_when_its_port_is_taken(tmp_path, monkey
     assert opened == ["http://localhost:18080/play/?connect"] and "running already" in "".join(lines)
 
 
+def test_a_port_the_game_closed_seconds_ago_is_free():
+    """Reopening the game right after Ctrl-C: the port's last connections are in TIME_WAIT. The servers (aiohttp, through
+    asyncio's create_server) can bind it then, so the launcher's check must agree instead of reporting the game as
+    running already; a port something still listens on stays taken."""
+    import socket
+
+    from arcane_server.desktop import launcher
+
+    async def serve_then_close() -> int:
+        served = asyncio.Event()
+
+        async def handle(reader, writer):  # the server closes first, as the game does at Ctrl-C: TIME_WAIT is on its side
+            writer.close()
+            served.set()
+
+        server = await asyncio.start_server(handle, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        assert not launcher.port_free(port)  # listening: taken
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as client:
+            await served.wait()
+            client.recv(1)  # the server's FIN
+        server.close()
+        await server.wait_closed()
+        return port
+
+    port = asyncio.run(serve_then_close())
+    assert launcher.port_free(port)
+
+    async def bind_as_the_servers_do() -> None:  # and the servers can really take it now
+        server = await asyncio.start_server(lambda r, w: None, "127.0.0.1", port)
+        server.close()
+        await server.wait_closed()
+
+    asyncio.run(bind_as_the_servers_do())
+
+
 def test_setup_state_is_plain_json():
     s = setup_page.State(Needs(apk=True, content=False), step="error", message="m", problems=[str(i) for i in range(50)])
     data = json.loads(json.dumps(s.json()))
