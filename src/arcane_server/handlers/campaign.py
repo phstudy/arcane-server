@@ -10,6 +10,14 @@ their roster split by battle_bootstrap.plan_waves with the shape derived from th
 nodes take their preview and loot from the node previews (content/campaigns/<campaign>.json "nodes", `wiki_nodes`):
 previews > recorded waves > node previews > generated.
 
+Chance character tokens: the elite and side campaigns' come from gamedata (battle monteCarloItem, `_current_token`).
+The normal grand, hero and villain campaigns have none there, and their previews predate the characters added in
+2021-22, so their chance token per node comes from content/campaigns/chance_tokens.json (`_listed_token`): a
+community wiki's per-node table (not measured on the device), built by tools/campaign_chance_tokens.py. Where the
+two differ the wiki is taken, as it lists characters released after the previews and so shows a later state of
+the game. Only the character changes: a node whose preview has no chance token gets a 1-token chance drop; nodes
+the wiki lists without one, or names no character for, keep the preview's.
+
 Flow:
 - pve_battle_start: checks attempts + energy, spends the node's entry cost (inventory_delta -cost), returns the
   battle bootstrap; the battle is remembered per player until pve_battle_end.
@@ -48,6 +56,7 @@ from arcane_server.rpc import RpcError, Session, rpc
 log = logging.getLogger(__name__)
 
 MAP_CHESTS = "campaigns/map_chests.json"  # tutorial.map_chests
+CHANCE_TOKENS = "campaigns/chance_tokens.json"  # normal campaigns' chance token per node (`_listed_token`)
 XP_ITEM = PLAYER_XP_ITEM  # constants.xpIds.player
 GOLD_ITEM = 13
 TRAINING_MAT_ITEM = 26
@@ -120,7 +129,7 @@ def battle_def(gd: Gamedata, ident: Ident) -> dict[str, Any]:
 def campaign_files() -> list[str]:
     """content/campaigns/<campaign>.json, by name: "previews" (campaign_detail maps), "nodes" (node
     previews), "waves" (battles' enemy waves, video_waves.py)."""
-    return [rel for rel in content_data.files("campaigns") if rel != MAP_CHESTS]
+    return [rel for rel in content_data.files("campaigns") if rel not in (MAP_CHESTS, CHANCE_TOKENS)]
 
 
 @cache
@@ -271,6 +280,13 @@ def content_problems(gd: Gamedata) -> list[str]:
         bad = sorted({i for i, n, _ in cb.rewards if i not in items or n <= 0})
         if bad:
             problems.append(f"{where}: unknown reward items or bad counts: {bad}")
+    types = loot.item_types(gd)
+    for ident, token in listed_tokens().items():
+        where = f"content/{CHANCE_TOKENS} {ident}"
+        if name_key_of(gd, ident) is None or campaign_def(gd, ident[0]).get("campaignType") != "NORMAL":
+            problems.append(f"{where}: no such normal campaign battle (rebuild with tools/campaign_chance_tokens.py)")
+        elif types.get(token) != "UNIT_PROMOTION_MATERIAL":
+            problems.append(f"{where}: {token} is not a character token")
     problems += [f"campaign {c['id']} map {m} node {n} battle {b}: {why}" for c in gd.table("campaign")
                  for m, mp in enumerate(c.get("maps") or ()) for n, node in enumerate(mp.get("nodes") or ())
                  for b, bd in enumerate(node.get("battles") or ())
@@ -326,10 +342,39 @@ def node_loot(gd: Gamedata, ident: Ident) -> list[pb.ItemCountRange]:
                 for i, n in tutorial.TUTORIAL_BATTLE_REWARDS]
     cap = original_node(gd, ident)
     if cap is not None and cap.possible_reward_ranges:
-        return _current_token(gd, ident, list(cap.possible_reward_ranges))
-    if (wb := wiki_nodes().get(ident)) is not None and wb.rewards:  # (none listed for Onward 1-I)
-        return _wiki_loot(gd, battle_def(gd, ident), wb)
-    return _fallback_loot(battle_def(gd, ident))
+        out = _current_token(gd, ident, list(cap.possible_reward_ranges))
+    elif (wb := wiki_nodes().get(ident)) is not None and wb.rewards:  # (none listed for Onward 1-I)
+        out = _wiki_loot(gd, battle_def(gd, ident), wb)
+    else:
+        out = _fallback_loot(battle_def(gd, ident))
+    return _listed_token(gd, ident, out)
+
+
+@cache
+def listed_tokens() -> dict[Ident, int]:
+    """content/campaigns/chance_tokens.json: battle -> its chance character token."""
+    return {(int(e["campaign"]), int(e["map"]), int(e["node"]), int(e["battle"])): int(e["token"])
+            for e in content_data.doc(CHANCE_TOKENS)["nodes"]}
+
+
+def _listed_token(gd: Gamedata, ident: Ident, ranges: list[pb.ItemCountRange]) -> list[pb.ItemCountRange]:
+    """The listed chance token in place of the loot's one chance character token, or, where it has none, as a
+    1-token chance drop after the first-time rewards (where the previews put chance tokens)."""
+    if (token := listed_tokens().get(ident)) is None:
+        return ranges
+    tokens = {i for i, t in loot.item_types(gd).items() if t == "UNIT_PROMOTION_MATERIAL"}
+    chance = [i for i, r in enumerate(ranges) if r.item_id in tokens and not r.guaranteed]
+    if len(chance) > 1:
+        return ranges
+    out = [pb.ItemCountRange() for _ in ranges]
+    for o, r in zip(out, ranges):
+        o.CopyFrom(r)
+    if chance:
+        out[chance[0]].item_id = token
+        return out
+    at = sum(1 for r in out if r.loot_tag == pb.FIRST_TIME_REWARD)
+    out.insert(at, pb.ItemCountRange(item_id=token, count_min=1, count_max=1))
+    return out
 
 
 def _current_token(gd: Gamedata, ident: Ident, ranges: list[pb.ItemCountRange]) -> list[pb.ItemCountRange]:

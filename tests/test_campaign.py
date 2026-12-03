@@ -13,7 +13,7 @@ import time_machine
 from conftest import GameClient, client_text, fielded_squad
 
 from arcane_server import battle_bootstrap as bb
-from arcane_server import energy
+from arcane_server import content_data, energy
 from arcane_server import game as g
 from arcane_server.app import GAME, create_app
 from arcane_server.config import load_settings
@@ -1103,3 +1103,44 @@ def test_battles_drop_the_gamedata_character_token():
                         assert len(loot) == len(node.possible_reward_ranges)
                         assert camp.get("campaignType") == "HARD"
     assert replaced == 24
+
+
+def test_normal_campaigns_drop_the_listed_chance_token():
+    """The normal grand / hero / villain campaigns' chance character token is the one content/campaigns/
+    chance_tokens.json lists per node (a community wiki's per-node table, later than the content's node previews):
+    replaced where the node preview names another character (grand 4-B: Eeyore, not Hopper), added as a 1-token
+    chance drop where it names none; every other drop is the node preview's."""
+    gd = Gamedata(load_settings().gamedata_json)
+    tokens = {int(i["id"]) for i in gd.table("inventoryItem") if i.get("type") == "UNIT_PROMOTION_MATERIAL"}
+    table = content_data.doc(c.CHANCE_TOKENS)
+    assert table["nodes"] and not table["unresolved"]
+    for e in table["nodes"]:
+        ident = (e["campaign"], e["map"], e["node"], e["battle"])
+        assert c.campaign_def(gd, e["campaign"]).get("campaignType") == "NORMAL"
+        assert c.name_key_of(gd, ident) == e["name_key"], ident
+        loot = c.node_loot(gd, ident)
+        assert [r.item_id for r in loot if not r.guaranteed and r.item_id in tokens] == [e["token"]], ident
+        chance = next(r for r in loot if r.item_id == e["token"] and not r.guaranteed)
+        assert (chance.count_min, chance.count_max, chance.loot_tag) == (1, 1, pb.NONE_aa8b)
+        node = c.original_node(gd, ident)
+        if node is not None:
+            rest = [r for r in node.possible_reward_ranges if r.guaranteed or r.item_id not in tokens]
+            assert [r for r in loot if r.guaranteed or r.item_id not in tokens] == rest, ident
+    eeyore_b = c.node_loot(gd, (GRAND, 3, 1, 0))  # grand 4-B
+    assert c.name_key_of(gd, (GRAND, 3, 1, 0)) == "CAMPAIGNNODE_04_B_NAME"
+    assert [r.item_id for r in eeyore_b if not r.guaranteed] == [
+        int(u["promotionMaterial"]) for u in gd.table("unit") if u.get("nameKey") == "EEYORE_UNIT_NAME"]
+
+
+async def test_campaign_detail_shows_the_listed_chance_tokens(client):
+    """The map the client is sent carries the listed token: replaced (4-B) and added (2-H) alike, in both reward
+    lists."""
+    gd = game(client).gamedata
+    res = await client.call("campaign_detail", pb.CampaignDetailRequest(campaign_id=GRAND), pb.CampaignDetailResponse)
+    listed = c.listed_tokens()
+    for m, n in ((3, 1), (1, 7)):  # 4-B (preview: another character), 2-H (preview: none)
+        node = res.normal_maps[m].nodes[n].battles[0]
+        token = listed[(GRAND, m, n, 0)]
+        assert [r.item_id for r in node.possible_reward_ranges] == [r.item_id for r in node.possible_rewards]
+        assert any(r.item_id == token and not r.guaranteed for r in node.possible_reward_ranges)
+        assert node.possible_reward_ranges == c.node_loot(gd, (GRAND, m, n, 0))

@@ -1,0 +1,617 @@
+{
+ "nodes": [
+  {
+   "campaign": 7495537894870835,
+   "map": 0,
+   "node": 4,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_01_E_NAME",
+   "token": 1400452231532493,
+   "character": "Captain Hook"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 1,
+   "node": 1,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_02_B_NAME",
+   "token": 8640047493374189,
+   "character": "Sulley"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 1,
+   "node": 3,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_02_D_NAME",
+   "token": 5638193476830986,
+   "character": "Demona"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 1,
+   "node": 6,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_02_G_NAME",
+   "token": 8380785602867301,
+   "character": "Yzma"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 1,
+   "node": 7,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_02_H_NAME",
+   "token": 5994551327083110,
+   "character": "Monterey Jack"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 1,
+   "node": 8,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_02_I_NAME",
+   "token": 69,
+   "character": "Sorcerer’s Apprentice Mickey"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 2,
+   "node": 0,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_03_A_NAME",
+   "token": 15,
+   "character": "Buzz Lightyear"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 2,
+   "node": 1,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_03_B_NAME",
+   "token": 5932862018656444,
+   "character": "Hermes"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 2,
+   "node": 2,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_03_C_NAME",
+   "token": 8290709933838005,
+   "character": "Sven"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 2,
+   "node": 3,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_03_D_NAME",
+   "token": 6821044605998230,
+   "character": "Cogsworth"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 2,
+   "node": 4,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_03_E_NAME",
+   "token": 14,
+   "character": "Ariel"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 2,
+   "node": 5,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_03_F_NAME",
+   "token": 4848833534828072,
+   "character": "Hiro Hamada"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 2,
+   "node": 6,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_03_G_NAME",
+   "token": 5634738734696864,
+   "character": "Gaston"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 2,
+   "node": 7,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_03_H_NAME",
+   "token": 629555636552897,
+   "character": "Jasmine"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 2,
+   "node": 8,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_03_I_NAME",
+   "token": 2324481078875843,
+   "character": "Syndrome"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 2,
+   "node": 9,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_03_J_NAME",
+   "token": 5119483846087306,
+   "character": "Sheriff of Nottingham"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 2,
+   "node": 10,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_03_K_NAME",
+   "token": 6923411322327805,
+   "character": "Aladdin"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 2,
+   "node": 11,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_03_L_NAME",
+   "token": 8663457816762986,
+   "character": "Frozone"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 3,
+   "node": 0,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_04_A_NAME",
+   "token": 4132111818609309,
+   "character": "Pete"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 3,
+   "node": 1,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_04_B_NAME",
+   "token": 7097617494817385,
+   "character": "Eeyore"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 3,
+   "node": 2,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_04_C_NAME",
+   "token": 122,
+   "character": "Tinker Bell"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 3,
+   "node": 3,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_04_D_NAME",
+   "token": 4252354700696583,
+   "character": "Darkwing Duck"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 3,
+   "node": 4,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_04_E_NAME",
+   "token": 7375856718904969,
+   "character": "Big Bad Wolf"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 3,
+   "node": 5,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_04_F_NAME",
+   "token": 4871798268110196,
+   "character": "Genie"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 3,
+   "node": 6,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_04_G_NAME",
+   "token": 8064327381314079,
+   "character": "Anger"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 3,
+   "node": 7,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_04_H_NAME",
+   "token": 8927824578314110,
+   "character": "Maximus"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 3,
+   "node": 8,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_04_I_NAME",
+   "token": 8560905659388620,
+   "character": "Kronk"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 3,
+   "node": 9,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_04_J_NAME",
+   "token": 3495050861657105,
+   "character": "Mrs. Incredible"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 3,
+   "node": 10,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_04_K_NAME",
+   "token": 5916507052331749,
+   "character": "Goofy"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 3,
+   "node": 11,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_04_L_NAME",
+   "token": 6123716423516406,
+   "character": "Olaf"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 3,
+   "node": 12,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_04_M_NAME",
+   "token": 539157663816371,
+   "character": "Quasimodo"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 4,
+   "node": 0,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_05_A_NAME",
+   "token": 140364377469362,
+   "character": "EVE"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 4,
+   "node": 1,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_05_B_NAME",
+   "token": 1347032823924283,
+   "character": "Go Go Tomago"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 4,
+   "node": 2,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_05_C_NAME",
+   "token": 3818822420600700,
+   "character": "Prince Eric"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 4,
+   "node": 3,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_05_D_NAME",
+   "token": 6018093933372913,
+   "character": "Mrs. Potts"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 4,
+   "node": 4,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_05_E_NAME",
+   "token": 6081311395399179,
+   "character": "Pain and Panic"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 4,
+   "node": 5,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_05_F_NAME",
+   "token": 5537606910669675,
+   "character": "Randall Boggs"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 4,
+   "node": 6,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_05_G_NAME",
+   "token": 5286088390629378,
+   "character": "Pluto"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 4,
+   "node": 7,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_05_H_NAME",
+   "token": 2096446216433740,
+   "character": "Megara"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 4,
+   "node": 8,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_05_I_NAME",
+   "token": 7607924758047183,
+   "character": "Dr. Facilier"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 4,
+   "node": 9,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_05_J_NAME",
+   "token": 4653996445097808,
+   "character": "Oogie Boogie"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 4,
+   "node": 10,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_05_K_NAME",
+   "token": 3165369057378413,
+   "character": "Chip"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 4,
+   "node": 11,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_05_L_NAME",
+   "token": 5225332957039417,
+   "character": "Minnie Mouse"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 4,
+   "node": 12,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_05_M_NAME",
+   "token": 1981342870893415,
+   "character": "Esmeralda"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 5,
+   "node": 0,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_06_A_NAME",
+   "token": 6040517570001758,
+   "character": "Mulan"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 5,
+   "node": 1,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_06_B_NAME",
+   "token": 3876675989385936,
+   "character": "Mr. Incredible"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 5,
+   "node": 2,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_06_C_NAME",
+   "token": 1839419476280165,
+   "character": "Jangles the Clown"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 5,
+   "node": 3,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_06_D_NAME",
+   "token": 1054913936530539,
+   "character": "Jack Skellington"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 5,
+   "node": 4,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_06_E_NAME",
+   "token": 2910263815821737,
+   "character": "Merida"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 5,
+   "node": 5,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_06_F_NAME",
+   "token": 3912684228307645,
+   "character": "Scrooge McDuck"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 5,
+   "node": 6,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_06_G_NAME",
+   "token": 7907029139353530,
+   "character": "Robin Hood"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 5,
+   "node": 7,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_06_H_NAME",
+   "token": 5606889189011174,
+   "character": "Yokai"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 5,
+   "node": 8,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_06_I_NAME",
+   "token": 545645511357190,
+   "character": "Queen of Hearts"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 5,
+   "node": 9,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_06_J_NAME",
+   "token": 4911089388896772,
+   "character": "Jack-Jack"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 5,
+   "node": 10,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_06_K_NAME",
+   "token": 4916508218791450,
+   "character": "Hopper"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 5,
+   "node": 11,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_06_L_NAME",
+   "token": 6060808516526379,
+   "character": "Namaari"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 6,
+   "node": 0,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_07_A_NAME",
+   "token": 775972187148480,
+   "character": "Judy Hopps"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 6,
+   "node": 1,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_07_B_NAME",
+   "token": 51,
+   "character": "Shere Khan"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 6,
+   "node": 2,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_07_C_NAME",
+   "token": 3592475363781214,
+   "character": "Flynn Rider"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 6,
+   "node": 3,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_07_D_NAME",
+   "token": 1729777815609503,
+   "character": "Violet"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 6,
+   "node": 4,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_07_E_NAME",
+   "token": 6852995734809854,
+   "character": "Sally"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 6,
+   "node": 5,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_07_F_NAME",
+   "token": 4117993560401404,
+   "character": "Xanatos"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 6,
+   "node": 6,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_07_G_NAME",
+   "token": 1942856513969530,
+   "character": "Pegasus"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 6,
+   "node": 7,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_07_H_NAME",
+   "token": 125717942094543,
+   "character": "Madam Mim"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 6,
+   "node": 8,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_07_I_NAME",
+   "token": 2142379036270579,
+   "character": "Pocahontas"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 6,
+   "node": 9,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_07_J_NAME",
+   "token": 8624836965261405,
+   "character": "Quorra"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 6,
+   "node": 10,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_07_K_NAME",
+   "token": 5750479545619797,
+   "character": "Dale"
+  },
+  {
+   "campaign": 7495537894870835,
+   "map": 6,
+   "node": 11,
+   "battle": 0,
+   "name_key": "CAMPAIGNNODE_07_L_NAME",
+   "token": 6216505969050057,
+   "character": "Gadget"
+  }
+ ],
+ "unresolved": []
+}
