@@ -508,6 +508,49 @@ def test_server_env_asks_the_children_to_stop_with_their_supervisor(tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the supervisor stops Windows children by closing their stdin")
+@pytest.mark.skipif(os.name == "nt", reason="the POSIX path: the watcher raises SIGTERM (Windows interrupts main)")
+def test_stdin_ending_after_the_shutdown_does_not_kill_the_child():
+    """A supervisor's SIGTERM, then its stdin ending (it closed it, or exited): the watcher's SIGTERM must not land
+    after run_app removed its handler, where the default action killed the child (-15). Pinned here: the stdin ends
+    only once the child is in atexit, after run_app's cleanup."""
+    import signal as sig
+    import subprocess
+
+    script = WATCHED.replace("stop_with_parent()\n", "import atexit, time\n"
+                             "atexit.register(lambda: (print('exiting', flush=True), time.sleep(1)))\n"
+                             "stop_with_parent()\n")
+    env = {**os.environ, "ARCANE_STOP_WITH_PARENT": "1"}
+    p = subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env)
+    try:
+        assert p.stdout.readline().strip() == "ready"
+        p.send_signal(sig.SIGTERM)
+        lines = [p.stdout.readline().strip() for _ in range(2)]
+        assert lines == ["stopped", "exiting"]
+        p.stdin.close()  # the watcher wakes while the child is past run_app's cleanup
+        assert p.wait(timeout=60) in (0, 1)  # the timeout only bounds a failure
+    finally:
+        p.kill()
+        p.wait()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the POSIX path: the watcher raises SIGTERM (Windows interrupts main)")
+def test_stdin_ending_while_the_child_starts_still_stops_it_cleanly():
+    """The supervisor gone before run_app installed its handler: the watcher waits for it instead of raising SIGTERM
+    into the default action (-15)."""
+    import subprocess
+
+    env = {**os.environ, "ARCANE_STOP_WITH_PARENT": "1"}
+    p = subprocess.Popen([sys.executable, "-c", WATCHED], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env)
+    try:
+        p.stdin.close()  # at once: the child is still importing aiohttp
+        assert p.wait(timeout=60) in (0, 1)  # the timeout only bounds a failure
+    finally:
+        p.kill()
+        p.wait()
+
+
 def test_a_watched_child_stopped_by_sigterm_exits_cleanly():
     """The watcher blocks reading stdin while the server shuts down on SIGTERM: the interpreter must still exit
     cleanly (a buffered stdin reader held by that thread made it abort at exit)."""

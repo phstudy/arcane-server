@@ -13,8 +13,10 @@ import os
 import signal
 import sys
 import threading
+import time
 
 STOP_WITH_PARENT = "ARCANE_STOP_WITH_PARENT"
+_POLL_S = 0.05  # how often a watcher that saw stdin end looks for run_app's SIGTERM handler
 
 
 def _watch(fd: int) -> None:
@@ -27,8 +29,14 @@ def _watch(fd: int) -> None:
         pass
     if os.name == "nt":
         _thread.interrupt_main()  # KeyboardInterrupt in the main thread: run_app's clean shutdown
-    else:
-        signal.raise_signal(signal.SIGTERM)  # run_app's handler: the same clean shutdown
+        return
+    # run_app's handler (the same clean shutdown) is in place only while the app runs. Without it SIGTERM's default
+    # action kills the process: before run_app installs it (still starting) wait for it; after run_app removed it
+    # (already shut down, e.g. by the supervisor's own SIGTERM) raise nothing: the process is exiting, and this daemon
+    # thread ends with it.
+    while signal.getsignal(signal.SIGTERM) == signal.SIG_DFL:
+        time.sleep(_POLL_S)
+    signal.raise_signal(signal.SIGTERM)
 
 
 def stop_with_parent() -> None:
