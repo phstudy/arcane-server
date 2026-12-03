@@ -20,6 +20,10 @@ engine helper; `tools/battle_host.py setup` downloads it) and `arcane-server-and
 patcher's offline variant embeds). See [Arcane Server](https://github.com/phstudy/arcane-server#arcane-server-host-it)
 in the README.
 
+`arcane-server-update.json` lets the patcher's offline app update its server to this one by itself: an offline app
+built with arcane-patcher MIN_APP or later does it the next time its setup screen opens; an older one keeps its server
+until it is rebuilt with the current arcane-patcher.
+
 Questions and help: [the community Discord](https://discord.gg/KCTzcPcZcz).
 
 `SHA256SUMS.txt` lists every file's sha256.

@@ -14,7 +14,9 @@ The companion patcher turns your own copy of the v29 Android client into one of 
 
 - **Multiplayer**: connects to a server you host with this repository (the `multiplayer` profile, below).
 - **Offline**: runs this server on the phone itself (the `single` profile), with the content set inside the APK:
-  the patcher builds it in from the content-set zip that `tools/data_zip.py` writes from your imported set.
+  the patcher builds it in from the content-set zip that `tools/data_zip.py` writes from your imported set. An
+  offline app built with arcane-patcher 0.7.0 or later updates this server by itself from the latest release here
+  (its `arcane-server-update.json`, below), when its setup screen opens.
 
 And [arcane-web](https://github.com/phstudy/arcane-web), a browser client, plays against this server from a desktop
 browser (Chromium-based browsers first).
@@ -276,8 +278,14 @@ uv run python tools/public_text.py  # nothing printed = clean
 `tools/public_text.py` (also a test, and the git hooks in `.githooks/`: `git config core.hooksPath .githooks`) keeps
 the repository free of game content and of names it must not carry; the names themselves are kept in a private list
 outside the repository (`ARCANE_PRIVATE_DENYLIST`). `tools/android_package.py` builds the server zip the patcher's
-offline variant embeds (`dist/`, with its sha256); `tools/data_zip.py` builds the content-set zip the offline app
-imports.
+offline variant embeds (`dist/`, with its sha256) and `arcane-server-update.json`, the file offline apps read from
+the latest release to update their server: the version, the zip's name, sha256 and size, and `min_app`, the oldest
+app (the arcane-patcher version it was built with) this server runs in. `tools/android_app.json` records `min_app`
+with what the app brings for the server (the Python packages and version, the content pins, the account picker's
+tables and routes); when any of that changes, the zip is not built until `tools/android_package.py
+--record-app-contract --min-app X.Y.Z` records a higher `min_app`, and older offline apps then keep their server and
+tell the player to rebuild the app. There is no going back: a broken release is fixed with a newer one.
+`tools/data_zip.py` builds the content-set zip the offline app imports.
 
 `python native/cas_jit/build.py` builds and unit-tests the battle engine helper (`cas_jit_tests`: its loader, its C
 library, a synthetic engine run natively and in the JIT); `uv run pytest` then also runs the helper's protocol and
