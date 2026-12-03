@@ -15,7 +15,8 @@ the player blob; `Player.next_free_store_item_timestamp` and `Player.day_end_tim
 Content:
   * store: the content store (content/store/store.json) plus rebuilt event chests it lacks
     (content/store/event_store.json: The Path of Peril's Onward Chest, next to the content's Toy Story Chest, and
-    its packs, on sale only while that event runs). Without real money (StoreRules, toggles
+    its packs, on sale only while that event runs) and the Passholder Chests (passholder_chests.py: by player level,
+    contents from gamedata). Without real money (StoreRules, toggles
     gem_priced_real_money_packs / vip_forever / free_passport_passes): real-money packs cost their content gem
     price (else USD x GEMS_PER_USD) with their content purchase limits, gem packs are free once a week, the 2020
     limited-time offers are permanent, the VIP cards (vip.py) and the passholder passes (passport.py, rewritten for
@@ -59,7 +60,7 @@ from google.protobuf import json_format
 from arcane_server import content_data, clock
 from arcane_server import loot
 from arcane_server import tutorial
-from arcane_server import store_gear, vip
+from arcane_server import passholder_chests, store_gear, vip
 from arcane_server.handlers import passport
 from arcane_server.config import PROJECT_ROOT
 from arcane_server.unit_stats import f32
@@ -1116,6 +1117,8 @@ def base_store(rules: StoreRules = StoreRules()) -> pb.StoreResponse:
         t.items.extend(_filter_items(tab.items, rules))
         if any(store_gear.is_gear_bundle(x) for x in t.items):  # the weekday's daily gear bundles (store_gear.py)
             t.items.extend(_filter_items(store_gear.extra_bundles(), rules))
+        if t.id == passholder_chests.TAB:  # the Passholder Chests, after the tab's content items (passholder_chests.py)
+            t.items.extend(_filter_items(passholder_chests.store_items(), rules))
         t.showcase_items.extend(_filter_items(tab.showcase_items, rules))
         for shelf in tab.shelves:
             s = pb.StoreShelf()
@@ -1260,6 +1263,10 @@ def _personalize(it: pb.StoreItem, state: dict, now: int, rules: StoreRules, ses
         it.expiry = w.end
     if session is not None and vip.is_vip_card(it) and not vip_feature_reached(session.game.gamedata, session.player):
         return False  # VIP opens at level 12 (gamedata lockable feature VIP): no card before then
+    if passholder_chests.is_chest(it.id):  # a Passholder Chest: from its player level, listing its tier's gear
+        if session is None or not passholder_chests.offered(it.id, session.player.level):
+            return False
+        it.item_counts.extend(passholder_chests.item_counts(session.game.gamedata, passholder_chests.BY_ID[it.id].tier))
     if is_first_time_bonus(it) and _first_time_bonus_bought(state, str(it.id)):
         return False  # the first-time-bonus pack is offered once
     _apply_limits(it, state, now, rules)
@@ -1449,6 +1456,8 @@ def pack_table(game: Game, it: pb.StoreItem) -> loot.Table:
     rolls (loot.pack_table)."""
     if (stated := stated_odds().get(it.id)) is not None:
         return list(stated)
+    if passholder_chests.is_chest(it.id):
+        return list(passholder_chests.table(game.gamedata, passholder_chests.BY_ID[it.id].tier))
     single, n = _single_pack(it)
     return loot.pack_table(_valuation(game.gamedata), single.item_counts, n)
 

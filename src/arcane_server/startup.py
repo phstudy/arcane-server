@@ -90,7 +90,7 @@ def content_checks() -> tuple[Check, ...]:
     from arcane_server import game as game_rules
     from arcane_server import (
         bonus_loot, content_data, content_enemies, email_connect, item_sources, live_content, map_chests, news_i18n,
-        required_parts, summons,
+        passholder_chests, required_parts, summons,
         video_waves,
     )
     from arcane_server.handlers import (
@@ -117,8 +117,10 @@ def content_checks() -> tuple[Check, ...]:
               lambda g: feature_mail.content_problems(g) + pvp.mail_problems(g.gamedata) + passport.mail_problems(g)),
         Check("achievements", "achievements (content/live/achievements.json) use unknown kinds",
               lambda g: inbox_store.achievement_problems()),
-        Check("store", "content store items (content/store/event_store.json, chest_contents.json) do not resolve",
-              lambda g: inbox_store.content_problems(g) + inbox_store.chest_problems(g)),
+        Check("store", "content store items (content/store/event_store.json, chest_contents.json, passholder_chests.py) "
+              "do not resolve",
+              lambda g: inbox_store.content_problems(g) + inbox_store.chest_problems(g)
+              + passholder_chests.problems(g.gamedata)),
         Check("required_parts", "a mode instance lacks a part the client shows or needs (required_parts.PARTS)",
               required_parts.problems),
         Check("video_waves", "battle waves (content/campaigns, content/events) do not resolve", video_waves.content_problems),
