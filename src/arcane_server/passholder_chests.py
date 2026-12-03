@@ -11,11 +11,13 @@ Estimated (rules from the game's own data, checked by `problems`):
   multiple of 5 (36 -> 35, 51 -> 50, 60, 70); T9's is 80. T9 costs 1,000 like the others;
 - contents, from gamedata: tier n's full pieces are the gear of the obtainable characters' tier-n slots
   (unit.gearTiers), its materials the gear in those pieces' recipes that is no slot's piece (distillates, binders,
-  reagents, curios, artifacts, ...). An opening is one material card (each material equally likely, as many as one
-  recipe of the tier uses, the equal odds of the Onward Chest's gear card) plus a full piece (each equally likely)
-  with PIECE_CHANCE. The same price list valued the T5-T7 chests at 1,085 / 2,220 / 1,413 gems, where one
-  material card of those tiers is worth 795 / 1,882 / 1,407 (gamedata gem prices): the rest, over the tier's mean
-  piece price, is a piece chance of 6.5% / 1.1% / 0.0%; PIECE_CHANCE is their median, 1%.
+  reagents, curios, artifacts, ...), each in the lowest tier whose recipes use it. An opening is one material card
+  (each material equally likely, as many as one recipe of the tier uses; the equal odds of the Onward Chest's gear
+  card) plus a full piece (each equally likely) with PIECE_CHANCE. The same price list valued the T5-T7 chests at
+  1,085 / 2,220 / 1,413 gems, where one material card of those tiers is worth 850 / 1,840 / 1,407 (gamedata gem
+  prices): the rest, over the tier's mean piece price, is a piece chance of 5.3% / 1.3% / 0.2%; PIECE_CHANCE is their
+  median rounded, 1% (T4 and T8-T9 give no answer: T4's card is worth far less than its value, T8-T9 gear has no gem
+  price).
 Below its level a chest is not offered (as the VIP cards before level 12): the client shows one lock message per
 store tab (the tab's unlock_requirement_key), and the tab holds other items.
 """
@@ -30,6 +32,7 @@ from arcane_server import loot
 from arcane_server.proto import serverproto_pb2 as pb
 
 if TYPE_CHECKING:
+    from arcane_server.game import Game
     from arcane_server.gamedata import Gamedata
 
 COIN = 7707209185139104  # CURRENCY_PASSHOLDER
@@ -106,19 +109,30 @@ def _slots(gd: Gamedata) -> dict[int, list[dict]]:
 
 
 @cache
-def gear(gd: Gamedata, tier: int) -> Gear:
+def _materials(gd: Gamedata) -> dict[int, dict[int, int]]:
+    """Gear tier -> {material: the most one recipe of that tier uses}. A material belongs to the lowest tier whose
+    pieces' recipes use it (a T4 piece a T5 recipe also takes is T4 gear, not T5)."""
     slots = _slots(gd)
     every = {s["gearItem"] for ss in slots.values() for s in ss}
-    pieces = sorted({s["gearItem"] for s in slots.get(tier, [])})
     items = gd.by_id("inventoryItem")
-    counts: dict[int, int] = {}
-    for p in pieces:
-        for g in (items[p].get("recipe") or {}).get("ingredients") or []:
-            i = int(g["itemId"])
-            if i not in every and items.get(i, {}).get("type") == "UNIT_GEAR":
+    out: dict[int, dict[int, int]] = {}
+    owner: dict[int, int] = {}
+    for tier in sorted(slots):
+        for p in sorted({s["gearItem"] for s in slots[tier]}):
+            for g in (items[p].get("recipe") or {}).get("ingredients") or []:
+                i = int(g["itemId"])
+                if i in every or items.get(i, {}).get("type") != "UNIT_GEAR" or owner.setdefault(i, tier) != tier:
+                    continue
+                counts = out.setdefault(tier, {})
                 counts[i] = max(counts.get(i, 0), int(g["count"]))
-    return Gear(tuple(pieces), tuple(sorted(counts.items())),
-                min((int(s.get("requiredUnitLevel", 0)) for s in slots.get(tier, [])), default=0))
+    return out
+
+
+@cache
+def gear(gd: Gamedata, tier: int) -> Gear:
+    slots = _slots(gd).get(tier, [])
+    return Gear(tuple(sorted({s["gearItem"] for s in slots})), tuple(sorted(_materials(gd).get(tier, {}).items())),
+                min((int(s.get("requiredUnitLevel", 0)) for s in slots), default=0))
 
 
 @cache
@@ -135,10 +149,26 @@ def item_counts(gd: Gamedata, tier: int) -> list[pb.ItemCountRange]:
     return [pb.ItemCountRange(item_id=i, count_min=n, count_max=n) for i, n in sorted(rows)]
 
 
-def problems(gd: Gamedata) -> list[str]:
+def problems(game: Game) -> list[str]:
     """Startup check: every chest's tier has pieces and materials, and its unlock level follows the levels' rule
-    (the tier's lowest gear slot unit level rounded down to LEVEL_STEP) for every tier but T4 (announced at 10)."""
+    (the tier's lowest gear slot unit level rounded down to LEVEL_STEP) for every tier but T4 (announced at 10); its
+    id is no other store item's, its texts, art bundle and price item exist."""
+    from arcane_server.handlers import inbox_store
+    from arcane_server.handlers.leaderboards import _loc_keys
+
+    gd = game.gamedata
     out = []
+    taken = {it.id for it in inbox_store._all_items(inbox_store._with_content_items(inbox_store.original_store()))}
+    keys, bundles = _loc_keys(game), set(game.content.bundle_sizes)
+    if COIN not in gd.by_id("inventoryItem"):
+        out.append(f"Passholder Chests: price item {COIN} is not in gamedata")
+    if IMAGE.split("/")[0] not in bundles:
+        out.append(f"Passholder Chests: missing bundle {IMAGE.split('/')[0]}")
+    for it in store_items():
+        out += [f"Passholder Chest {it.id}: unknown localization key {k}" for k in (it.name_key, it.subtitle_key)
+                if k not in keys]
+        if it.id in taken:
+            out.append(f"Passholder Chest {it.id}: id clashes with another store item")
     for c in CHESTS:
         g = gear(gd, c.tier)
         where = f"Passholder Chest T{c.tier}"

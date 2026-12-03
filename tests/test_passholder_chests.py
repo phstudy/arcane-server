@@ -92,7 +92,8 @@ def test_a_chest_holds_only_its_tiers_gear_mostly_materials(server, tier):
     pieces, parts = tier_gear(gd, tier)
     assert pieces and parts
     table = PC.table(gd, tier)
-    assert {o.item_id for s in table for o in s.options} == pieces | parts  # every piece and material can drop
+    drops = {o.item_id for s in table for o in s.options}
+    assert pieces <= drops <= pieces | parts  # every full piece can drop, and only this tier's gear
     piece_odds = sum(s.chance * sum(o.weight for o in s.options if o.item_id in pieces) for s in table)
     assert 0 < piece_odds < 0.5  # a chance of a full piece, mostly materials
     rng = random.Random(tier)
@@ -100,13 +101,23 @@ def test_a_chest_holds_only_its_tiers_gear_mostly_materials(server, tier):
         assert {i for i, _ in loot.roll(table, rng)} <= pieces | parts
 
 
+def test_no_two_chests_share_an_item(server):
+    """A material several tiers' recipes use (a T4 piece in a T5 recipe, a T7 reagent in T8 ones) is gear of the lowest
+    of them: the T5 chest does not hand out T4 gear."""
+    gd = server.server.app[GAME].gamedata
+    drops = {t: {o.item_id for s in PC.table(gd, t) for o in s.options} for t in range(4, 10)}
+    for a in range(4, 10):
+        for b in range(a + 1, 10):
+            assert not drops[a] & drops[b], (a, b)
+
+
 async def test_drop_rates_popup_lists_the_chests_table(client):
     player_of(client).level = 90
     res = await client.call("store_item", pb.StoreItemRequest(store_item_id=PC.chest_id(7)), pb.StoreItemResponse)
-    pieces, parts = tier_gear(game_of(client).gamedata, 7)
-    assert {o.item.item_id for g in res.grants for o in g.options} == pieces | parts
+    table = PC.table(game_of(client).gamedata, 7)
+    assert {o.item.item_id for g in res.grants for o in g.options} == {o.item_id for s in table for o in s.options}
 
 
 def test_startup_check_passes(server):
-    assert PC.problems(server.server.app[GAME].gamedata) == []
+    assert PC.problems(server.server.app[GAME]) == []
     assert inbox_store.content_problems(server.server.app[GAME]) == []

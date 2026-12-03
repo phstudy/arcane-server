@@ -120,7 +120,7 @@ def content_checks() -> tuple[Check, ...]:
         Check("store", "content store items (content/store/event_store.json, chest_contents.json, passholder_chests.py) "
               "do not resolve",
               lambda g: inbox_store.content_problems(g) + inbox_store.chest_problems(g)
-              + passholder_chests.problems(g.gamedata)),
+              + passholder_chests.problems(g)),
         Check("required_parts", "a mode instance lacks a part the client shows or needs (required_parts.PARTS)",
               required_parts.problems),
         Check("video_waves", "battle waves (content/campaigns, content/events) do not resolve", video_waves.content_problems),
