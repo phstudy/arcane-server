@@ -76,6 +76,16 @@ def test_the_release_smoke_tests_each_app_and_lists_checksums():
     assert "sha256sum -- * > SHA256SUMS.txt" in RELEASE
 
 
+def test_the_release_attaches_the_offline_update_file_and_names_its_min_app():
+    """android_package.py writes arcane-server-update.json into release/, which is attached whole; the notes say which
+    offline apps update themselves to this server (MIN_APP, from tools/android_app.json)."""
+    assert "tools/android_package.py --out release" in RELEASE
+    assert 'gh release create "$GITHUB_REF_NAME" release/*' in RELEASE
+    assert "tools/android_app.json" in RELEASE and '-e "s/MIN_APP/$min_app/g"' in RELEASE
+    notes = (WORKFLOWS.parent / "release-notes.md").read_text(encoding="utf-8")
+    assert "arcane-server-update.json" in notes and "MIN_APP" in notes
+
+
 def test_actions_are_pinned_to_commits():
     for text in (CI, RELEASE):
         for ref in re.findall(r"uses: (\S+)", text):

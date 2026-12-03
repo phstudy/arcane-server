@@ -1,0 +1,43 @@
+{
+ "contract": {
+  "account_picker": {
+   "list_schema_version": 1,
+   "routes": [
+    "/offline/accounts",
+    "/offline/accounts/import",
+    "/offline/accounts/select",
+    "/offline/accounts/{public_id}/export"
+   ]
+  },
+  "content_pins": {
+   "v29": {
+    "gamedata_json_sha256": "3f41ecfe1d0be3b7556855d522a0a20aa9b53232d93a32e8d1e772d568a4d179",
+    "gamedata_sha256": "ee24ab32bfb21b42f24720b56edabaf12ae2f4183025326774b6d3bb8559b550",
+    "localization_sha256": {
+     "ChineseSimplified": "e73188db5ac9f1646168ed9e65f47dbce569743e580a9368930c3673bab7d0f8",
+     "ChineseTraditional": "f8300c7d907e71dcfa42ba6b288101b7c6af4183a200e98a934b3b2fe75115d3",
+     "English": "7654f3398f7ad7f31052d530a8f19f45e328f6cdc0666d06b9ba74c335870945",
+     "French": "26188975e5ddb7a9900dda7b9f611fb96a93331472ad8d1947b16ab25f98c425",
+     "German": "7e617186648272e0080bc7931a2f4644a1ff0b4af0aa2489597478e33b23e4f1",
+     "Italian": "f4e632b114e17a890033259ac42a999a871c66cf8116d68f0c32360dd251b58f",
+     "Japanese": "603d04610a293e629c66699f55020033e85452e47b83af68b3aa646411907b1b",
+     "Korean": "76795677c58af001d1db111511e819b24e37b5343c0f38298e4eb34cc3d30806",
+     "PortugueseBrazilian": "dcaf9813217a079fbac4bed15b64674ea303ca062e1b68ed9c9bbdc20b548442",
+     "Russian": "561aa9428dc1c6ea2b49667e0b97abcfcec4133ddd7274f85c3bdb557ae287e7",
+     "Spanish": "37abe9ffad973f126e19719875830e9944ef409847370359e0ed88e0229f81f7"
+    },
+    "metadata_sha256": "d1a30168e1d54edd99c5ff871ea326d44562dfb972694224fad83a161b7f237a"
+   }
+  },
+  "dependencies": [
+   "aiohttp>=3.14.5",
+   "lz4>=4.4.5",
+   "pillow>=13.0.0",
+   "protobuf>=6.32",
+   "segno>=1.6.6",
+   "tzdata>=2026.6"
+  ],
+  "python": ">=3.12"
+ },
+ "min_app": "0.7.0"
+}

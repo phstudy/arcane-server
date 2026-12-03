@@ -6,7 +6,9 @@
 #   APP and MACOS_APP below, the ones src/arcane_server/desktop/names.py gives (tests/test_workflows.py checks);
 # - cas_jit-<platform>-<version>[.exe], the helper alone: tools/battle_host.py setup on a checkout downloads its own
 #   platform's (battle_host/host.py helper_asset), each with its sha256;
-# - the zip the patcher's offline variant embeds (tools/android_package.py; reproducible) and its sha256;
+# - the zip the patcher's offline variant embeds (tools/android_package.py; reproducible), its sha256 and the offline
+#   update file (android_package.UPDATE_NAME), which offline apps read from the latest release to update their server
+#   (min_app: the oldest app it runs in, tools/android_app.json; the release notes name it);
 # - SHA256SUMS.txt over every file of the release.
 # macOS signing uses the repository secrets MACOS_SIGN_P12 (base64) and MACOS_SIGN_P12_PASSWORD, notarization an App
 # Store Connect API key (ASC_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID), as arcane-patcher's release does. A manual run builds
@@ -194,5 +196,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         # the page in two parts, Arcane Play for players and Arcane Server for hosts (.github/release-notes.md)
         run: |
-          sed "s/VERSION/${GITHUB_REF_NAME#v}/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
+          min_app=$(python3 -c "import json; print(json.load(open('tools/android_app.json'))['min_app'])")
+          sed -e "s/VERSION/${GITHUB_REF_NAME#v}/g" -e "s/MIN_APP/$min_app/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" release/* --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
