@@ -1,12 +1,13 @@
-## What's new in 0.5.0
+## What's new in 0.6.0
 
-Raids: forfeiting a battle gives its characters and spells back, ready to fight again; the battle still counts as one
-of the tier's attempts. Before, the whole squad counted as fallen, so in a heroic tier one forfeit lost that squad for
-the rest of the raid. (#12)
+Club Conquest: server-played members now defend with the classic line-ups players used, the stronger ones more often:
+the Sensational Six (Mickey, Donald, Minnie, Daisy, Hercules), a Villains squad, and a squad for each mutator category
+(Mythical, Princess, Onward, Tech, Oceanic, Toy Story). Each mutator node gets its own category's squad, other nodes a
+Sensational Six and a Villains squad; who fields them and how changes from war to war.
 
-Raids, single-player and the offline app: in a heroic tier, the heroes and spells you used come back every day at
-midnight in your club leader's time zone, so a bad start can be tried again the next day. Multiplayer servers keep the
-original rule (they never come back); `ARCANE_HEROIC_DAILY_REFRESH=0` turns it off.
+Club Conquest, single-player and the offline app: the defenses you set carry over to the next war, on the same nodes,
+so you no longer set them up again every war. Multiplayer servers keep the original rule;
+`ARCANE_CLUB_WAR_KEEP_DEFENSES=0` turns it off.
 
 ## Arcane Play: download and play
 
