@@ -156,6 +156,41 @@ def _group_store_tab(game):
             yield f"group {gid} ({g.name})", f"store tab {g.store_deep_link_tab_id} not served"
 
 
+def _event_currency_sink(game):
+    """Every CURRENCY awarded by a rotating event is spendable (store item, shipment/exchange, or event entry cost).
+    Gold and Gems (inbox_store.GOLD / GEMS) are universal currencies spent across upgrades, refreshes and the store."""
+    from arcane_server.handlers import inbox_store
+
+    cat = _cat(game)
+    inv = game.gamedata.by_id("inventoryItem")
+    store_costs = {it.cost.item_id for it in inbox_store._all_items(inbox_store.base_store()) if it.cost.item_id}
+    ship_costs = {it.cost.item_id for sh in inbox_store._shipment_templates(game.gamedata).values()
+                  for it in sh.items if it.cost.item_id}
+    universal_currencies = {inbox_store.GOLD, inbox_store.GEMS}
+    spendable = store_costs | ship_costs | universal_currencies
+
+    rotating = {g for lane in cat.lanes for g in lane.groups} & cat.servable_groups()
+    entry_costs: set[int] = set()
+    awarded: dict[int, set[int]] = {}
+    for e in cat.events.values():
+        if e.event_group_id not in rotating:
+            continue
+        for t in e.tiers:
+            bn = t.battle_node
+            if bn.entry_cost_id:
+                entry_costs.add(bn.entry_cost_id)
+            for r in list(bn.possible_rewards) + list(bn.possible_reward_ranges):
+                meta = inv.get(r.item_id)
+                if meta and meta.get("type") == "CURRENCY":
+                    awarded.setdefault(r.item_id, set()).add(e.event_group_id)
+
+    for cid, gids in sorted(awarded.items()):
+        if cid not in spendable and cid not in entry_costs:
+            name = inv[cid].get("nameKey", str(cid))
+            for gid in sorted(gids):
+                yield f"group {gid} ({_group_name(cat, gid)})", f"event currency {cid} ({name}) has no store chest or exchange"
+
+
 # --- raids ---------------------------------------------------------------------------------------------------------
 
 
@@ -273,6 +308,7 @@ PARTS: tuple[Part, ...] = (
     Part("scheduled event", "tier enemies", "tier panel enemies and the battle", _event_enemies),
     Part("scheduled event", "exchange", "Event.shipment_def_id: the event's exchange tab", _event_exchange),
     Part("scheduled event", "store tab", "EventGroup.store_deep_link_tab_id: the STORE button", _group_store_tab),
+    Part("scheduled event", "currency sink", "store chest, exchange, or entry cost for each event currency", _event_currency_sink),
     Part("scheduled event", "mail", "inbox: preview / start / last chance", _group_mail("event")),
     Part("raid", "tier chests", "raid screen REWARDS (chests per tier)", _raid_chests),
     Part("raid", "exchange", "raid screen RAID EXCHANGE", _raid_exchange),

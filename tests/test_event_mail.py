@@ -149,7 +149,7 @@ def cat(game):
 
 def a_run(cat: ev.Catalog, group: int) -> ev.Window:
     """The group's first run that starts after the test's start time (so its preview day is in the future too)."""
-    start = int(time.time()) + 2 * DAY
+    start = 1704067200 + 2 * DAY  # 2024-01-03 00:00 UTC (fixed game-time anchor)
     for t in rotation_times(cat, start):
         for w in cat.windows(t):
             if w.group_id == group and w.begin > start:

@@ -55,7 +55,7 @@ def cat(game):
 
 
 def event_time(cat: ev.Catalog) -> int:
-    start = int(time.time())
+    start = 1704067200  # 2024-01-01 00:00 UTC (fixed game-time anchor)
     for t in rotation_times(cat, start):
         if any(w.group_id == GROUP for w in cat.windows(t)):
             return t
