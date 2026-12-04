@@ -87,8 +87,8 @@ class Matchmaking:
                     log.info("matchmaking: %s canceled after %.1f s", public_id, waited)
                     return False
                 ok = ready()
-                if waited >= MAX_S or (not ok and waited >= ready_s) or \
-                        (ok and waited >= MIN_S and self.downloads_settled(remote, now)):
+                if (not ok and waited >= ready_s) or \
+                        (ok and (waited >= MAX_S or (waited >= MIN_S and self.downloads_settled(remote, now)))):
                     log.info("matchmaking: %s answered after %.1f s%s", public_id, waited,
                              "" if ok else " (opponents not ready)")
                     return True

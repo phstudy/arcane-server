@@ -113,3 +113,14 @@ async def test_cancel_over_http_answers_the_held_start_canceled(client, monkeypa
 async def test_http_rpc_needs_a_valid_token(client):
     res = await _http(client, "cancel_matchmaking", pb.CancelMatchmakingRequest(), token="nope")
     assert res.response_code == pb.INVALID_AUTH_TOKEN
+
+
+async def test_ready_wait_honors_ready_s_past_max_s():
+    """When `ready()` is False and the caller allows `ready_s > MAX_S` (e.g. population catch-up tests),
+    search() must wait up to `ready_s` instead of aborting early at `MAX_S`."""
+    clk = FakeClock()
+    mm = matchmaking.Matchmaking(monotonic=clk)
+    mm.pause = clk.pause
+    ready_at = clk.t + matchmaking.MAX_S + 5.0
+    ok = await mm.search("P1", None, ready=lambda: clk.t >= ready_at, ready_s=300.0)
+    assert ok and clk.t >= ready_at
