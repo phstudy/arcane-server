@@ -125,3 +125,17 @@ def test_arcane_play_has_one_name_everywhere():
             ext = {"windows": ".exe", "macos": ".zip", "linux": ".tar.gz"}[platform.split("-")[0]]
             assert f"`{names.APP_NAME}-{version}-{platform}{ext}`" in text
     assert f"`{names.MACOS_APP}`" in readme
+
+
+def test_release_notes_say_whats_new_in_this_version():
+    """The release page opens with "What's new in <this version>": the bot announces a release from that section
+    when the page goes public and never looks again, so it must be there before the tag. A version bump that keeps
+    the last release's section fails here."""
+    import tomllib
+
+    root = WORKFLOWS.parents[1]
+    version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    notes = (root / ".github" / "release-notes.md").read_text(encoding="utf-8")
+    assert notes.startswith(f"## What's new in {version}\n"), (
+        f"write the first section of .github/release-notes.md, \"## What's new in {version}\", for players (fixed "
+        "issues as (#N)), in the commit that sets the version")
