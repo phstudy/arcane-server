@@ -1,11 +1,13 @@
-"""Achievements (the Quests screen's Lifetime tab): operator-defined lifetime quests (content/live/achievements.json),
-progressed by the same events as the daily quests, claimed once per account."""
+"""Achievements & built-in Lifetime quests (the Quests screen's Lifetime tab):
+- Built-in lifetime quests (content/home/lifetime_quests.json): chained per line, state-derived progress counts
+  retroactively for existing players, each stage claimed once per account.
+- Operator achievements (content/live/achievements.json): optional extras progressed by daily-quest kinds."""
 
 from __future__ import annotations
 
 from live_fixture import fill
 
-from arcane_server import live_content
+from arcane_server import lifetime_quests, live_content
 from arcane_server.app import GAME
 from arcane_server.handlers import inbox_store
 from arcane_server.proto import serverproto_pb2 as pb
@@ -13,14 +15,25 @@ from arcane_server.proto import serverproto_pb2 as pb
 ACH = {"kind": "open_pack", "activity": {"definition_id": "9300000000000001", "name": "TEST_ACH_NAME",
                                          "description": "TEST_ACH_DESC", "required_value": "2",
                                          "rewards": [{"id": "31", "count": "5"}]}}
+MALEFICENT_TOKEN = 2493484969130575
 
 
 def _lifetime(game, public_id) -> list[pb.PlayerActivity]:
     return [a for a in game.player(public_id).activities if a.type == pb.LIFETIME_PLAYER_ACTIVITY]
 
 
+def _by_id(game, public_id, def_id: int) -> pb.PlayerActivity | None:
+    return next((a for a in _lifetime(game, public_id) if a.definition_id == def_id), None)
+
+
 def test_shipped_achievements_are_empty():
     assert live_content.achievements() == []
+
+
+def test_original_lifetime_quests_pass_startup_check():
+    assert inbox_store.achievement_problems() == []
+    assert len(lifetime_quests.lines()) == 16
+    assert len(lifetime_quests.all_stages()) == 109
 
 
 async def test_an_achievement_is_handed_out_progressed_and_claimed_once(client, monkeypatch):
@@ -30,19 +43,63 @@ async def test_an_achievement_is_handed_out_progressed_and_claimed_once(client, 
     fill(monkeypatch, achievements=[ACH])
     session = Session(client.public_id, game)
     inbox_store.refresh_daily_activities(session)
-    [a] = _lifetime(game, client.public_id)
-    assert (a.definition_id, a.required_value, a.current_value) == (9300000000000001, 2, 0)
+    a = _by_id(game, client.public_id, 9300000000000001)
+    assert a is not None and (a.definition_id, a.required_value, a.current_value) == (9300000000000001, 2, 0)
     env = await client.call_raw("claim_activity", pb.ClaimActivityRequest(definition_id=a.definition_id))
     assert env.response_code == pb.BAD_REQUEST  # not complete
     inbox_store.record_activity(session, "open_pack")
     inbox_store.record_activity(session, "open_pack")
     session.save()
-    assert _lifetime(game, client.public_id)[0].current_value == 2
+    assert _by_id(game, client.public_id, 9300000000000001).current_value == 2
     res = await client.call("claim_activity", pb.ClaimActivityRequest(definition_id=a.definition_id),
                             pb.ClaimActivityResponse)
     assert [(i.id, i.count) for i in res.inventory_delta.items] == [(31, 5)]
     inbox_store.refresh_daily_activities(session)
-    assert not _lifetime(game, client.public_id)  # claimed once per account
+    assert _by_id(game, client.public_id, 9300000000000001) is None  # claimed once per account
+
+
+async def test_original_lifetime_quests_count_existing_state_and_chain_stages(client):
+    from arcane_server.rpc import Session
+
+    game = client.http.server.app[GAME]
+    session = Session(client.public_id, game)
+    session.player.level = 12
+    session.save()
+
+    inbox_store.refresh_daily_activities(session)
+    assert len(_lifetime(game, client.public_id)) == len(lifetime_quests.lines())
+
+    level_line = next(ln for ln in lifetime_quests.lines() if ln.name == "reach_player_level")
+    s1, s2 = level_line.stages[0].activity, level_line.stages[1].activity
+    a1 = _by_id(game, client.public_id, s1.definition_id)
+    assert a1 is not None and a1.current_value == 12 and a1.required_value == 5
+
+    res = await client.call("claim_activity", pb.ClaimActivityRequest(definition_id=s1.definition_id),
+                            pb.ClaimActivityResponse)
+    got = dict((i.id, i.count) for i in res.inventory_delta.items)
+    assert got[31] == 5 and got[MALEFICENT_TOKEN] == 1
+    assert _by_id(game, client.public_id, s1.definition_id) is None
+    a2 = _by_id(game, client.public_id, s2.definition_id)
+    assert a2 is not None and a2.current_value == 12 and a2.required_value == 10
+
+
+async def test_event_counted_lifetime_line_carries_progress_across_stages(client):
+    from arcane_server.rpc import Session
+
+    game = client.http.server.app[GAME]
+    session = Session(client.public_id, game)
+    inbox_store.refresh_daily_activities(session)
+
+    packs_line = next(ln for ln in lifetime_quests.lines() if ln.name == "open_packs")
+    s1, s2 = packs_line.stages[0].activity, packs_line.stages[1].activity
+    inbox_store.record_activity(session, "open_pack", 7)
+    session.save()
+    assert _by_id(game, client.public_id, s1.definition_id).current_value == 7
+
+    await client.call("claim_activity", pb.ClaimActivityRequest(definition_id=s1.definition_id),
+                      pb.ClaimActivityResponse)
+    a2 = _by_id(game, client.public_id, s2.definition_id)
+    assert a2 is not None and a2.current_value == 7 and a2.required_value == 10
 
 
 def test_an_achievement_of_an_unknown_kind_is_a_startup_problem(server, monkeypatch):

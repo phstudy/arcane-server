@@ -108,6 +108,11 @@ def _rows(game: Game, owner: str) -> list[Row]:
     return [Row(*r) for r in _conn(game).execute(f"SELECT {_COLS} FROM friend WHERE owner=? ORDER BY since, other", (owner,))]
 
 
+def friend_count(game: Game, owner: str) -> int:
+    """Confirmed friends of `owner` (used by the ADD_FRIENDS lifetime quest)."""
+    return sum(1 for r in _rows(game, owner) if r.status == pb.FRIEND)
+
+
 def _row(game: Game, owner: str, other: str) -> Row | None:
     r = _conn(game).execute(f"SELECT {_COLS} FROM friend WHERE owner=? AND other=?", (owner, other)).fetchone()
     return Row(*r) if r else None

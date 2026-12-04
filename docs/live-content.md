@@ -76,7 +76,8 @@ The store tab id an event group's screen links to (`EventGroup.store_deep_link_t
 ]}
 ```
 
-Each `activity` is a `PlayerActivity` shown as a lifetime quest; `kind` is the daily quest kind that progresses it
+Each `activity` is an extra operator-defined `PlayerActivity` shown on the Lifetime tab alongside the built-in
+lifetime quests (`content/home/lifetime_quests.json`); `kind` is the daily quest kind that progresses it
 (`DAILY_QUESTS` / `OPTIONAL_QUESTS` in `handlers/inbox_store.py`: `daily_login`, `campaign_battle`, `pvp_battle`,
 `open_pack`, ...). Progress counts from the day it is added; each is claimed once per account. Use definition ids
 no other quest uses.

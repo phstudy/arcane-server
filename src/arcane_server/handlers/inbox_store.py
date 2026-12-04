@@ -626,28 +626,63 @@ def refresh_daily_activities(session: Session) -> bool:
     return True
 
 
-def _hand_out_achievements(session: Session) -> None:
-    """The achievements (content/live/achievements.json) the player has neither been handed nor claimed."""
-    from arcane_server import live_content
+def _hand_out_achievements(session: Session, push: bool = False) -> None:
+    """Hand out unclaimed built-in lifetime quests (one active stage per line, content/home/lifetime_quests.json) and
+    operator achievements (content/live/achievements.json), and refresh state-derived progress."""
+    from arcane_server import lifetime_quests, live_content
 
-    have = {a.definition_id for a in session.player.activities if a.type == pb.LIFETIME_PLAYER_ACTIVITY}
-    new = [a for _, a in live_content.achievements() if a.definition_id not in have]
-    if not new:
-        return
-    claimed = set(_load_state(session.game, session.public_id).get("lifetime_claimed", []))
-    new = [a for a in new if a.definition_id not in claimed]
-    if new:
-        session.player.activities.extend(new)
+    state = _load_state(session.game, session.public_id)
+    claimed = set(state.get("lifetime_claimed", []))
+    counts = state.get("lifetime_counts", {})
+    by_id = {a.definition_id: a for a in session.player.activities if a.type == pb.LIFETIME_PLAYER_ACTIVITY}
+    changed = False
+
+    for ln in lifetime_quests.lines():
+        stage = next((s for s in ln.stages if s.activity.definition_id not in claimed), None)
+        if stage is None:
+            continue
+        val = (lifetime_quests.state_value(session, stage) or 0) if stage.kind in lifetime_quests.STATE_KINDS else int(
+            counts.get(stage.kind, 0))
+        did = stage.activity.definition_id
+        if did in by_id:
+            a = by_id[did]
+            if val > a.current_value:
+                a.current_value = val
+                changed = True
+                if push:
+                    _push_activity(session, a)
+        else:
+            a = pb.PlayerActivity()
+            a.CopyFrom(stage.activity)
+            a.current_value = val
+            session.player.activities.append(a)
+            by_id[did] = a
+            changed = True
+            if push:
+                _push_activity(session, a)
+
+    for _, a in live_content.achievements():
+        if a.definition_id not in by_id and a.definition_id not in claimed:
+            copy = pb.PlayerActivity()
+            copy.CopyFrom(a)
+            session.player.activities.append(copy)
+            by_id[copy.definition_id] = copy
+            changed = True
+            if push:
+                _push_activity(session, copy)
+
+    if changed:
         session.save()
 
 
 def achievement_problems() -> list[str]:
-    """Startup check: every achievement is progressed by a kind the daily quests record."""
-    from arcane_server import live_content
+    """Startup check: every achievement and built-in lifetime quest uses a known kind."""
+    from arcane_server import lifetime_quests, live_content
 
     kinds = {q.kind for q in DAILY_QUESTS + OPTIONAL_QUESTS}
-    return [f"content/{live_content.ACHIEVEMENTS}: achievement {a.definition_id} has kind {k!r}, not one of "
-            f"{sorted(kinds)}" for k, a in live_content.achievements() if k not in kinds]
+    live_probs = [f"content/{live_content.ACHIEVEMENTS}: achievement {a.definition_id} has kind {k!r}, not one of "
+                  f"{sorted(kinds)}" for k, a in live_content.achievements() if k not in kinds]
+    return lifetime_quests.problems(kinds) + live_probs
 
 
 def start_daily_quests(session: Session) -> None:
@@ -693,9 +728,15 @@ def energy_spent(session: Session, energy_item: int, amount: int) -> None:
 def record_daily(session: Session, kind: str, amount: int = 1) -> None:
     """Progress only the daily quest `kind` (for callers that progress passholder quests themselves)."""
     refresh_daily_activities(session)
-    from arcane_server import live_content
+    from arcane_server import lifetime_quests, live_content
 
-    ach = {a.definition_id for k, a in live_content.achievements() if k == kind}
+    lt_ids = {s.activity.definition_id for s in lifetime_quests.all_stages() if s.kind == kind}
+    if lt_ids:
+        state = _load_state(session.game, session.public_id)
+        counts = state.setdefault("lifetime_counts", {})
+        counts[kind] = int(counts.get(kind, 0)) + amount
+        _save_state(session.game, session.public_id, state)
+    ach = {a.definition_id for k, a in live_content.achievements() if k == kind} | lt_ids
     for a in session.player.activities:
         if a.type == pb.LIFETIME_PLAYER_ACTIVITY and a.definition_id in ach and a.current_value < a.required_value:
             a.current_value += amount
@@ -750,6 +791,7 @@ async def claim_activity(session: Session, req: pb.ClaimActivityRequest) -> pb.C
         state = _load_state(session.game, session.public_id)
         state["lifetime_claimed"] = sorted(set(state.get("lifetime_claimed", [])) | {a.definition_id})
         _save_state(session.game, session.public_id, state)
+        _hand_out_achievements(session, push=True)
     passport.apply_level_ups(session, res.inventory_delta)  # passholder XP reward -> tier rewards
     if tutorial.in_tutorial(session.game, session.public_id):
         tutorial.activity_claimed(session, req.definition_id)

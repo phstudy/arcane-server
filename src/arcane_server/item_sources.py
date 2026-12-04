@@ -204,13 +204,17 @@ def tutorial_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
 EVENT_LOOT_TAGS = (pb.NONE_aa8b, pb.FIRST_TIME_REWARD)
 
 
-def _tier_grants(system: str, e: pb.Event, field: str, begin: int, end: int) -> Iterator[Grant]:
+def _tier_grants(system: str, e: pb.Event, field: str, begin: int, end: int,
+                 include_once: bool = True) -> Iterator[Grant]:
     """An event's tiers: battle loot again and again, first-time loot and the reward chest once, persistent loot up
-    to its goal once a run (events._event_loot)."""
+    to its goal once a run (events._event_loot). Pass `include_once=False` on subsequent windows of non-resetting
+    events (lifetime_progress_event / is_permanent) whose progress never resets."""
     for ti, tier in enumerate(e.tiers):
         rows = (Row(field, (e.content_id, tier.id.tier_index if tier.HasField("id") else ti)),)
         loot = tier.battle_node.possible_reward_ranges
         yield from _ranges(system, loot, begin, end, 0, rows, tags=(pb.NONE_aa8b,))
+        if not include_once:
+            continue
         yield from _ranges(system, loot, begin, end, 1, rows, tags=(pb.FIRST_TIME_REWARD,))
         goals = {r.item_id: r.count_max for r in loot if r.loot_tag == pb.PERSISTENT_GOAL}
         for r in loot:
@@ -246,14 +250,20 @@ def _event_windows(game: "Game", lo: int, hi: int) -> Iterator[Any]:
 
 
 def events_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
-    """Scheduled and one-time events (events.Catalog windows): their tiers while their group runs."""
+    """Scheduled and one-time events (events.Catalog windows): their tiers while their group runs.
+    Non-resetting events (events._resets_per_window == False) only award one-time rewards once across the range."""
     from arcane_server.handlers import events
 
     cat = events.catalog(game)
+    seen_once: set[int] = set()
     for w in _event_windows(game, lo, hi):
         for e in cat.events.values():
             if e.event_group_id == w.group_id:
-                yield from _tier_grants("events", e, "scheduled_events", w.begin, w.end + 1)
+                resets = events._resets_per_window(e)
+                include_once = resets or e.content_id not in seen_once
+                if not resets:
+                    seen_once.add(e.content_id)
+                yield from _tier_grants("events", e, "scheduled_events", w.begin, w.end + 1, include_once=include_once)
 
 
 def tower_events_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
@@ -633,6 +643,17 @@ def daily_quests_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
         yield from acts(a, 1)
 
 
+def lifetime_quests_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
+    """Built-in lifetime quests (content/home/lifetime_quests.json): each stage claimed once per account."""
+    from arcane_server import lifetime_quests
+
+    rows = activity_rows(pb.LIFETIME_PLAYER_ACTIVITY)
+    for stage in lifetime_quests.all_stages():
+        a = stage.activity
+        rewards = list(a.rewards) + [r for c in a.reward_choices for r in c.rewards]
+        yield from _pairs("lifetime_quests", ((r.id, r.count) for r in rewards), lo, hi, 1, rows)
+
+
 def daily_login_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
     """The monthly daily-login calendar (home.py): reward n on the n-th login of a game month."""
     from arcane_server.handlers import home
@@ -719,6 +740,7 @@ SOURCES: dict[str, Source] = {
     "contests": contests_source,
     "passport": passport_source,
     "daily_quests": daily_quests_source,
+    "lifetime_quests": lifetime_quests_source,
     "daily_login": daily_login_source,
     "streak": streak_source,
     "flash_gifts": flash_gifts_source,
@@ -743,7 +765,7 @@ NO_ITEMS_KINDS: dict[str, str] = {
 MODULES: dict[str, tuple[str, ...]] = {
     "campaign": ("campaign", "map_chests", "tutorial"),
     "events": ("daily_events", "events", "tower_events", "towers"),
-    "inbox_store": ("shipments", "store", "daily_quests", "mail"),
+    "inbox_store": ("shipments", "store", "daily_quests", "lifetime_quests", "mail"),
     "special_offers": ("special_offers",),
     "mystic_leap": ("mystic_leap",),
     "sorcery_surge": ("sorcery_surge",),

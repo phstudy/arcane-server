@@ -57,6 +57,72 @@ def test_every_obtainable_character_can_be_unlocked_within_two_years(server):
                         "docs/DIFFERENCES.md:\n" + "\n".join(missing)
 
 
+# Characters whose guaranteed free grants over two years fall short of 330 (7 stars) in item_sources.grants():
+# - Jafar, Platinum Elsa: one-time lifetime events cap below 330 and have no repeatable free source.
+# - 10 contest-rank characters: bottom-band (#51+) contest payouts over 2 years are <330 (higher ranks or >2 years reach 330).
+# - 4 event-currency chest characters: their resetting events earn enough free event currency for 600-726 chests (each
+#   guarantees >=1 token), but store_source tags all store packs gate="purchase" and _pack_contents sets least=0 on
+#   multi-outcome slots.
+SEVEN_STAR_EXCEPTIONS: dict[str, str] = {
+    "JAFAR": "lifetime event gives 230 once + 5 free passport = 235 (short 95; Jafar Raid drops Genie Jafar)",
+    "PLATINUM ELSA": "lifetime event gives 250 once + 20 Arena lowest league = 270 (short 60; top Arena league reaches 450)",
+    "MILO THATCH": "contest-rank dependent (157 at #51+ in 2y; #11-25 reaches 330)",
+    "MIGUEL": "contest-rank dependent (165 at #51+ in 2y; #11-25 reaches 330)",
+    "PEPA MADRIGAL": "contest-rank dependent (165 at #51+ in 2y; #26-50 reaches 330)",
+    "BRUNO MADRIGAL": "contest-rank dependent (170 at #51+ in 2y; #26-50 reaches 330)",
+    "LINGUINI AND REMY": "contest-rank dependent (170 at #51+ in 2y; #26-50 reaches 330)",
+    "TIANA": "contest-rank dependent (173 at #51+ in 2y; #26-50 reaches 330)",
+    "FRANK WOLFF": "contest-rank dependent (175 at #51+ in 2y; #26-50 reaches 330)",
+    "LILY HOUGHTON": "contest-rank dependent (175 at #51+ in 2y; #26-50 reaches 330)",
+    "PLATINUM MINNIE": "contest-rank dependent (190 at #51+ in 2y; #11-25 reaches 330)",
+    "ELIZABETH SWANN": "contest-rank dependent (276 at #51+ in 2y; #26-50 reaches 330)",
+    "SOX": "free Interstellar Chest (event currency) gives >=681 tokens in 2y but is tagged gate='purchase' in store_source",
+    "GIZMODUCK": "free Circuit Chest (event currency) gives >=726 tokens in 2y but is tagged gate='purchase' in store_source",
+    "MOTHER GOTHEL": "free Sundrop Chest (event currency) gives >=600 tokens in 2y but is tagged gate='purchase' in store_source",
+    "CRUELLA": "free Glamorous Chest (event currency) gives >=600 tokens in 2y but is tagged gate='purchase' in store_source",
+}
+
+FREE_REPEATABLE_SYSTEMS = frozenset({"campaign", "shipments", "daily_quests", "raids", "events", "tower_events"})
+
+
+def _free_7star_ok(grants: list[item_sources.Grant], need: int) -> tuple[bool, int]:
+    total = 0
+    for g in grants:
+        if "purchase" in g.gate or "pass" in g.gate or g.gate == "stamps":
+            continue
+        if g.takes == 0:
+            if g.system in FREE_REPEATABLE_SYSTEMS:
+                return True, total
+            continue
+        if g.least > 0:
+            total += g.least * g.takes
+    return total >= need, total
+
+
+def test_every_obtainable_character_can_reach_7_stars_within_two_years(server):
+    """Every obtainable character reaches 7 stars (330 tokens) from free repeatable or guaranteed grants within two
+    years, except those explicitly listed in SEVEN_STAR_EXCEPTIONS with a reason."""
+    game = server.server.app[GAME]
+    c = game.gamedata.single("constants")
+    table = game.gamedata.by_id("unitPromotionTable").get(int(c.get("unitPromotionTableRef", 0))) or c.get("unitPromotionTable") or {}
+    need_7 = sum(int(r["promotionMaterialCount"]) for r in table["rarityLevelRecipe"][1:8])
+    by_item = defaultdict(list)
+    for g in _two_years(game):
+        by_item[g.item].append(g)
+    names = loc_text.english(game)
+    short: dict[str, int] = {}
+    for u in playable_units(game.gamedata):
+        name = names.get(u.get("nameKey", ""), str(u["id"]))
+        ok, total = _free_7star_ok(by_item[int(u["promotionMaterial"])], need_7)
+        if not ok:
+            short[name] = total
+    unexpected = {k: v for k, v in short.items() if k not in SEVEN_STAR_EXCEPTIONS}
+    stale = set(SEVEN_STAR_EXCEPTIONS) - set(short)
+    assert not unexpected, "characters that cannot reach 7 stars free in 2y:\n" + "\n".join(
+        f"  {k}: {v}/{need_7}" for k, v in sorted(unexpected.items()))
+    assert not stale, f"SEVEN_STAR_EXCEPTIONS entries that now reach 7 stars: {sorted(stale)}"
+
+
 def test_every_source_grants_real_items_with_find_rows(server):
     game = server.server.app[GAME]
     known = set(game.gamedata.by_id("inventoryItem")) | set(game.gamedata.by_id("unit"))
