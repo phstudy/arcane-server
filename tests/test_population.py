@@ -41,6 +41,10 @@ def test_generated_players_are_valid_for_the_content_set(gd):
     ids = [e["player"]["id"] for e in doc["players"]] + [c["id"] for c in doc["clubs"] + doc["board_clubs"]]
     assert len(ids) == len(set(ids))
     assert len(doc["players"]) == sum(population.CLUB_SIZES) == sum(len(c["members"]) for c in doc["clubs"])
+    with_free = population.generate(gd, 11, include_free_agents=True)
+    clubbed = [e for e in with_free["players"] if e["club"] is not None]
+    free_agents = [e for e in with_free["players"] if e["club"] is None]
+    assert len(clubbed) == sum(population.CLUB_SIZES) and len(free_agents) == population.FREE_AGENT_COUNT
     for e in doc["players"]:
         p = population.parse_player(e)
         assert p.username and 5 <= p.level <= 90 and p.unit_inventory and p.spell_inventory, p.id

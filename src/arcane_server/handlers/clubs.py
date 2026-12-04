@@ -196,6 +196,8 @@ def _conn(game: Game) -> sqlite3.Connection:
         _READY[id(conn)] = conn
         _seed(conn)
         _sweep_empty_clubs(conn)
+        if game.settings.toggles.server_played_club_members and solo_rules(game):
+            population.ensure_free_agents(game.db, game.gamedata)
     return conn
 
 
@@ -631,6 +633,9 @@ def join_club(game: Game, player: pb.Player, club_id: str, now: int) -> pb.Club:
     _apply_player_fields(player, club, role)
     delete_invites(game, player_id=player.id)  # in a club now: no more requests or invitations
     tell_members(game, club_id, "CLUB_ADMIN_MSG_PLAYER_JOINED_CLUB", player.username, now=now)
+    from arcane_server import ai_social
+
+    ai_social.on_human_joined(game, club, player, now)
     return club
 
 
@@ -721,12 +726,157 @@ def _support_def(game: Game) -> dict[str, dict]:
     return {r["requestType"]: r for r in (rows[0].get("requests", []) if rows else [])}
 
 
+AI_RECRUIT_INITIAL = 4  # free-agent AI members who join a brand-new open club right away
+AI_RECRUIT_TARGET = MAX_ROSTER  # natural roster size AI recruitment grows a club towards (50)
+AI_RECRUIT_INTERVAL_S = 6 * 3600  # game seconds between subsequent AI recruitment waves
+AI_RECRUIT_PENDING_REQUESTS = 3  # pending AI join requests for REQUEST_INVITE_POLICY clubs
+AI_SOURCE_CLUB_MIN_MEMBERS = 10  # pure-AI clubs never drop below this many members when transferring
+AI_KICKED_KEY = "ai_kicked"  # club kv: AI player ids kicked or rejected from this club
+
+
+def free_agent_ids(game: Game) -> list[str]:
+    """Generated AI players who are not currently in any club (available to join player-created clubs)."""
+    _conn(game)
+    return sorted(pid for pid in population_data().players if membership(game, pid) is None)
+
+
+def _record_ai_kicked(game: Game, club_id: str, player_id: str) -> None:
+    if not _is_ai(game, player_id):
+        return
+    kicked = kv_get_json(game, club_id, AI_KICKED_KEY, [])
+    if player_id not in kicked:
+        kicked.append(player_id)
+        kv_put_json(game, club_id, AI_KICKED_KEY, kicked)
+
+
+def _pick_recruits(game: Game, club: pb.Club, kicked: set[str], want: int, rng: random.Random,
+                   exclude: set[str] | None = None) -> list[str]:
+    """Pick up to `want` eligible AI recruits for `club`: clubless free agents first; if more are needed,
+    transfer non-leader AI members from pure-AI clubs while strictly keeping each source club at
+    >= AI_SOURCE_CLUB_MIN_MEMBERS (even within a multi-member wave)."""
+    if want <= 0:
+        return []
+    skip = exclude or set()
+    min_level = int(club.settings.level_requirement or 0)
+
+    def _ok(pid: str) -> bool:
+        return (pid not in kicked and pid not in skip
+                and (min_level <= 1 or (member_player(game, pid) or pb.Player()).level >= min_level))
+
+    free = [pid for pid in free_agent_ids(game) if _ok(pid)]
+    picked = rng.sample(free, min(want, len(free)))
+    if len(picked) >= want:
+        return picked
+
+    quota: dict[str, int] = {}
+    transfers: list[tuple[str, str]] = []  # (pid, source_club_id)
+    for cid in sorted(all_club_ids(game)):
+        if cid == club.id or has_humans(game, cid):
+            continue
+        other_members = club_members(game, cid)
+        spare = len(other_members) - AI_SOURCE_CLUB_MIN_MEMBERS
+        if spare <= 0:
+            continue
+        quota[cid] = spare
+        for m in other_members:
+            if m.role == pb.MEMBER_ROLE and _is_ai(game, m.public_id) and _ok(m.public_id):
+                transfers.append((m.public_id, cid))
+    transfers.sort()
+    rng.shuffle(transfers)
+    for pid, src_cid in transfers:
+        if len(picked) >= want:
+            break
+        if quota.get(src_cid, 0) <= 0:
+            continue
+        quota[src_cid] -= 1
+        picked.append(pid)
+    return picked
+
+
+def _simulate_recruitment(game: Game, club: pb.Club, now: int) -> bool:
+    """Bring AI players into a human's club so it grows up to MAX_ROSTER (50) without staying empty.
+
+    Respects `ClubSettings.invite_policy` and `level_requirement`:
+    - OPEN_INVITE_POLICY: admits an initial wave immediately for a new club, then grows gradually up to MAX_ROSTER.
+    - REQUEST_INVITE_POLICY: submits pending join requests for the leader to approve or reject.
+    - INVITE_ONLY_INVITE_POLICY: does nothing automatically (manual invites still work).
+    """
+    if not (game.settings.toggles.server_played_club_members and solo_rules(game)) or not has_humans(game, club.id):
+        return False
+    policy = club.settings.invite_policy
+    if policy not in (pb.OPEN_INVITE_POLICY, pb.REQUEST_INVITE_POLICY):
+        return False
+    members = club_members(game, club.id)
+    room = min(AI_RECRUIT_TARGET, MAX_ROSTER) - len(members)
+    if room <= 0:
+        return False
+    kicked = set(kv_get_json(game, club.id, AI_KICKED_KEY, []))
+    last_at = int(kv_get_json(game, club.id, "ai_recruit_at", 0))
+    rng = _rng(club.id, "recruit", last_at, len(members))
+
+    if policy == pb.OPEN_INVITE_POLICY:
+        has_ai = any(_is_ai(game, m.public_id) for m in members)
+        if not has_ai and last_at == 0:
+            want = min(AI_RECRUIT_INITIAL, room)
+        elif last_at == 0:
+            kv_put_json(game, club.id, "ai_recruit_at", now)
+            return False
+        elif now - last_at >= AI_RECRUIT_INTERVAL_S:
+            waves = min(5, max(1, (now - last_at) // AI_RECRUIT_INTERVAL_S))
+            want = min(waves, room)
+        else:
+            return False
+        picked = _pick_recruits(game, club, kicked, want, rng)
+        if not picked:
+            return False
+        joined: list[str] = []
+        for pid in picked:
+            cur = membership(game, pid)
+            if cur is not None:
+                if cur.club_id == club.id or has_humans(game, cur.club_id):
+                    continue
+                if len(club_members(game, cur.club_id)) <= AI_SOURCE_CLUB_MIN_MEMBERS:
+                    continue
+                _remove_member(game, pid)
+            try:
+                admit(game, club, pid, now, announce=not joined)
+                joined.append(pid)
+            except RpcError:
+                continue
+        if not joined:
+            return False
+        kv_put_json(game, club.id, "ai_recruit_at", now)
+        from arcane_server import ai_social
+
+        ai_social.on_ai_recruited(game, club, joined, now)
+        return True
+
+    # REQUEST_INVITE_POLICY: submit join requests from eligible AI recruits
+    existing = _invite_rows(game, "club_id=?", (club.id,))
+    existing_pids = {r[1] for r in existing}
+    pending_ai = sum(1 for r in existing if r[1] == r[2] and _is_ai(game, r[1]))
+    need = min(AI_RECRUIT_PENDING_REQUESTS - pending_ai, room)
+    if need <= 0:
+        return False
+    if last_at and now - last_at < AI_RECRUIT_INTERVAL_S:
+        return False
+    picked = _pick_recruits(game, club, kicked, need, rng, exclude=existing_pids)
+    if not picked:
+        return False
+    for pid in picked:
+        add_invite(game, club.id, pid, pid, now)
+    kv_put_json(game, club.id, "ai_recruit_at", now)
+    return True
+
+
 def _simulate(game: Game, club: pb.Club, now: int) -> bool:
-    """Advance what the other members do: donate to / fulfil the requests of club members who are human
-    players, and post their own item and support requests. Returns True if the club changed."""
+    """Advance what the other members do: recruit free-agent AI members into human clubs, donate to / fulfil the
+    requests of club members who are human players, and post their own item and support requests. Returns True if
+    the club changed."""
+    from arcane_server import ai_social
     from arcane_server.handlers.inbox_store import send_inbox_message
 
-    changed = False
+    changed = _simulate_recruitment(game, club, now)
     played = game.settings.toggles.server_played_club_members  # off: only human members act
     members = club_members(game, club.id)
     ids = [m.public_id for m in members]
@@ -797,6 +947,8 @@ def _simulate(game: Game, club: pb.Club, now: int) -> bool:
             pool = ai_ids or sorted(i for i in ids if i != s.owner.id)
             helper = _rng(club.id, "support-helper", s.id.hex()).choice(pool) if pool else s.owner.id
             _fulfil_support(game, s, sdefs, member_profile(game, helper, club).username)
+            if _is_ai(game, helper):
+                ai_social.on_ai_donated(game, club, helper, s.owner.username, now)
             changed = True
     if ai_ids and not any(_is_ai(game, s.owner.id) for s in club.support_requests):
         rng = _rng(club.id, "support", today)
@@ -809,6 +961,7 @@ def _simulate(game: Game, club: pb.Club, now: int) -> bool:
                                       expiry_timestamp=tomorrow, state=rng.choice((pb.UNFULFILLED, pb.FULFILLED)),
                                       telemetry_ref_id=created)
         changed = True
+    ai_social.maybe_ambient_chat(game, club, now)
     return changed
 
 
@@ -968,7 +1121,7 @@ def live_player(game: Game, public_id: str) -> pb.Player | None:
     return member_player(game, public_id)
 
 
-def admit(game: Game, club: pb.Club, player_id: str, now: int) -> pb.Player:
+def admit(game: Game, club: pb.Club, player_id: str, now: int, *, announce: bool = True) -> pb.Player:
     """A requester or invitee is let into `club` by its officers (or by the server for a club without an active
     officer): joins as MEMBER, their other requests and invitations go, the club is told."""
     other = live_player(game, player_id)
@@ -985,7 +1138,8 @@ def admit(game: Game, club: pb.Club, player_id: str, now: int) -> pb.Player:
         _apply_player_fields(other, club, pb.MEMBER_ROLE)
         game.save(player_id)
     delete_invites(game, player_id=player_id)
-    tell_members(game, club.id, "CLUB_ADMIN_MSG_PLAYER_JOINED_CLUB", other.username, now=now)
+    if announce:
+        tell_members(game, club.id, "CLUB_ADMIN_MSG_PLAYER_JOINED_CLUB", other.username, now=now)
     return other
 
 
@@ -1303,6 +1457,11 @@ async def approve_invite_to_club(session: Session, req: pb.ApproveClubInviteRequ
     inv = find_invite(game, ctx.club.id, req.player_id)
     if inv is None or inv[2] != req.player_id:
         raise RpcError(pb.NOT_FOUND, "no join request from that player")
+    if _is_ai(game, req.player_id):
+        cur = membership(game, req.player_id)
+        if (cur is not None and cur.club_id != ctx.club.id and not has_humans(game, cur.club_id)
+                and len(club_members(game, cur.club_id)) > AI_SOURCE_CLUB_MIN_MEMBERS):
+            _remove_member(game, req.player_id)
     admit(game, ctx.club, req.player_id, now)
     return pb.ApproveClubInviteResponse(club=_with_roster(game, ctx.club, now))
 
@@ -1314,6 +1473,7 @@ async def reject_invite_to_club(session: Session, req: pb.RejectClubInviteReques
     if req.player_id and req.player_id != session.player.id:
         ctx = _officer_of(session, req.club_id)
         delete_invites(game, ctx.club.id, req.player_id)
+        _record_ai_kicked(game, ctx.club.id, req.player_id)
     else:
         delete_invites(game, req.club_id, session.player.id)
     return pb.RejectClubInviteResponse()
@@ -1406,6 +1566,7 @@ async def kick_club_member(session: Session, req: pb.KickClubMemberRequest) -> p
     ctx, m = _target(session, req.player_id)
     _outranks(game, ctx.member, m)  # a co-leader kicks members only
     _remove_member(game, m.public_id)
+    _record_ai_kicked(game, ctx.club.id, m.public_id)
     if game.db.account_by_public_id(m.public_id) is not None:
         kicked = game.player(m.public_id)
         _apply_player_fields(kicked, None, pb.INVALID_ROLE)
@@ -1647,8 +1808,8 @@ async def club_member_leaderboard(session: Session, req: pb.ClubMemberLeaderboar
 @rpc("send_message", pb.ChatMessage)
 async def send_message(session: Session, req: pb.ChatMessage) -> pb.ChatMessageResponse:
     """Club chat is stored per club, echoed back as a CHAT dynamic message and pushed to the clubmates who are
-    online (there is no chat server; server-played members don't answer). Global-channel messages are echoed
-    only."""
+    online; when Toggles.ai_chat is on, server-played clubmates reply asynchronously in English (ai_social.py).
+    Global-channel messages are echoed only."""
     player, now = session.player, now_s()
     msg = pb.ChatMessage()
     msg.CopyFrom(req)
@@ -1665,6 +1826,9 @@ async def send_message(session: Session, req: pb.ChatMessage) -> pb.ChatMessageR
         for other in club_members(session.game, m.club_id):  # online clubmates see it at once
             if other.public_id != player.id and session.game.is_online(other.public_id):
                 await session.game.push(other.public_id, [_chat_dynamic(msg)])
+        from arcane_server import ai_social
+
+        ai_social.on_player_chat(session, msg)
     session.pending_dynamic.append(_chat_dynamic(msg))
     return pb.ChatMessageResponse()
 

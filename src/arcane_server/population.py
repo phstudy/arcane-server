@@ -44,6 +44,7 @@ GENERATED_AT = 1_640_995_200  # 2022-01-01: when every generated snapshot is dat
 START_LEVEL = 40  # players are drawn around this level: a normal distribution, as population_growth keeps it
 LEVEL_SPREAD = 0.2  # one standard deviation of the levels, as a share of START_LEVEL
 CLUB_SIZES = (38, 30, 44, 24, 34, 18, 41, 27)  # members per generated club (none full: clubs.MAX_ROSTER is 50)
+FREE_AGENT_COUNT = 50  # clubless generated players: opponents and recruits for newly created clubs
 BOARD_CLUBS = 200  # clubs only on the contest leaderboards
 BOARD_TOP = 2_000_000  # contest score of the top leaderboard-only club (scaled per contest, leaderboards.club_board)
 ROLE_COUNTS = (1, 3)  # leaders, co-leaders per club
@@ -88,13 +89,41 @@ def _new_id(rng: random.Random, taken: set[str]) -> str:
 
 
 def _pins(gd: Gamedata) -> list[int]:
-    """Club avatars: the pin items (game.valid_club_avatar)."""
-    return sorted(i for i, it in gd.by_id("inventoryItem").items() if it.get("type") in ("LIMITED_PIN",
-                                                                                         "ACHIEVEMENT_PIN"))
+    """Club and player avatars: the pin items with an icon (game.valid_club_avatar, matches the client)."""
+    return sorted(i for i, it in gd.by_id("inventoryItem").items()
+                  if it.get("type") in ("LIMITED_PIN", "ACHIEVEMENT_PIN") and it.get("icon"))
+
+
+def _varied_pins(gd: Gamedata) -> list[int]:
+    from arcane_server.game import DEFAULT_AVATAR
+
+    pins = _pins(gd)
+    return [i for i in pins if i != DEFAULT_AVATAR] or pins
+
+
+def _avatar_for(player_id: str, varied_pins: list[int]) -> int:
+    """Deterministic non-default avatar pin for a generated player id (stable across reloads)."""
+    return random.Random(f"avatar:{player_id}").choice(varied_pins) if varied_pins else 0
+
+
+def _fill_generated_avatars(doc: dict[str, Any], gd: Gamedata) -> None:
+    """Give generated players from older databases (whose stored avatarId is missing, 0, or DEFAULT_AVATAR) a
+    deterministic non-default pin avatar in memory. Never touches human or archived accounts."""
+    from arcane_server.game import DEFAULT_AVATAR
+
+    varied = _varied_pins(gd)
+    if not varied:
+        return
+    for entry in doc.get("players", ()):
+        p_dict = entry.get("player")
+        if not isinstance(p_dict, dict):
+            continue
+        if int(p_dict.get("avatarId") or 0) in (0, DEFAULT_AVATAR):
+            p_dict["avatarId"] = str(_avatar_for(str(p_dict.get("id", "")), varied))
 
 
 def _collection(gd: Gamedata, p: pb.Player, rng: random.Random) -> None:
-    """Heroes and spells for a player of p.level: more, stronger heroes the higher the level."""
+    """Heroes, spells and avatar pin for a player of p.level: more, stronger heroes the higher the level."""
     from arcane_server.accounts import complete_archived
     from arcane_server.collection_power import collection_power
     from arcane_server.game import playable_spells, playable_units
@@ -115,12 +144,29 @@ def _collection(gd: Gamedata, p: pb.Player, rng: random.Random) -> None:
         rules.refresh_spell(p.spell_inventory.add(definition_id=sid,
                                                   level=max(1, min(MAX_SPELL_LEVEL, level // 9 + rng.randint(0, 2)))))
     p.pvp_score.current_season_score = p.pvp_score.current_season_high_score = level * 40 + rng.randint(0, 400)
-    complete_archived(gd, p)  # saved squads, an avatar, the tutorial done
+    varied = _varied_pins(gd)
+    if varied:
+        p.avatar_id = _avatar_for(p.id, varied)
+    complete_archived(gd, p)  # saved squads, owns its avatar pin, the tutorial done
     p.collection_power = collection_power(gd, p)
 
 
+def _make_free_agents(gd: Gamedata, seed: int | str, taken_ids: set[str], count: int = FREE_AGENT_COUNT) -> list[dict[str, Any]]:
+    """Generate `count` clubless players from a dedicated random stream (so existing club rosters stay stable)."""
+    rng = random.Random(f"{seed}:free_agents")
+    out: list[dict[str, Any]] = []
+    for _ in range(count):
+        pid = _new_id(rng, taken_ids)
+        level = max(5, min(90, round(START_LEVEL * (1 + LEVEL_SPREAD * rng.gauss(0, 1)))))
+        p = pb.Player(id=pid, username=_player_name(rng), level=level,
+                      creation_timestamp=GENERATED_AT - rng.randint(60, 750) * 86400)
+        _collection(gd, p, random.Random(f"{seed}:player:{pid}"))
+        out.append({"taken_at": GENERATED_AT, "club": None, "player": json_format.MessageToDict(p)})
+    return out
+
+
 @cache
-def _generate(gd: Gamedata, seed: int) -> dict[str, Any]:
+def _generate(gd: Gamedata, seed: int, include_free_agents: bool = False) -> dict[str, Any]:
     roster = random.Random(f"{seed}:roster")
     ids: set[str] = set()
     names: set[str] = set()
@@ -158,8 +204,12 @@ def _generate(gd: Gamedata, seed: int) -> dict[str, Any]:
                       "avatar_id": roster.choice(pins) if pins else 0,
                       "score": int(BOARD_TOP * (rank + 1) ** -0.45 * roster.uniform(0.97, 1.03))})
     board.sort(key=lambda c: -c["score"])
+    if include_free_agents:
+        players.extend(_make_free_agents(gd, seed, ids))
     players.sort(key=lambda e: e["player"]["id"])
-    doc = {"seed": seed, "clubs": clubs, "players": players, "board_clubs": board}
+    doc: dict[str, Any] = {"seed": seed, "clubs": clubs, "players": players, "board_clubs": board}
+    if include_free_agents:
+        doc[FREE_AGENTS_KEY] = True
     from arcane_server.population_growth import assign_places
 
     assign_places(doc, gd)  # each player's place in the daily growth's distribution
@@ -172,9 +222,9 @@ def _generate(gd: Gamedata, seed: int) -> dict[str, Any]:
     return doc
 
 
-def generate(gd: Gamedata, seed: int) -> dict[str, Any]:
+def generate(gd: Gamedata, seed: int, *, include_free_agents: bool = False) -> dict[str, Any]:
     """The population of `seed` for this content set (built once per process)."""
-    return _generate(gd, seed)
+    return _generate(gd, seed, include_free_agents)
 
 
 def _blob(doc: dict[str, Any]) -> bytes:
@@ -188,20 +238,47 @@ def save(db: Database, doc: dict[str, Any]) -> None:
 
 OFF = "off"  # Settings.population_seed: no population
 NEEDS_KEPT = "needs_kept"  # doc key: every player still fields what it could when generated (opponent_needs.py)
+FREE_AGENTS_KEY = "free_agents_added"  # doc key: clubless players have been added (single-player only)
 
 
-def stored(db: Database, gd: Gamedata, chosen: int | str | None = None) -> dict[str, Any]:
+def ensure_free_agents(db: Database, gd: Gamedata) -> bool:
+    """Add the clubless free-agent players once (single-player / AI recruitment only; never called in multiplayer).
+    Persists to `db` and refreshes the installed population."""
+    doc = load()
+    seed = doc.get("seed")
+    if seed is None or doc.get(FREE_AGENTS_KEY):
+        return False
+    taken = ({e["player"]["id"] for e in doc["players"]}
+             | {c["id"] for c in doc["clubs"]}
+             | {c["id"] for c in doc.get("board_clubs", [])})
+    added = _make_free_agents(gd, seed, taken)
+    from arcane_server.population_growth import assign_places
+
+    assign_places({"players": added}, gd)
+    updated = dict(doc)
+    updated["players"] = sorted([*doc["players"], *added], key=lambda e: e["player"]["id"])
+    updated[FREE_AGENTS_KEY] = True
+    save(db, updated)
+    install(updated)
+    return True
+
+
+def stored(db: Database, gd: Gamedata, chosen: int | str | None = None, *,
+           include_free_agents: bool = False) -> dict[str, Any]:
     """This database's population: the stored one, else one generated now (seed `chosen`, or a random one; none for
     OFF) and stored, so a database keeps what it got on its first start."""
     conn = db.conn
     conn.execute("CREATE TABLE IF NOT EXISTS population (seed INTEGER NOT NULL, doc BLOB NOT NULL)")
     row = conn.execute("SELECT doc FROM population").fetchone()
     if row is not None:
-        return json.loads(zlib.decompress(bytes(row[0])))
+        doc = json.loads(zlib.decompress(bytes(row[0])))
+        _fill_generated_avatars(doc, gd)
+        return doc
     if chosen == OFF:
         doc = dict(EMPTY)
     else:
-        doc = generate(gd, chosen if chosen is not None else random.SystemRandom().getrandbits(31))
+        doc = generate(gd, chosen if chosen is not None else random.SystemRandom().getrandbits(31),
+                       include_free_agents=include_free_agents)
     conn.execute("INSERT INTO population(seed, doc) VALUES (?, ?)",
                  (doc["seed"] if doc["seed"] is not None else -1, _blob(doc)))
     return doc

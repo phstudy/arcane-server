@@ -130,6 +130,9 @@ class Toggles:
     game_speed: int = _toggle(
         1, 1, "the game clock runs N times real time, 1..7 (clock.py): everything time-based (schedules, seasons, "
         "daily resets, energy, VIP days, cooldowns, timers, raids) runs N times faster; multiplayer must be 1")
+    ai_chat: bool = _toggle(
+        True, False, "server-played club members chat in English (replies, welcomes, recruit greetings, occasional "
+        "donation remarks and ambient lines; ai_social.py); off in multiplayer")
 
 
 def toggle_names() -> list[str]:

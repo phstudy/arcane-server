@@ -36,6 +36,7 @@ standard rules for a shared server.
 | `special_offer_slots` | `3` | `3` | special offers on sale at once, staggered: a new one every duration/slots (special_offers.py) |
 | `inbox_reward_mail_only` | `False` | `False` | the inbox lists (and counts as unread) only mail with attachments: announcements without a reward are kept, hidden while it is on, and back when it is turned off (inbox_store.py; the offline setup screen's "Inbox" choice) |
 | `game_speed` | `1` | `1` | the game clock runs N times real time, 1..7 (clock.py): everything time-based (schedules, seasons, daily resets, energy, VIP days, cooldowns, timers, raids) runs N times faster; multiplayer must be 1 |
+| `ai_chat` | `True` | `False` | server-played club members chat in English in club chat (replies, welcomes, recruit greetings, occasional donation remarks and ambient lines; ai_social.py) with rate limits to prevent spam; off in multiplayer. With `server_played_club_members` and `solo_club_rules` on, 50 clubless free-agent AI players are added and player-created clubs recruit AI up to 50 members respecting club invite policy and level requirement (clubs.py) |
 
 ## The club dungeon (`club_dungeon`)
 
