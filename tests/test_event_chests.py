@@ -72,7 +72,8 @@ async def test_event_chest_sold_while_event_runs_and_can_be_bought(
     assert item_count(player, coin_id) == 0
     got = {i.id: i.count for i in res.inventory_delta.items if i.count > 0}
     assert 1 <= got[featured_token] <= 10
-    assert 1500 <= got[13] <= 2500
+    gold = next(c for c in chest.item_counts if c.item_id == 13)
+    assert gold.count_min <= got[13] <= gold.count_max
     assert len(got) == 5  # featured tokens, gold, runes, supporting tokens, gear
 
     w = next(w for w in cat.windows(t) if w.group_id == group_id)
@@ -80,3 +81,22 @@ async def test_event_chest_sold_while_event_runs_and_can_be_bought(
         monkeypatch.setattr(mod, "_now", lambda end=w.end: end + 1)
     store_after = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
     assert name_key not in [it.name_key for tab in store_after.tabs for it in tab.items]
+
+
+async def test_glamorous_chest_is_the_originals(client, game, monkeypatch):
+    """Seeing Spots' Glamorous Chest as the original showed it: its store card lists Cruella tokens 1-10, Beta Ability
+    Runes 1-2 and Wispy Droplets 1-3, all guaranteed, for 10,000 Glamorous Coins; an opening also gave gold (5,667)
+    and Yzma tokens."""
+    cat = ev.catalog(game)
+    t = _event_time(cat, 2021060900000001)
+    for mod in (ev, inbox_store):
+        monkeypatch.setattr(mod, "_now", lambda t=t: t)
+    store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
+    chest = next(it for tab in store.tabs for it in tab.items if it.name_key == "CR_CHEST_NAME")
+    cruella, beta, wispy, yzma = 5146153709895701, 3883066061505188, 7531001555655815, 8380785602867301
+    assert list(chest.highlighted_items) == [cruella, beta, wispy]
+    counts = {c.item_id: (c.count_min, c.count_max, c.guaranteed) for c in chest.item_counts}
+    assert counts[cruella] == (1, 10, True) and counts[beta] == (1, 2, True) and counts[wispy] == (1, 3, True)
+    assert counts[13][0] <= 5667 <= counts[13][1] and yzma in counts
+    assert (chest.cost.item_id, chest.cost.count) == (8392488448223413, 10000)
+    assert chest.main_image == chest.box_back_asset == "store_char_2x_kingdom_villain/char_2x_kingdom_villain"
