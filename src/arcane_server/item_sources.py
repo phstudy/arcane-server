@@ -205,7 +205,7 @@ def tutorial_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
 
     yield from _pairs("tutorial", tutorial.TUTORIAL_BATTLE_REWARDS, lo, hi)
     yield from _pairs("tutorial", tutorial.TUTORIAL_ACTIVITY_REWARDS, lo, hi)
-    yield from _pairs("tutorial", ((game_mod.DEFAULT_AVATAR, 1),), lo, hi)
+    yield from _pairs("tutorial", ((pin, 1) for pin in game_mod.STARTER_PINS), lo, hi)
 
 
 # --- events -----------------------------------------------------------------------------------------------------------

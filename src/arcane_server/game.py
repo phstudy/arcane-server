@@ -607,6 +607,8 @@ def valid_club_avatar(gd: Gamedata, avatar_id: int) -> int:
 # owns. An avatar 0 draws nothing in the client (an empty circle on friend rows, club rosters, opponents). No profile
 # frame (0).
 DEFAULT_AVATAR = 2907476833071169  # PIN_DAYONE_NAME, icons_inventory_pin/mickey_hand_one
+# Starter talismans granted on account creation alongside DEFAULT_AVATAR.
+STARTER_PINS = (DEFAULT_AVATAR, 336250923477086, 7996236117020427)
 
 
 def fill_missing_avatar(gd: Gamedata, p: pb.Player) -> bool:
@@ -675,6 +677,9 @@ def new_player(gd: Gamedata, public_id: str, now: int, tz: str | None = None, vi
         p.item_inventory.add(id=ec["inventoryItem"], count=energy_cap(ec, p.level))
         p.energy_trackers.add(item_id=ec["inventoryItem"], last_generated_timestamp=now)
     fill_missing_avatar(gd, p)
+    for pin in STARTER_PINS:
+        if not any(i.id == pin and i.count > 0 for i in p.item_inventory):
+            inventory.grant_item(p, pin, 1)
     normalize_player(gd, p, now, tz, vip_forever, onboarded=False)
     return p
 
