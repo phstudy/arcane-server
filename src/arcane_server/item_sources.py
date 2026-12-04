@@ -199,10 +199,13 @@ def map_chest_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
 
 
 def tutorial_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
-    """The tutorial battle's rewards (once per account)."""
+    """The tutorial battle, tutorial quest (MAGICAL BEGINNINGS), and starting account avatar (once per account)."""
+    from arcane_server import game as game_mod
     from arcane_server import tutorial
 
     yield from _pairs("tutorial", tutorial.TUTORIAL_BATTLE_REWARDS, lo, hi)
+    yield from _pairs("tutorial", tutorial.TUTORIAL_ACTIVITY_REWARDS, lo, hi)
+    yield from _pairs("tutorial", ((game_mod.DEFAULT_AVATAR, 1),), lo, hi)
 
 
 # --- events -----------------------------------------------------------------------------------------------------------
@@ -507,6 +510,7 @@ def expeditions_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
             yield from _pairs("expeditions", items, begin, end, 1, rows, "club milestone")
         yield Grant("expeditions", ex.MILESTONE_ITEM, 1, 1, begin, end, 0, rows)
         t = max(t + 1, end)
+    yield Grant("expeditions", ex.DEFAULT_ENERGY_ITEM, 1, 1, lo, hi, 0, rows)
 
 
 def club_war_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
@@ -549,6 +553,7 @@ def arena_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
 
     order = [int(r["id"]) for r in sorted(game.gamedata.table("pvpRank"), key=lambda r: -int(r.get("minScore", 0)))]
     rows = (Row("arena"),)
+    yield Grant("arena", pvp.PVP_TROPHY, 0, 1, lo, hi, 1, rows, "rank")
     i = pvp.season_index(lo)
     while True:
         begin, end = pvp.season_bounds(i)
@@ -568,6 +573,7 @@ def koth_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
     from arcane_server.handlers import pvp
 
     yield from _ranked("koth", list(pvp.KOTH_PAYOUT), lo, hi, (hi - lo) // DAY + 1, (Row("koth"),))
+    yield Grant("koth", pvp.KOTH_TROPHY, 0, 1, lo, hi, 1, (Row("koth"),), "rank")
 
 
 def pvp_pack_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:

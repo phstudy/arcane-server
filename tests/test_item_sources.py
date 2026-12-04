@@ -145,6 +145,61 @@ def test_every_obtainable_unit_skin_has_a_source_within_two_years(server):
     assert not stale, f"SKIN_SOURCE_EXCEPTIONS entries that now have sources: {sorted(stale)}"
 
 
+NOT_PLAYER_OWNED_KEYS = frozenset({
+    "",
+    "DEPRECATED",
+    "UNIT_PROMO_MAT_PLACEHOLDER",
+    "ITEM_UNKNOWNITEM_NAME",
+    "DEMO_SEASON_XP_NAME",
+})
+
+
+def test_every_player_owned_inventory_item_has_a_source_within_two_years(server):
+    """Every player-owned gamedata inventoryItem (non-empty English nameKey, not deprecated/placeholder) has a grant
+    in item_sources over two years (or is craftable from granted items), or is listed in SOURCELESS_ITEMS with a
+    category and reason."""
+    from sourceless_items import SOURCELESS_ITEMS
+
+    game = server.server.app[GAME]
+    granted = {g.item for g in _two_years(game)}
+    items = {int(i["id"]): i for i in game.gamedata.table("inventoryItem")}
+    names = loc_text.english(game)
+
+    obtainable = set(granted)
+    changed = True
+    while changed:
+        changed = False
+        for iid, i in items.items():
+            if iid in obtainable:
+                continue
+            ing = (i.get("recipe") or {}).get("ingredients") or []
+            if ing and all(int(x["itemId"]) in obtainable for x in ing):
+                obtainable.add(iid)
+                changed = True
+
+    missing: dict[int, str] = {}
+    for iid, i in items.items():
+        if iid in obtainable:
+            continue
+        nk = i.get("nameKey", "")
+        en = names.get(nk, "")
+        if nk in NOT_PLAYER_OWNED_KEYS or not en:
+            continue
+        missing[iid] = f"{i.get('type')} {en} ({nk})"
+
+    unexpected = {k: v for k, v in missing.items() if k not in SOURCELESS_ITEMS}
+    stale = set(SOURCELESS_ITEMS) - set(missing)
+    assert not unexpected, (
+        "inventory items with no source in 2y — add the original's source to item_sources, or add the item to "
+        "tests/sourceless_items.py (SOURCELESS_ITEMS) with a category and reason:\n"
+        + "\n".join(f"  {k}: {v}" for k, v in sorted(unexpected.items()))
+    )
+    assert not stale, (
+        "SOURCELESS_ITEMS entries that now have a grant (remove stale exceptions from tests/sourceless_items.py):\n"
+        + "\n".join(f"  {k}: {SOURCELESS_ITEMS[k]}" for k in sorted(stale))
+    )
+
+
 def test_every_source_grants_real_items_with_find_rows(server):
     game = server.server.app[GAME]
     known = set(game.gamedata.by_id("inventoryItem")) | set(game.gamedata.by_id("unit"))
