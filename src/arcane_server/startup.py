@@ -94,7 +94,7 @@ def content_checks() -> tuple[Check, ...]:
         video_waves,
     )
     from arcane_server.handlers import (
-        campaign, club_quests, event_mail, events, expeditions, feature_mail, festivals, flash_gifts, gift_drops, inbox_store,
+        campaign, club_quests, club_war, event_mail, events, expeditions, feature_mail, festivals, flash_gifts, gift_drops, inbox_store,
         leaderboards, login_calendars, mystic_leap, passport, pvp, raid_milestones, raids, sorcery_surge,
         special_offers, stamps, summoner_showdown,
     )
@@ -144,6 +144,8 @@ def content_checks() -> tuple[Check, ...]:
               email_connect.content_problems),
         Check("news_i18n", "News page messages (news_i18n.MESSAGES) are incomplete", lambda g: news_i18n.problems()),
         Check("club_quests", "club quests (handlers/club_quests.py) reference missing content", club_quests.content_problems),
+        Check("club_war", "classic Club Conquest defenses (content/club_war/defense_templates.json) do not resolve",
+              lambda g: club_war.content_problems(g.gamedata)),
         Check("item_sources", "a reward system is not in the one list of item sources (item_sources.py)",
               item_sources.problems),
         Check("calendars_stamps", "login calendars / stamp cards (handlers/login_calendars.py, stamps.py) reference missing content",

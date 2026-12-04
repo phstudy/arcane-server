@@ -391,18 +391,29 @@ async def test_planned_defenses_on_every_node(seeded):
         placed = [x for x in mine if x["node"]]
         reserve = [x for x in mine if not x["node"]]
         assert len(placed) == 60 and reserve
-        assert min(x["power"] for x in placed if not cw.MUTATORS.get(int(nd[x["node"]]["battle"]))) >= \
-            max(x["power"] for x in reserve)
+        # classic line-ups go out first (mutator nodes: their category's; others: Sensational Six / Villains)
+        plain = [x for x in placed if not cw.MUTATORS.get(int(nd[x["node"]]["battle"])) and not cw.classic_of(x["units"])]
+        assert min(x["power"] for x in plain) >= max(x["power"] for x in reserve if not cw.classic_of(x["units"]))
         # front line (next to the other club) before the rear
         dist = cw._front_distance(st, d, team)
-        front = [x["power"] for x in placed if dist[x["node"]] == 1 and nd[x["node"]]["battle"] == cw.DEFAULT_BATTLE]
-        rear = [x["power"] for x in placed if dist[x["node"]] > 1 and nd[x["node"]]["battle"] == cw.DEFAULT_BATTLE]
+        front = [x["power"] for x in plain if dist[x["node"]] == 1 and nd[x["node"]]["battle"] == cw.DEFAULT_BATTLE]
+        rear = [x["power"] for x in plain if dist[x["node"]] > 1 and nd[x["node"]]["battle"] == cw.DEFAULT_BATTLE]
         assert front and rear and min(front) >= max(rear)
-        # mutator nodes get squads with characters of their category
+        # mutator nodes get their category's classic line-up (or squads with characters of their category);
+        # the other nodes the classic Sensational Six / Villains squads
         for nid, n in nd.items():
             cat = cw._mutator_category(game, n)
             if cat and st["nodes"][nid]["owner"] == team:
                 assert any(cw._category_count(game, x, cat) for x in cw.node_defenses(st, nid)), nid
+        # every kind of classic line-up some member fields gets a place
+        fielded = {cw.classic_of(x["units"]).key for x in mine if cw.classic_of(x["units"])}
+        classics = {cw.classic_of(x["units"]).key for x in placed if cw.classic_of(x["units"])}
+        assert fielded <= classics, fielded - classics
+        ordinary = [n for n in st["nodes"] if st["nodes"][n]["owner"] == team and not cw.is_home(nd[n])
+                    and not cw.MUTATORS.get(int(nd[n]["battle"]))]
+        assert all(sum(1 for x in cw.node_defenses(st, n) if cw._ordinary_classic(x)) <= cw.CLASSIC_PER_NODE
+                   for n in ordinary)
+
     # our club: the AI club mates defend, the user's own squads stay theirs to set
     assert all(clubs._is_ai(game, x["owner"]) for x in _ai_on_nodes(st, 1))
     assert not [x for x in st["defenses"].values() if x["owner"] == USER_ID]
@@ -828,3 +839,59 @@ def _assert_tiers_as_the_client_groups_them(tiers: pb.ClubWarTierRewardsResponse
 def test_power_tier_bounds():
     assert cw.power_tier(0) == 0 and cw.power_tier(499_999) == 0 and cw.power_tier(500_000) == 1
     assert cw.power_tier(3_000_000) == len(cw.POWER_TIERS) - 1 and cw.power_tier(2**40) == len(cw.POWER_TIERS) - 1
+
+
+def test_classic_line_ups_only_for_server_played_members(server):
+    """A server-played member who owns a classic line-up fields it (Sensational Six: Mickey, Donald, Minnie, Daisy,
+    Hercules); with classic off (a human's committed squads) the same roster gives strongest-first squads."""
+    from arcane_server.unit_stats import rules_for
+
+    game = _game(server)
+    rules = rules_for(game.gamedata)
+    six = next(t for t in cw.templates() if t.key == "SENSATIONAL_SIX")
+    others = [u for t in cw.templates() if t.key != "SENSATIONAL_SIX" for u in (*t.units, *t.subs) if u not in six.units]
+    p = pb.Player(id="CLASSIC1", level=60)
+    for i, uid in enumerate([*six.units, *dict.fromkeys(others)][:20]):
+        u = rules.new_unit(uid, rarity=7, level=60, gear_tier=8 if uid in six.units else 9)  # the six weaker
+        rules.refresh(u)
+        p.unit_inventory.append(u)
+    first = cw.member_squads(game, p, 4, classic=True)[0]
+    assert cw.classic_of([u.definition_id for u in first.units]).key == "SENSATIONAL_SIX"
+    plain = cw.member_squads(game, p, 4)[0]  # no classics: the saved (here: strongest) five first
+    strongest = sorted(p.unit_inventory, key=lambda u: (-u.power_rating, u.definition_id))[:5]
+    assert {u.definition_id for u in plain.units} == {u.definition_id for u in strongest}
+
+
+def test_stand_in_members_own_two_classic_line_ups(server, monkeypatch):
+    """A member without an account (a sheet-only name) is built with two classic line-ups whole, so it can field
+    them."""
+    from types import SimpleNamespace
+
+    game = _game(server)
+    monkeypatch.setattr(clubs, "member_profile", lambda g, pid: SimpleNamespace(username="Sheet Name", level=70,
+                                                                              avatar_id=0))
+    for pid in ("STANDIN1", "STANDIN2", "STANDIN3"):
+        p = cw._synth_player(game, pid)
+        owned = {u.definition_id for u in p.unit_inventory}
+        assert sum(1 for t in cw.templates() if set(t.units) <= owned) >= cw.SYNTH_CLASSICS, pid
+        assert any(cw.classic_of([u.definition_id for u in sq.units])
+                   for sq in cw.member_squads(game, p, 3, classic=True)), pid
+
+
+async def test_stronger_members_play_the_classics_more_often(client, server):
+    """About 8 in 10 server-played members field the classic line-ups, the stronger the more likely
+    (CLASSIC_CHANCE_WEAKEST .. CLASSIC_CHANCE_STRONGEST by rank); a member's draw is the same in every war; humans
+    never."""
+    game = _game(server)
+    ai = [m.public_id for c in clubs.all_club_ids(game) for m in clubs.club_members(game, c)
+          if clubs._is_ai(game, m.public_id)][:400]
+    assert len(ai) >= 100
+    rank = {pid: i / (len(ai) - 1) for i, pid in enumerate(ai)}
+    plays = {pid: cw.plays_classics(game, pid, rank[pid]) for pid in ai}
+    assert 0.7 < sum(plays.values()) / len(ai) < 0.86
+    weak, strong = ai[:len(ai) // 2], ai[len(ai) // 2:]
+    assert sum(plays[p] for p in strong) > sum(plays[p] for p in weak)
+    assert all(cw.plays_classics(game, pid, 1.0) for pid in ai if cw.plays_classics(game, pid, 0.0))  # monotone
+    assert not cw.plays_classics(game, client.public_id, 1.0)  # a human
+    assert cw._strength_ranks({"A": pb.Player(unit_inventory=[pb.Unit(power_rating=5)]),
+                               "B": pb.Player(unit_inventory=[pb.Unit(power_rating=9)]), "C": None}) == {"A": 0.0, "B": 1.0}

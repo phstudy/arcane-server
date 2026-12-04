@@ -75,7 +75,7 @@ from functools import cache
 from typing import TYPE_CHECKING, Any
 
 from arcane_server import battle_bootstrap as bb
-from arcane_server import clock, loc_text
+from arcane_server import clock, content_data, loc_text
 from arcane_server.handlers import clubs
 from arcane_server.handlers import pvp
 from arcane_server.inventory import grant_item
@@ -573,8 +573,99 @@ def _merge(game: Game, d: dict[str, Any], members: list[tuple[str, dict]], fill:
 # -------------------------------------------------------------------------------------
 
 
-def member_squads(game: Game, p: pb.Player, cap: int) -> list[pvp.Squad]:
-    """The defenses a member commits: their saved defense squad, then their next strongest five units, up to `cap`
+TEMPLATES = "club_war/defense_templates.json"
+CLASSIC_MIN_CORE = 3  # a classic line-up counts when the member owns this many of its five, subs filling the rest
+# The chance a server-played member fields the classic line-ups (else their strongest units): the weakest member of
+# a team CLASSIC_CHANCE_WEAKEST, the strongest CLASSIC_CHANCE_STRONGEST, in between by their rank in collection power
+# (about 8 in 10 on average); each member's draw is their own, the same in every war
+CLASSIC_CHANCE_WEAKEST, CLASSIC_CHANCE_STRONGEST = 0.6, 0.95
+
+
+def plays_classics(game: Game, pid: str, strength: float) -> bool:
+    """Whether server-played member `pid` fields the classic line-ups; `strength`: their rank in their team, 0 (the
+    weakest) to 1 (the strongest)."""
+    chance = CLASSIC_CHANCE_WEAKEST + (CLASSIC_CHANCE_STRONGEST - CLASSIC_CHANCE_WEAKEST) * min(1.0, max(0.0, strength))
+    return clubs._is_ai(game, pid) and clubs._rng("war-classic", pid).random() < chance
+
+
+def _strength_ranks(players: dict[str, pb.Player | None]) -> dict[str, float]:
+    """Each member's rank in collection power among `players`: 0 the weakest .. 1 the strongest."""
+    order = sorted((pid for pid, p in players.items() if p is not None),
+                   key=lambda pid: (sum(int(u.power_rating) for u in players[pid].unit_inventory), pid))
+    return {pid: i / max(1, len(order) - 1) for i, pid in enumerate(order)}
+
+
+@dataclass(frozen=True)
+class Template:
+    """A classic defense line-up (content/club_war/defense_templates.json): its five (`units`, fewer when the line-up
+    had four plus a free slot), the usual replacements (`subs`), and the unit category of the mutator node it suits
+    (None: an ordinary node)."""
+    key: str
+    units: tuple[int, ...]
+    subs: tuple[int, ...]
+    category: str | None
+
+
+@cache
+def templates() -> tuple[Template, ...]:
+    return tuple(Template(t["key"], tuple(t["units"]), tuple(t.get("subs", ())), t.get("category"))
+                 for t in content_data.doc(TEMPLATES)["templates"])
+
+
+def content_problems(gd: Any) -> list[str]:
+    """Startup check: every classic line-up's units are playable units, and a mutator line-up mostly has the
+    category of a mutator node (MUTATORS)."""
+    from arcane_server.game import playable_units
+
+    playable = {int(u["id"]): u for u in playable_units(gd)}
+    cat_ids = {r.get("nameKey"): int(r["id"]) for r in gd.table("unitCategory")}
+    mutator_cats = {m[1] for m in MUTATORS.values()}
+    out = []
+    for t in templates():
+        missing = [u for u in (*t.units, *t.subs) if u not in playable]
+        if missing:
+            out.append(f"{TEMPLATES} {t.key}: not playable units {missing}")
+        if not 4 <= len(t.units) <= pvp.SQUAD_SIZE:
+            out.append(f"{TEMPLATES} {t.key}: {len(t.units)} units (4 or 5)")
+        if t.category is not None:
+            if t.category not in mutator_cats:
+                out.append(f"{TEMPLATES} {t.key}: category {t.category} is no mutator node's")
+            elif sum(cat_ids[t.category] in playable.get(u, {}).get("categories", ()) for u in t.units) < len(t.units) - 1:
+                out.append(f"{TEMPLATES} {t.key}: fewer than {len(t.units) - 1} units of {t.category}")
+    return out
+
+
+def _classic(t: Template, owned: dict[int, pb.Unit], used: set[int]) -> list[pb.Unit] | None:
+    """`t` from a member's units: at least CLASSIC_MIN_CORE of its line-up, the rest from its subs (and, for a
+    four-unit line-up, a sub in the free slot); None when the member cannot field it."""
+    core = [owned[u] for u in t.units if u in owned and u not in used]
+    if len(core) < CLASSIC_MIN_CORE:
+        return None
+    subs = [owned[u] for u in t.subs if u in owned and u not in used and u not in t.units]
+    picked = (core + subs)[:pvp.SQUAD_SIZE]
+    return picked if len(picked) == pvp.SQUAD_SIZE else None
+
+
+def classic_of(units: list[int] | tuple[int, ...]) -> Template | None:
+    """The classic line-up a defense's units field (CLASSIC_MIN_CORE of its five), None for any other squad."""
+    have = set(units)
+    return next((t for t in templates() if len(have & set(t.units)) >= CLASSIC_MIN_CORE
+                 and have <= {*t.units, *t.subs}), None)
+
+
+CLASSIC_PER_NODE = 2  # classic squads an ordinary node gets before the strongest others
+
+
+def _ordinary_classic(x: dict) -> bool:
+    """A defense fielding a classic line-up meant for ordinary nodes (no mutator category)."""
+    t = classic_of(x["units"])
+    return t is not None and t.category is None
+
+
+def member_squads(game: Game, p: pb.Player, cap: int, classic: bool = False) -> list[pvp.Squad]:
+    """The defenses a member commits: (`classic`: a server-played member) every classic line-up they can field
+    (templates() order), then their saved defense squad (when its units are still free), then their next strongest
+    five units, up to `cap`
     squads; units and spells never repeat between them
     (measured on the device: a club's 444 squads of 47 members, no unit or spell used twice by one member). A
     squad gets the two strongest spells left (fewer when none are)."""
@@ -582,27 +673,36 @@ def member_squads(game: Game, p: pb.Player, cap: int) -> list[pvp.Squad]:
     known_u, known_s = gd.by_id("unit"), gd.by_id("spell")
     units = sorted((u for u in p.unit_inventory if u.definition_id in known_u), key=lambda u: (-u.power_rating, u.definition_id))
     spells = sorted((s for s in p.spell_inventory if s.definition_id in known_s), key=lambda s: (-s.power_rating, s.definition_id))
-    first = pvp.defense_squad(gd, p)
     out: list[pvp.Squad] = []
     used_u: set[int] = set()
     used_s: set[int] = set()
-    if len(first.units) == pvp.SQUAD_SIZE:
-        out.append(first)
-        used_u |= {u.definition_id for u in first.units}
-        used_s |= {s.definition_id for s in first.spells}
+
+    def add(picked: list[pb.Unit], sp: list[pb.Spell] | None = None, leader: int | None = None) -> None:
+        sp = [s for s in spells if s.definition_id not in used_s][:pvp.SPELLS] if sp is None else sp
+        used_u.update(u.definition_id for u in picked)
+        used_s.update(s.definition_id for s in sp)
+        out.append(pvp.Squad(picked, sp, picked[0].definition_id if leader is None else leader))
+
+    if classic:  # the classic line-ups first, in templates() order (the most common first)
+        owned = {u.definition_id: u for u in units}
+        for t in templates():
+            if len(out) < cap and (picked := _classic(t, owned, used_u)) is not None:
+                add(picked)
+    first = pvp.defense_squad(gd, p)
+    if (len(out) < cap and len(first.units) == pvp.SQUAD_SIZE
+            and not used_u & {u.definition_id for u in first.units}):
+        add(list(first.units), [s for s in first.spells if s.definition_id not in used_s], first.leader)
     while len(out) < cap:
         picked = [u for u in units if u.definition_id not in used_u][:pvp.SQUAD_SIZE]
         if len(picked) < pvp.SQUAD_SIZE:
             break
-        sp = [s for s in spells if s.definition_id not in used_s][:pvp.SPELLS]
-        used_u |= {u.definition_id for u in picked}
-        used_s |= {s.definition_id for s in sp}
-        out.append(pvp.Squad(picked, sp, picked[0].definition_id))
+        add(picked)
     return out
 
 
 SYNTH_RARITY, SYNTH_GEAR_TIER = 7, 8
 SYNTH_UNITS, SYNTH_SPELLS = 15, 4
+SYNTH_CLASSICS = 2  # classic line-ups (templates()) a stand-in member owns
 
 
 def war_player(game: Game, pid: str) -> pb.Player | None:
@@ -635,7 +735,12 @@ def _synth_player(game: Game, pid: str) -> pb.Player | None:
     units = sorted(int(u["id"]) for u in playable_units(gd))
     spells = sorted(int(s["id"]) for s in playable_spells(gd))
     out = pb.Player(id=pid, username=prof.username, level=level, avatar_id=prof.avatar_id)
-    for uid in rng.sample(units, min(SYNTH_UNITS, len(units))):
+    # two classic line-ups the stand-in owns whole (as real members did), the rest picked at random
+    picks: list[int] = []
+    for t in rng.sample(templates(), SYNTH_CLASSICS):
+        picks += [u for u in (*t.units, *t.subs[:pvp.SQUAD_SIZE - len(t.units)]) if u not in picks]
+    picks += rng.sample([u for u in units if u not in picks], max(0, SYNTH_UNITS - len(picks)))
+    for uid in picks:
         u = rules.new_unit(uid, rarity=SYNTH_RARITY, level=level, gear_tier=SYNTH_GEAR_TIER)
         rules.refresh(u)
         out.unit_inventory.append(u)
@@ -686,7 +791,8 @@ def _front_distance(st: dict, d: dict[str, Any], team: int) -> dict[str, int]:
 
 def _place(game: Game, st: dict, d: dict[str, Any], team: int, node_ids: list[str] | None = None) -> None:
     """Put `team`'s reserve AI squads on its open slots (non-home, not rebuilding nodes, maxDefenders each): mutator
-    nodes take the squads with the most units of their category, then the front line the strongest, dealt in turns
+    nodes take the classic line-up of their category, then the squads with the most units of their category; the other
+    nodes the classic Sensational Six / Villains squads first, then the strongest, the front line first, dealt in turns
     (measured on the device: strong squads spread over the nodes, weaker ones kept back), then the rest by
     distance from the front."""
     nd = nodes(d)
@@ -701,10 +807,18 @@ def _place(game: Game, st: dict, d: dict[str, Any], team: int, node_ids: list[st
                    and not x["dead"]), key=lambda x: (-int(x.get("power", 0)), x["id"]))
     total = sum(open_slots.values())
     cutoff = int(pool[total - 1].get("power", 0)) if len(pool) >= total else 0
+    cat_keys = {int(r["id"]): r.get("nameKey") for r in game.gamedata.table("unitCategory")}
     for nid in sorted(open_slots, key=_node_key):
         cat = _mutator_category(game, nd[nid])
         if cat is None:
             continue
+        # the classic line-up of the node's category first, whatever its power: players put their category squads on
+        # these towers
+        own = [x for x in pool if (t := classic_of(x["units"])) is not None and t.category == cat_keys.get(cat)]
+        for x in own[:open_slots[nid]]:
+            x["node"] = nid
+            pool.remove(x)
+            open_slots[nid] -= 1
         # a squad with k units of the node's category counts as power x (1 + MUTATOR_EDGE x k / 5) there
         fits = [(x, _category_count(game, x, cat)) for x in pool]
         fits = sorted(((x, k) for x, k in fits if k and int(x.get("power", 0)) * (1 + MUTATOR_EDGE * k / 5) >= cutoff),
@@ -713,8 +827,25 @@ def _place(game: Game, st: dict, d: dict[str, Any], team: int, node_ids: list[st
             x["node"] = nid
             pool.remove(x)
             open_slots[nid] -= 1
-    pool = pool[:sum(open_slots.values())]
     dist = _front_distance(st, d, team)
+    # ordinary nodes: up to CLASSIC_PER_NODE classic squads each (Sensational Six, Villains: the most common
+    # defenses), one of each line-up in turn, strongest first, front line first; the other slots by power below
+    classic = {}
+    for x in pool:
+        if _ordinary_classic(x):
+            classic.setdefault(classic_of(x["units"]).key, []).append(x)
+    kinds = sorted(classic)
+    for n in sorted((n for n, k in open_slots.items() if k > 0 and _mutator_category(game, nd[n]) is None),
+                    key=lambda n: (dist.get(n, 99), _node_key(n))):
+        for i in range(min(CLASSIC_PER_NODE, open_slots[n])):
+            for key in kinds[i % len(kinds):] + kinds[:i % len(kinds)] if kinds else ():
+                if classic[key]:
+                    x = classic[key].pop(0)
+                    x["node"] = n
+                    pool.remove(x)
+                    open_slots[n] -= 1
+                    break
+    pool = pool[:sum(open_slots.values())]
     order = sorted((n for n, k in open_slots.items() if k > 0), key=lambda n: (dist.get(n, 99), _node_key(n)))
     for hops in sorted({dist.get(n, 99) for n in order}):
         tier = [n for n in order if dist.get(n, 99) == hops]
@@ -755,9 +886,12 @@ def _plan(game: Game, st: dict, d: dict[str, Any]) -> None:
         else:
             regs = set(_per(st, "registered", team, []))
             ids = [p for p in parts if p in regs]
+        players = {pid: war_player(game, pid) for pid in ids}
+        ranks = _strength_ranks(players)
         for pid in ids:
-            p = war_player(game, pid)
-            for sq in member_squads(game, p, cap) if p is not None else ():
+            p = players[pid]
+            for sq in member_squads(game, p, cap, classic=plays_classics(game, pid, ranks.get(pid, 0.0))) \
+                    if p is not None else ():
                 x = _defense_record(pid, team, sq, ai=True)
                 st["defenses"][x["id"]] = x
         _place(game, st, d, team)
