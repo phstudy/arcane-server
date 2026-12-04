@@ -11,6 +11,7 @@ standard rules for a shared server.
 | `free_passport_passes` | `False` | `False` | every passholder season grants the Gold and Platinum passes; off: bought for gems in the store, also in multiplayer (passport, inbox_store) |
 | `free_packs_no_cooldown` | `False` | `False` | free packs never cool down; off: 24 h large / 4 h medium, ad pack 10 a day (inbox_store) |
 | `raid_attempts_refresh_s` | `600` | `0` | raid attempts, heroes, spells refill every N s; 0: at midnight in the club leader's time zone (raids.py) |
+| `heroic_daily_refresh` | `True` | `False` | a heroic raid tier's used heroes and spells come back at midnight in the club leader's time zone; off: never, as in the live game (raids.py) |
 | `server_played_friends` | `True` | `False` | server-played players are seeded as friends, accept, invite and send gifts (friends.py) |
 | `no_cooldowns` | `True` | `False` | no cooldown between event battles, KOTH attacks, club item requests, after a won raid tier; no 2 h KOTH defensive shield (events, pvp, clubs, raids) |
 | `skip_tutorial` | `False` | `False` | new accounts start with the tutorial already skipped, as after skip_tutorial (tutorial.py) |

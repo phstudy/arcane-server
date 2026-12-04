@@ -243,6 +243,7 @@ async def test_raid_exchange_buttons_open_the_raids_own_exchange(member, server)
 async def test_tier_definitions_match_the_original(member, server):
     """Per tier: gamedata battle restriction (stars/gear), cost, attempts, heroic rules, detail texts, published chests."""
     game = _game(server)
+    _original_heroic(game)  # the original's heroic tiers: heroes and spells never come back
     gd = game.gamedata
     assert raids.content_problems(gd) == []
     sched = await member.call("get_scheduled_raids", pb.GetScheduledRaidsRequest(), pb.GetScheduledRaidsResponse)
@@ -529,6 +530,7 @@ async def test_titans_heroic_needs_each_titan_last_on_tier_4(member, server):
     """RAID_REQUIREMENT_TITAN_HEROIC: tier 4 won with each of the 4 titans as the final one unlocks heroic; the
     lock text counts them. Heroic: 2 days, unlimited attempts, characters never refresh."""
     game = _game(server)
+    _original_heroic(game)  # this test checks the original's heroic rule: nothing ever comes back
     loc = _loc(game)
     _train_squad(member, game, rarity=7, gear_tier=7)
     finals, texts = [], []
@@ -708,6 +710,7 @@ async def test_jafar_tiers_match_the_game_texts(member, server):
     """RAID_JAFAR_RD_TK_* / RAID_JAFAR_TIER_*_SHORTDESC: stars (REQUIRED), minimum gear 9 on tier 5 and heroic, cost
     30k..100k, 5 daily attempts (heroic unlimited, 2 days, never refreshing), escape chance 100% -> 20%, heroic none."""
     game = _game(server)
+    _original_heroic(game)  # the original's heroic tiers: heroes and spells never come back
     loc = _loc(game)
     restrictions = game.gamedata.by_id("battleRestriction")
     sched = await member.call("get_scheduled_raids", pb.GetScheduledRaidsRequest(), pb.GetScheduledRaidsResponse)
@@ -1394,3 +1397,37 @@ async def test_a_forfeited_battle_gives_back_its_characters_and_spells(member, s
     assert quit_.raid_status.remaining_attempts == s.max_attempts - 1
     start = await member.call("raid_battle_start", req, pb.RaidBattleStartResponse)
     assert start.bootstrap_bytes
+
+
+def _original_heroic(game) -> None:
+    import dataclasses
+
+    game.settings = dataclasses.replace(game.settings, toggles=dataclasses.replace(
+        game.settings.toggles, heroic_daily_refresh=False))
+
+
+def test_heroic_heroes_and_spells_come_back_daily_in_single_player(server):
+    """Toggles.heroic_daily_refresh: a heroic tier's used heroes and spells come back at the club leader's midnight
+    (single-player), not every 10 minutes; with it off (multiplayer, the original) never."""
+    game = _game(server)
+    info = raids.RAIDS[raids.TITANS]
+    heroic = info.tiers - 1
+    assert info.spec(heroic).heroic and game.settings.toggles.heroic_daily_refresh
+    now = int(time.time())
+    st = {"tier": heroic, "attempt_id": "heroic-daily"}
+    ps = raids._player_state(game, "NOBODY01", info, st, now)
+    midnight = raids.next_refresh(game, now, None, daily=True)
+    assert ps["refresh"] == midnight and midnight > now + raids.ATTEMPTS_REFRESH_S
+    ps["units"], ps["spells"] = {"7": [False, 0.0]}, [3]
+    raids.save_player_state(game, "NOBODY01", info.id, ps)
+    assert raids._player_state(game, "NOBODY01", info, st, midnight - 1)["units"] == {"7": [False, 0.0]}
+    back = raids._player_state(game, "NOBODY01", info, st, midnight)
+    assert back["units"] == {} and back["spells"] == []
+    assert raids.definitions(game)[[d.id for d in raids.definitions(game)].index(info.id)].tiers[
+        heroic].unit_spell_refresh_interval_days == 1
+
+    _original_heroic(game)
+    st = {"tier": heroic, "attempt_id": "heroic-never"}
+    assert raids._player_state(game, "NOBODY01", info, st, now)["refresh"] == 0
+    assert raids.definitions(game)[[d.id for d in raids.definitions(game)].index(info.id)].tiers[
+        heroic].unit_spell_refresh_interval_days == 0

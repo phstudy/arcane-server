@@ -533,7 +533,7 @@ def tier_description(info: RaidInfo, tier: int, loc: dict[str, str]) -> list[pb.
     return out
 
 
-def raid_definition(gd: Any, info: RaidInfo, loc: dict[str, str]) -> pb.RaidDefinition:
+def raid_definition(gd: Any, info: RaidInfo, loc: dict[str, str], heroic_refresh: bool = False) -> pb.RaidDefinition:
     """The raid screen's RAID EXCHANGE button opens the store on shipment `shipment_tab_id` (nothing when 0). Its RAID
     STORE button opens the store tab `store_tab_deep_link` and shows only when that is not 0: the server content has
     no raid store tab (the exchange tab only holds the exchanges and shows empty when deep-linked), so it is 0."""
@@ -552,7 +552,7 @@ def raid_definition(gd: Any, info: RaidInfo, loc: dict[str, str]) -> pb.RaidDefi
         tier = d.tiers.add(
             short_description=f"RAID_{k}_TIER_{label}_SHORTDESC", recommended_description=f"RAID_{k}_TIER_{label}_RECOMMENDED",
             preview_asset=info.banner, start_cost_id=info.ticket, start_cost_count=info.spec(t).start_cost,
-            duration_days=info.spec(t).duration_days, unit_spell_refresh_interval_days=0 if info.spec(t).heroic else 1,
+            duration_days=info.spec(t).duration_days, unit_spell_refresh_interval_days=0 if info.spec(t).heroic and not heroic_refresh else 1,
             forfeit_raid_allowed=True,
             forfeit_raid_refund_amount=info.spec(t).start_cost * FORFEIT_REFUND_PERCENT // 100,
             battle_restriction=info.spec(t).battle_restriction,
@@ -608,13 +608,14 @@ def exchange_templates(gd: Any) -> dict[int, pb.Shipment]:
 def definitions(game: Game) -> tuple[pb.RaidDefinition, ...]:
     """Every raid's definition; texts the definitions pick (phase_sections) are looked up in the English file (the
     keys are the same in every language)."""
-    return _definitions(game.gamedata, str(game.content.localization_path("English")))
+    return _definitions(game.gamedata, str(game.content.localization_path("English")),
+                        game.settings.toggles.heroic_daily_refresh)
 
 
 @cache
-def _definitions(gd: Any, english: str) -> tuple[pb.RaidDefinition, ...]:
+def _definitions(gd: Any, english: str, heroic_refresh: bool = False) -> tuple[pb.RaidDefinition, ...]:
     loc = _localization(english)
-    return tuple(raid_definition(gd, i, loc) for i in sorted(RAIDS.values(), key=lambda r: r.sort_order))
+    return tuple(raid_definition(gd, i, loc, heroic_refresh) for i in sorted(RAIDS.values(), key=lambda r: r.sort_order))
 
 
 # =====================================================================================
@@ -1095,27 +1096,29 @@ def max_attempts(info: RaidInfo, tier: int) -> int:
     return info.spec(tier).attempts if 0 <= tier < info.tiers else MAX_ATTEMPTS
 
 
-def next_refresh(game: Game, now: int, club_id: str | None = None) -> int:
+def next_refresh(game: Game, now: int, club_id: str | None = None, daily: bool = False) -> int:
     """When raid attempts, used heroes and spells refill next (config.Toggles.raid_attempts_refresh_s): every N
-    seconds, or (0, the live game's daily reset) at midnight of the club leader's timezone."""
+    seconds, or (0, the live game's daily reset) at midnight of the club leader's timezone. `daily`: that midnight
+    whatever the setting (a heroic tier with Toggles.heroic_daily_refresh)."""
     period = game.settings.toggles.raid_attempts_refresh_s
-    if period > 0:
+    if period > 0 and not daily:
         return now + period
     leader = clubs.club_leader(game, club_id) if club_id else None
     return local_day(now, game.timezone(leader))[1] if leader else day_end(now)
 
 
 def player_state(game: Game, player_id: str, raid_id: int, attempt_id: str, now: int,
-                 attempts: int = MAX_ATTEMPTS, refreshes: bool = True, club_id: str | None = None) -> dict[str, Any]:
+                 attempts: int = MAX_ATTEMPTS, refreshes: bool = True, club_id: str | None = None,
+                 daily: bool = False) -> dict[str, Any]:
     """The player's attempts left, used spells and used characters ({definition id: [alive, health]}) in raid
-    attempt `attempt_id`. Everything refreshes at `next_refresh` after the last refresh unless `refreshes` is
-    False (heroic: refresh = 0, nothing ever refreshes)."""
+    attempt `attempt_id`. Everything refreshes at `next_refresh` (`daily`: at the club leader's midnight) after the
+    last refresh unless `refreshes` is False (a heroic tier in the live game: refresh = 0, nothing ever refreshes)."""
     ps = clubs.kv_get_json(game, player_id, _club_key(raid_id), None) or {}
     if ps.get("attempt_id") != attempt_id:
         ps = {"attempt_id": attempt_id, "remaining": attempts, "spells": [], "units": {},
-              "refresh": next_refresh(game, now, club_id) if refreshes else 0}
+              "refresh": next_refresh(game, now, club_id, daily) if refreshes else 0}
     elif refreshes and ps.get("refresh", 0) <= now:
-        ps.update(remaining=attempts, refresh=next_refresh(game, now, club_id), spells=[], units={})
+        ps.update(remaining=attempts, refresh=next_refresh(game, now, club_id, daily), spells=[], units={})
     ps.setdefault("units", {})
     return ps
 
@@ -1124,8 +1127,10 @@ def _player_state(game: Game, player_id: str, info: RaidInfo, st: dict[str, Any]
                   attempt_id: str | None = None, club_id: str | None = None) -> dict[str, Any]:
     tier = st["tier"]
     heroic = 0 <= tier < info.tiers and info.spec(tier).heroic
+    heroic_refresh = game.settings.toggles.heroic_daily_refresh
     return player_state(game, player_id, info.id, st["attempt_id"] if attempt_id is None else attempt_id, now,
-                        max_attempts(info, tier), refreshes=not heroic, club_id=club_id)
+                        max_attempts(info, tier), refreshes=not heroic or heroic_refresh, club_id=club_id,
+                        daily=heroic)
 
 
 def save_player_state(game: Game, player_id: str, raid_id: int, ps: dict[str, Any]) -> None:
