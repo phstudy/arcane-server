@@ -116,6 +116,35 @@ def test_every_obtainable_character_can_reach_7_stars_within_two_years(server):
     assert not stale, f"SEVEN_STAR_EXCEPTIONS entries that now reach 7 stars: {sorted(stale)}"
 
 
+# Obtainable UNIT_SKIN items attached to playable units that have no grant in two years (empty: all 44 are covered;
+# 3 other UNIT_SKIN inventoryItem rows have empty nameKey and belong to no unit).
+SKIN_SOURCE_EXCEPTIONS: dict[int, str] = {}
+
+
+def test_every_obtainable_unit_skin_has_a_source_within_two_years(server):
+    """Every UNIT_SKIN attached to an obtainable character has at least one grant within two years."""
+    game = server.server.app[GAME]
+    by_item = defaultdict(list)
+    for g in _two_years(game):
+        by_item[g.item].append(g)
+    items = game.gamedata.by_id("inventoryItem")
+    names = loc_text.english(game)
+    missing: dict[int, str] = {}
+    for u in playable_units(game.gamedata):
+        for sk in u.get("skins") or ():
+            sid = int(sk.get("skinItemId", 0))
+            if not sid or sid not in items:
+                continue
+            if not by_item.get(sid):
+                nk = items[sid].get("nameKey", "")
+                missing[sid] = names.get(nk, nk or str(sid))
+    unexpected = {k: v for k, v in missing.items() if k not in SKIN_SOURCE_EXCEPTIONS}
+    stale = set(SKIN_SOURCE_EXCEPTIONS) - set(missing)
+    assert not unexpected, "obtainable skins with no source in 2y:\n" + "\n".join(
+        f"  {k}: {v}" for k, v in sorted(unexpected.items()))
+    assert not stale, f"SKIN_SOURCE_EXCEPTIONS entries that now have sources: {sorted(stale)}"
+
+
 def test_every_source_grants_real_items_with_find_rows(server):
     game = server.server.app[GAME]
     known = set(game.gamedata.by_id("inventoryItem")) | set(game.gamedata.by_id("unit"))

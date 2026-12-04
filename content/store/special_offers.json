@@ -36918,6 +36918,3985 @@
     "special_offer_popup_frequency_s": 259200,
     "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
    }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_SULLEYOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000001",
+    "name_key": "STORE_ITEM_SPECIAL_SULLEYOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_SULLEYOUTFIT_NAME",
+    "main_image": "store_special_offer_sulley_outfit/special_offer_sulley_outfit",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_sulley_outfit/char_2x_sulley_outfit",
+    "item_counts": [
+     {
+      "item_id": "8640047493374189",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6101345012959364",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "6101345012959364",
+     "8640047493374189",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_sulley_outfit/special_offer_sulley_outfit",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE",
+    "subtitle_key": "STORE_ITEM_MINC_SULLEY_OUTFIT_DESC"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_GOOFYDISCOOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000002",
+    "name_key": "STORE_ITEM_SPECIAL_GOOFYDISCOOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_GOOFYDISCOOUTFIT_NAME",
+    "main_image": "store_special_offer_disco_goofy/special_offer_disco_goofy",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_disco_goofy/char_2x_disco_goofy",
+    "item_counts": [
+     {
+      "item_id": "5916507052331749",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6771931139673476",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "6771931139673476",
+     "5916507052331749",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_disco_goofy/special_offer_disco_goofy",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_MERLINBERMUDAOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000003",
+    "name_key": "STORE_ITEM_SPECIAL_MERLINBERMUDAOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_MERLINBERMUDAOUTFIT_NAME",
+    "main_image": "store_special_offer_bermuda_merlin/special_offer_bermuda_merlin",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_bermuda_merlin/char_2x_bermuda_merlin",
+    "item_counts": [
+     {
+      "item_id": "8394962427910704",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "246048371277276",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "246048371277276",
+     "8394962427910704",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_bermuda_merlin/special_offer_bermuda_merlin",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_CLASSIC_MRINCREDIBLEOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000004",
+    "name_key": "STORE_ITEM_SPECIAL_CLASSIC_MRINCREDIBLEOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_CLASSIC_MRINCREDIBLEOUTFIT_NAME",
+    "main_image": "store_char_2x_mr_incredible_classic/char_2x_mr_incredible_classic",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_mr_incredible_classic/char_2x_mr_incredible_classic",
+    "item_counts": [
+     {
+      "item_id": "3876675989385936",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "2827294071974016",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "2827294071974016",
+     "3876675989385936",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_char_2x_mr_incredible_classic/char_2x_mr_incredible_classic",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_CLASSIC_MRSINCREDIBLEOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000005",
+    "name_key": "STORE_ITEM_SPECIAL_CLASSIC_MRSINCREDIBLEOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_CLASSIC_MRSINCREDIBLEOUTFIT_NAME",
+    "main_image": "store_char_2x_elastigirl_classic/char_2x_elastigirl_classic",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_elastigirl_classic/char_2x_elastigirl_classic",
+    "item_counts": [
+     {
+      "item_id": "3495050861657105",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6696535727273376",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "6696535727273376",
+     "3495050861657105",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_char_2x_elastigirl_classic/char_2x_elastigirl_classic",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_COBRABUBBLESOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000006",
+    "name_key": "STORE_ITEM_SPECIAL_COBRABUBBLESOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_COBRABUBBLESOUTFIT_NAME",
+    "main_image": "store_char_2x_cobra_bubbles_hawaiian/char_2x_cobra_bubbles_hawaiian",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_cobra_bubbles_hawaiian/char_2x_cobra_bubbles_hawaiian",
+    "item_counts": [
+     {
+      "item_id": "2428735792041426",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1016986121328974",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "1016986121328974",
+     "2428735792041426",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_char_2x_cobra_bubbles_hawaiian/char_2x_cobra_bubbles_hawaiian",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_MRSINCREDIBLEOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000007",
+    "name_key": "STORE_ITEM_SPECIAL_MRSINCREDIBLEOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_MRSINCREDIBLEOUTFIT_NAME",
+    "main_image": "store_special_offer_mrs_incredible_greysuit/special_offer_mrs_incredible_greysuit",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_mrs_incredible_greysuit/char_2x_mrs_incredible_greysuit",
+    "item_counts": [
+     {
+      "item_id": "3495050861657105",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "776609943495311",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "776609943495311",
+     "3495050861657105",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_mrs_incredible_greysuit/special_offer_mrs_incredible_greysuit",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_QUASIMODOFOOLOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000008",
+    "name_key": "STORE_ITEM_SPECIAL_QUASIMODOFOOLOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_QUASIMODOFOOLOUTFIT_NAME",
+    "main_image": "store_special_offer_outfit_quasimodo/special_offer_outfit_quasimodo",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_quasimodo_outfit/char_2x_quasimodo_outfit",
+    "item_counts": [
+     {
+      "item_id": "539157663816371",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "834370596560058",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "834370596560058",
+     "539157663816371",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_outfit_quasimodo/special_offer_outfit_quasimodo",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_KRONKOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000009",
+    "name_key": "STORE_ITEM_SPECIAL_KRONKOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_KRONKOUTFIT_NAME",
+    "main_image": "store_special_offer_kronk_lab_coat/special_offer_kronk_lab_coat",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_kronk_labcoat/char_2x_kronk_labcoat",
+    "item_counts": [
+     {
+      "item_id": "8560905659388620",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "2366416918821583",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "2366416918821583",
+     "8560905659388620",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_kronk_lab_coat/special_offer_kronk_lab_coat",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_LABCOATYZMAOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000010",
+    "name_key": "STORE_ITEM_SPECIAL_LABCOATYZMAOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_LC_LAB_COAT_YZMA_STICKER",
+    "main_image": "store_special_offer_yzma_skin/special_offer_yzma_skin",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_yzma_labcoat/char_2x_yzma_labcoat",
+    "item_counts": [
+     {
+      "item_id": "8380785602867301",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3407703099084803",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "3407703099084803",
+     "8380785602867301",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_yzma_skin/special_offer_yzma_skin",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE",
+    "subtitle_key": "STORE_ITEM_LC_LAB_COAT_YZMA_SUBTITLE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_TIANAOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000011",
+    "name_key": "STORE_ITEM_SPECIAL_TIANAOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_TIANAOUTFIT_NAME",
+    "main_image": "store_special_offer_tiana_ceo/special_offer_tiana_ceo",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_tiana_ceo/char_2x_tiana_ceo",
+    "item_counts": [
+     {
+      "item_id": "3225585259900553",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "899972152401630",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "899972152401630",
+     "3225585259900553",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_tiana_ceo/special_offer_tiana_ceo",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_SANTAJACKOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000012",
+    "name_key": "STORE_ITEM_SPECIAL_SANTAJACKOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_LC_SANTA_JACK_STICKER",
+    "main_image": "store_special_offer_jack_skellington_skin/special_offer_jack_skellington_skin",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_special_offer_jack_skellington_skin/special_offer_jack_skellington_skin",
+    "item_counts": [
+     {
+      "item_id": "1054913936530539",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "337982516632250",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "337982516632250",
+     "1054913936530539",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_jack_skellington_skin/special_offer_jack_skellington_skin",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE",
+    "subtitle_key": "STORE_ITEM_LC_SANTA_JACK_SUBTITLE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_SHARKMAUIOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000013",
+    "name_key": "STORE_ITEM_SPECIAL_SHARKMAUIOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_SHARKMAUIOUTFIT_NAME",
+    "main_image": "store_char_2x_shark_maui/char_2x_shark_maui",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_shark_maui/char_2x_shark_maui",
+    "item_counts": [
+     {
+      "item_id": "7783817140035183",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "130190567838733",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "130190567838733",
+     "7783817140035183",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_char_2x_shark_maui/char_2x_shark_maui",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_SNOWWHITEOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000014",
+    "name_key": "STORE_ITEM_SPECIAL_SNOWWHITEOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_SNOWWHITEOUTFIT_NAME",
+    "main_image": "store_special_offer_snow_white_castle/special_offer_snow_white_castle",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_snow_white_castle/char_2x_snow_white_castle",
+    "item_counts": [
+     {
+      "item_id": "8681587026052863",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1959441481975552",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "1959441481975552",
+     "8681587026052863",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_snow_white_castle/special_offer_snow_white_castle",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "OUTFIT_JASMINE_DSA_UNIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000015",
+    "name_key": "OUTFIT_JASMINE_DSA_UNIT_NAME",
+    "sticker_key": "OUTFIT_JASMINE_DSA_UNIT_NAME",
+    "main_image": "store_special_offer_dsaanniversary_jasmine/special_offer_dsaanniversary_jasmine",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_skin_2x_dsaanniverary_jasmine/skin_2x_dsaanniverary_jasmine",
+    "item_counts": [
+     {
+      "item_id": "629555636552897",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6171914969631682",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "6171914969631682",
+     "629555636552897",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_dsaanniversary_jasmine/special_offer_dsaanniversary_jasmine",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "OUTFIT_MERIDA_DSA_UNIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000016",
+    "name_key": "OUTFIT_MERIDA_DSA_UNIT_NAME",
+    "sticker_key": "OUTFIT_MERIDA_DSA_UNIT_NAME",
+    "main_image": "store_char_2x_outfit_dsa_merida_calendar/char_2x_outfit_dsa_merida_calendar",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_outfit_dsa_merida_calendar/char_2x_outfit_dsa_merida_calendar",
+    "item_counts": [
+     {
+      "item_id": "2910263815821737",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1706072622560520",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "1706072622560520",
+     "2910263815821737",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_char_2x_outfit_dsa_merida_calendar/char_2x_outfit_dsa_merida_calendar",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "SORCERERSARENAMICKEY_UNIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000017",
+    "name_key": "SORCERERSARENAMICKEY_UNIT_NAME",
+    "sticker_key": "SORCERERSARENAMICKEY_UNIT_NAME",
+    "main_image": "store_special_offer_maleficent_dsa_mickey/special_offer_maleficent_dsa_mickey",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_special_offer_maleficent_dsa_mickey/special_offer_maleficent_dsa_mickey",
+    "item_counts": [
+     {
+      "item_id": "69",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "4822342859084907",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "4822342859084907",
+     "69",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_maleficent_dsa_mickey/special_offer_maleficent_dsa_mickey",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "OUTFIT_SYNDROME_DSA_UNIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000018",
+    "name_key": "OUTFIT_SYNDROME_DSA_UNIT_NAME",
+    "sticker_key": "OUTFIT_SYNDROME_DSA_UNIT_NAME",
+    "main_image": "store_char_2x_syndrome_dsa_anniversary/char_2x_syndrome_dsa_anniversary",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_syndrome_dsa_anniversary/char_2x_syndrome_dsa_anniversary",
+    "item_counts": [
+     {
+      "item_id": "2324481078875843",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "7010875925351183",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "7010875925351183",
+     "2324481078875843",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_char_2x_syndrome_dsa_anniversary/char_2x_syndrome_dsa_anniversary",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_ROBINHOODOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000019",
+    "name_key": "STORE_ITEM_SPECIAL_ROBINHOODOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_ROBINHOODOUTFIT_NAME",
+    "main_image": "store_special_offer_stork_robin_hood/special_offer_stork_robin_hood",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_stork_robin_hood/char_2x_stork_robin_hood",
+    "item_counts": [
+     {
+      "item_id": "7907029139353530",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6162303053281304",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "6162303053281304",
+     "7907029139353530",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_stork_robin_hood/special_offer_stork_robin_hood",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "OUTFIT_SCROOGE_SWIMSUIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000020",
+    "name_key": "OUTFIT_SCROOGE_SWIMSUIT_NAME",
+    "sticker_key": "OUTFIT_SCROOGE_SWIMSUIT_NAME",
+    "main_image": "store_special_offer_s6_scrooge/special_offer_s6_scrooge",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_special_offer_s6_scrooge/special_offer_s6_scrooge",
+    "item_counts": [
+     {
+      "item_id": "3912684228307645",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "4703288315842382",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "4703288315842382",
+     "3912684228307645",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_s6_scrooge/special_offer_s6_scrooge",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_VACATIONGENIEOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000021",
+    "name_key": "STORE_ITEM_SPECIAL_VACATIONGENIEOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_VACATIONGENIEOUTFIT_NAME",
+    "main_image": "store_special_offer_vacation_genie/special_offer_vacation_genie",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_vacation_genie/char_2x_vacation_genie",
+    "item_counts": [
+     {
+      "item_id": "4871798268110196",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6623514956389172",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "6623514956389172",
+     "4871798268110196",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_vacation_genie/special_offer_vacation_genie",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_VAMPIRESTITCHOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000022",
+    "name_key": "STORE_ITEM_SPECIAL_VAMPIRESTITCHOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_VAMPIRESTITCHOUTFIT_NAME",
+    "main_image": "store_special_offer_vampire_stitch/special_offer_vampire_stitch",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_vampire_stitch/char_2x_vampire_stitch",
+    "item_counts": [
+     {
+      "item_id": "7719657140735213",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1734716601541760",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "1734716601541760",
+     "7719657140735213",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_vampire_stitch/special_offer_vampire_stitch",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE",
+    "subtitle_key": "STORE_ITEM_SPECIAL_STITCHDAY_VAMPIRE_OUTFIT_DESC"
+   }
+  },
+  {
+   "key": "OUTFIT_MICKEY_MOUSE_DISNEYWORLD_UNIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000023",
+    "name_key": "OUTFIT_MICKEY_MOUSE_DISNEYWORLD_UNIT_NAME",
+    "sticker_key": "OUTFIT_MICKEY_MOUSE_DISNEYWORLD_UNIT_NAME",
+    "main_image": "store_special_offer_disneyworld_mickey/special_offer_disneyworld_mickey",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_special_offer_disneyworld_mickey/special_offer_disneyworld_mickey",
+    "item_counts": [
+     {
+      "item_id": "5613827024296247",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6062058351250918",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "6062058351250918",
+     "5613827024296247",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_disneyworld_mickey/special_offer_disneyworld_mickey",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "OUTFIT_MINNIE_MOUSE_DISNEYWORLD_UNIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000024",
+    "name_key": "OUTFIT_MINNIE_MOUSE_DISNEYWORLD_UNIT_NAME",
+    "sticker_key": "OUTFIT_MINNIE_MOUSE_DISNEYWORLD_UNIT_NAME",
+    "main_image": "store_special_offer_disneyworld_minnie/special_offer_disneyworld_minnie",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_special_offer_disneyworld_minnie/special_offer_disneyworld_minnie",
+    "item_counts": [
+     {
+      "item_id": "5225332957039417",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6277767844698512",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "6277767844698512",
+     "5225332957039417",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_disneyworld_minnie/special_offer_disneyworld_minnie",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_CALHOUNOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000025",
+    "name_key": "STORE_ITEM_SPECIAL_CALHOUNOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_CALHOUNOUTFIT_NAME",
+    "main_image": "store_char_2x_calhoun_wedding/char_2x_calhoun_wedding",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_calhoun_wedding/char_2x_calhoun_wedding",
+    "item_counts": [
+     {
+      "item_id": "996449903919935",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1463305566066865",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "1463305566066865",
+     "996449903919935",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_char_2x_calhoun_wedding/char_2x_calhoun_wedding",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_WEDDINGDAYGASTONOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000026",
+    "name_key": "STORE_ITEM_SPECIAL_WEDDINGDAYGASTONOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_LC_WEDDING_GASTON_STICKER",
+    "main_image": "store_special_offer_gaston_skin/special_offer_gaston_skin",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_gaston_skin/char_2x_gaston_skin",
+    "item_counts": [
+     {
+      "item_id": "5634738734696864",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5018643075589150",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "5018643075589150",
+     "5634738734696864",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_gaston_skin/special_offer_gaston_skin",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE",
+    "subtitle_key": "STORE_ITEM_LC_WEDDING_GASTON_SUBTITLE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_YOUNGRAYAOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000027",
+    "name_key": "STORE_ITEM_SPECIAL_YOUNGRAYAOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_SPECIAL_YOUNGRAYAOUTFIT_NAME",
+    "main_image": "store_special_offer_adventure_raya_skin/special_offer_adventure_raya_skin",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_raya_skin/char_2x_raya_skin",
+    "item_counts": [
+     {
+      "item_id": "2893110270377989",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6070536878357354",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "6070536878357354",
+     "2893110270377989",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_adventure_raya_skin/special_offer_adventure_raya_skin",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_SPECIAL_FLOURESCENTOOGIEOUTFIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000028",
+    "name_key": "STORE_ITEM_SPECIAL_FLOURESCENTOOGIEOUTFIT_NAME",
+    "sticker_key": "STORE_ITEM_LC_FLUORESCENT_OOGIE_STICKER",
+    "main_image": "store_special_offer_oogie_skin/special_offer_oogie_skin",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_char_2x_oogie_skin/char_2x_oogie_skin",
+    "item_counts": [
+     {
+      "item_id": "4653996445097808",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1497312333591946",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "1497312333591946",
+     "4653996445097808",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_oogie_skin/special_offer_oogie_skin",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE",
+    "subtitle_key": "STORE_ITEM_LC_FLUORESCENT_OOGIE_SUBTITLE"
+   }
+  },
+  {
+   "key": "OUTFIT_HADES_DSA_UNIT_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000029",
+    "name_key": "OUTFIT_HADES_DSA_UNIT_NAME",
+    "sticker_key": "OUTFIT_HADES_DSA_UNIT_NAME",
+    "main_image": "store_2x_character_dsa_hades/2x_character_dsa_hades",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "box_back_asset": "store_2x_character_dsa_hades/2x_character_dsa_hades",
+    "item_counts": [
+     {
+      "item_id": "2827184494720053",
+      "count_min": 20,
+      "count_max": 20,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 200,
+      "count_max": 200,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6291390382388483",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6344519489203639",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1949330146132045",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3179470540328821",
+      "count_min": 2,
+      "count_max": 2,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5800404643593210",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "8331552497003191",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "5274591237803763",
+      "count_min": 1,
+      "count_max": 1,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 100000,
+      "count_max": 100000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 10000,
+      "count_max": 10000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "161988159679003",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "161988159679003",
+     "2827184494720053",
+     "6490301028561825",
+     "31",
+     "13",
+     "133",
+     "3883066061505188",
+     "6344519489203639",
+     "8331552497003191",
+     "5274591237803763",
+     "1949330146132045",
+     "5800404643593210",
+     "6291390382388483",
+     "3179470540328821",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_2x_character_dsa_hades/2x_character_dsa_hades",
+    "special_offer_popup_frequency_s": 259200,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
   }
  ]
 }
