@@ -86,3 +86,20 @@ def test_the_scan_catches_provenance():
     assert len(out) == 8, out  # (the docs path: a banned word and a path)
     assert _problems_in("n", "grand_2021-07", name=True) and _problems_in("n", "wiki_grand", name=True)
     assert not _problems_in("n", "STORE_TAB_NAME_RESOURCES") and not _problems_in("n", "icons_raids/ursula_raid_chest")
+
+
+# content/live/*.json are single-line empty templates; store/chest_contents.json is pre-existing indent=2.
+COMPACT_JSON = frozenset({"live/achievements.json", "live/carousel.json", "live/event_store_tabs.json",
+                          "live/info_events.json", "live/pvp_takeovers.json"})
+INDENT2_JSON = frozenset({"store/chest_contents.json"})
+
+
+@pytest.mark.parametrize("rel", sorted(p.relative_to(content_data.CONTENT).as_posix()
+                                       for p in content_data.CONTENT.rglob("*.json")))
+def test_canonical_json_formatting(rel):
+    """Content JSON uses canonical serialization (indent=1, ensure_ascii=False, trailing newline) so edits produce
+    minimal diffs instead of rewriting whole files."""
+    raw = (content_data.CONTENT / rel).read_text(encoding="utf-8")
+    indent = None if rel in COMPACT_JSON else 2 if rel in INDENT2_JSON else 1
+    expected = json.dumps(json.loads(raw), indent=indent, ensure_ascii=False) + "\n"
+    assert raw == expected, f"content/{rel} is not in canonical JSON format (indent={indent}, ensure_ascii=False)"
