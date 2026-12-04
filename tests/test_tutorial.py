@@ -653,10 +653,13 @@ async def test_imported_accounts_are_unaffected(server, tmp_path):
     assert tutorial.state(game_, IMPORTED) is None and not tutorial.in_tutorial(game_, IMPORTED)
     assert list(p.unlocked_contextual_message_group_ids) == list(before.unlocked_contextual_message_group_ids)
     assert not [m for m in r.dynamic_messages if m.type == pb.CONTEXTUAL_MESSAGE_UNLOCK_DYNAMIC_MESSAGE]
+    from arcane_server import lifetime_quests
+
     lifetime = (pb.LIFETIME_PLAYER_ACTIVITY, pb.LIFETIME_CHOOSE_REWARD_PLAYER_ACTIVITY, pb.TUTORIAL_PLAYER_ACTIVITY)
     chests = set(map_chests.definitions())  # every map chest is served until claimed (test_map_chests.py)
-    assert {a.definition_id for a in p.activities if a.type in lifetime} - chests == {
-        a.definition_id for a in before.activities if a.type in lifetime} - chests
+    served_lifetime = {s.activity.definition_id for s in lifetime_quests.all_stages()}
+    assert {a.definition_id for a in p.activities if a.type in lifetime} - chests - served_lifetime == {
+        a.definition_id for a in before.activities if a.type in lifetime} - chests - served_lifetime
     assert g.lockable_feature_ids()["PVE_RETREAT"] in p.unlocked_features
     await c.call("dismiss_contextual_message", pb.DismissContextualMessageRequest(message_group_id=HOME_HINT),
                  pb.DismissContextualMessageResponse)

@@ -105,3 +105,31 @@ async def test_event_counted_lifetime_line_carries_progress_across_stages(client
 def test_an_achievement_of_an_unknown_kind_is_a_startup_problem(server, monkeypatch):
     fill(monkeypatch, achievements=[dict(ACH, kind="no_such_kind")])
     assert any("no_such_kind" in p for p in inbox_store.achievement_problems())
+
+
+async def test_imported_account_continues_from_existing_lifetime_stages(client):
+    from arcane_server.rpc import Session
+
+    game = client.http.server.app[GAME]
+    session = Session(client.public_id, game)
+    # Seed the player with mid-line lifetime stages as an imported account would have (Lv 70 at 68/70, Arena Master).
+    level_line = next(ln for ln in lifetime_quests.lines() if ln.name == "reach_player_level")
+    pvp_line = next(ln for ln in lifetime_quests.lines() if ln.name == "pvp_league")
+    lv70 = pb.PlayerActivity()
+    lv70.CopyFrom(level_line.stages[-1].activity)
+    lv70.current_value = 68
+    master = pb.PlayerActivity()
+    master.CopyFrom(pvp_line.stages[12].activity)
+    session.player.level = 68
+    session.player.activities.extend([lv70, master])
+    session.save()
+
+    inbox_store.refresh_daily_activities(session)
+
+    got_lv70 = _by_id(game, client.public_id, lv70.definition_id)
+    assert got_lv70 is not None and got_lv70.current_value == 68 and got_lv70.required_value == 70
+    assert _by_id(game, client.public_id, master.definition_id) is not None
+    for earlier in level_line.stages[:-1]:
+        assert _by_id(game, client.public_id, earlier.activity.definition_id) is None
+    for earlier in pvp_line.stages[:12]:
+        assert _by_id(game, client.public_id, earlier.activity.definition_id) is None

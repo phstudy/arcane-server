@@ -628,38 +628,59 @@ def refresh_daily_activities(session: Session) -> bool:
 
 def _hand_out_achievements(session: Session, push: bool = False) -> None:
     """Hand out unclaimed built-in lifetime quests (one active stage per line, content/home/lifetime_quests.json) and
-    operator achievements (content/live/achievements.json), and refresh state-derived progress."""
+    operator achievements (content/live/achievements.json), and refresh state-derived progress.
+
+    If the player already holds a stage of a line (e.g. an imported account), earlier stages of that line are
+    recorded as claimed and progress continues from that stage without re-offering earlier stages."""
     from arcane_server import lifetime_quests, live_content
 
     state = _load_state(session.game, session.public_id)
     claimed = set(state.get("lifetime_claimed", []))
-    counts = state.get("lifetime_counts", {})
+    counts = dict(state.get("lifetime_counts", {}))
     by_id = {a.definition_id: a for a in session.player.activities if a.type == pb.LIFETIME_PLAYER_ACTIVITY}
+    by_desc = {(a.name, a.description): a for a in session.player.activities if a.type == pb.LIFETIME_PLAYER_ACTIVITY}
     changed = False
+    state_changed = False
 
     for ln in lifetime_quests.lines():
+        existing_idx = None
+        existing = None
+        for idx, s in enumerate(ln.stages):
+            found = by_id.get(s.activity.definition_id) or by_desc.get((s.activity.name, s.activity.description))
+            if found is not None:
+                existing_idx = idx
+                existing = found
+                break
+        if existing is not None and existing_idx is not None:
+            earlier = {s.activity.definition_id for s in ln.stages[:existing_idx]}
+            if not earlier <= claimed:
+                claimed |= earlier
+                state_changed = True
+            if ln.kind in lifetime_quests.STATE_KINDS:
+                val = lifetime_quests.state_value(session, ln.stages[existing_idx]) or 0
+                if val > existing.current_value:
+                    existing.current_value = val
+                    changed = True
+                    if push:
+                        _push_activity(session, existing)
+            elif existing.current_value > int(counts.get(ln.kind, 0)):
+                counts[ln.kind] = int(existing.current_value)
+                state_changed = True
+            continue
+
         stage = next((s for s in ln.stages if s.activity.definition_id not in claimed), None)
         if stage is None:
             continue
         val = (lifetime_quests.state_value(session, stage) or 0) if stage.kind in lifetime_quests.STATE_KINDS else int(
             counts.get(stage.kind, 0))
-        did = stage.activity.definition_id
-        if did in by_id:
-            a = by_id[did]
-            if val > a.current_value:
-                a.current_value = val
-                changed = True
-                if push:
-                    _push_activity(session, a)
-        else:
-            a = pb.PlayerActivity()
-            a.CopyFrom(stage.activity)
-            a.current_value = val
-            session.player.activities.append(a)
-            by_id[did] = a
-            changed = True
-            if push:
-                _push_activity(session, a)
+        a = pb.PlayerActivity()
+        a.CopyFrom(stage.activity)
+        a.current_value = val
+        session.player.activities.append(a)
+        by_id[a.definition_id] = a
+        changed = True
+        if push:
+            _push_activity(session, a)
 
     for _, a in live_content.achievements():
         if a.definition_id not in by_id and a.definition_id not in claimed:
@@ -671,6 +692,10 @@ def _hand_out_achievements(session: Session, push: bool = False) -> None:
             if push:
                 _push_activity(session, copy)
 
+    if state_changed:
+        state["lifetime_claimed"] = sorted(claimed)
+        state["lifetime_counts"] = counts
+        _save_state(session.game, session.public_id, state)
     if changed:
         session.save()
 
