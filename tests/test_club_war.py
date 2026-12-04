@@ -880,8 +880,7 @@ def test_stand_in_members_own_two_classic_line_ups(server, monkeypatch):
 
 async def test_stronger_members_play_the_classics_more_often(client, server):
     """About 8 in 10 server-played members field the classic line-ups, the stronger the more likely
-    (CLASSIC_CHANCE_WEAKEST .. CLASSIC_CHANCE_STRONGEST by rank); a member's draw is the same in every war; humans
-    never."""
+    (CLASSIC_CHANCE_WEAKEST .. CLASSIC_CHANCE_STRONGEST by rank), drawn again for every war; humans never."""
     game = _game(server)
     ai = [m.public_id for c in clubs.all_club_ids(game) for m in clubs.club_members(game, c)
           if clubs._is_ai(game, m.public_id)][:400]
@@ -892,6 +891,9 @@ async def test_stronger_members_play_the_classics_more_often(client, server):
     weak, strong = ai[:len(ai) // 2], ai[len(ai) // 2:]
     assert sum(plays[p] for p in strong) > sum(plays[p] for p in weak)
     assert all(cw.plays_classics(game, pid, 1.0) for pid in ai if cw.plays_classics(game, pid, 0.0))  # monotone
+    # the same war: the same draw; the next war: drawn again
+    assert [cw.plays_classics(game, p, rank[p], 4) for p in ai] == [cw.plays_classics(game, p, rank[p], 4) for p in ai]
+    assert [cw.plays_classics(game, p, rank[p], 4) for p in ai] != [cw.plays_classics(game, p, rank[p], 5) for p in ai]
     assert not cw.plays_classics(game, client.public_id, 1.0)  # a human
     assert cw._strength_ranks({"A": pb.Player(unit_inventory=[pb.Unit(power_rating=5)]),
                                "B": pb.Player(unit_inventory=[pb.Unit(power_rating=9)]), "C": None}) == {"A": 0.0, "B": 1.0}
@@ -926,3 +928,24 @@ async def test_own_defenses_carry_over_to_the_next_war(member, server):
     await _end_and_reopen(member, game)
     st = cw._load(game, HOME_CLUB)
     assert not [x for x in st["defenses"].values() if x["owner"] == USER_ID]
+
+
+def test_classic_line_ups_vary_from_war_to_war(server):
+    """The order a member fields their classic line-ups in is drawn for each war: with characters shared between
+    line-ups (Hercules: Sensational Six and Mythical) the squads differ from one war to the next."""
+    from arcane_server.unit_stats import rules_for
+
+    game = _game(server)
+    rules = rules_for(game.gamedata)
+    p = pb.Player(id="CLASSIC2", level=60)
+    for uid in dict.fromkeys(u for t in cw.templates() for u in (*t.units, *t.subs)):
+        u = rules.new_unit(uid, rarity=7, level=60, gear_tier=8)
+        rules.refresh(u)
+        p.unit_inventory.append(u)
+
+    def squads(serial):
+        rng = clubs._rng("war-line-ups", serial, p.id)
+        return [sorted(u.definition_id for u in s.units) for s in cw.member_squads(game, p, 6, classic=True, rng=rng)]
+
+    assert squads(1) == squads(1)
+    assert len({str(squads(n)) for n in range(1, 9)}) > 1

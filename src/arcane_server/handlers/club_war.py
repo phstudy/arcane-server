@@ -577,15 +577,15 @@ TEMPLATES = "club_war/defense_templates.json"
 CLASSIC_MIN_CORE = 3  # a classic line-up counts when the member owns this many of its five, subs filling the rest
 # The chance a server-played member fields the classic line-ups (else their strongest units): the weakest member of
 # a team CLASSIC_CHANCE_WEAKEST, the strongest CLASSIC_CHANCE_STRONGEST, in between by their rank in collection power
-# (about 8 in 10 on average); each member's draw is their own, the same in every war
+# (about 8 in 10 on average); drawn again for every war (fixed within one)
 CLASSIC_CHANCE_WEAKEST, CLASSIC_CHANCE_STRONGEST = 0.6, 0.95
 
 
-def plays_classics(game: Game, pid: str, strength: float) -> bool:
-    """Whether server-played member `pid` fields the classic line-ups; `strength`: their rank in their team, 0 (the
-    weakest) to 1 (the strongest)."""
+def plays_classics(game: Game, pid: str, strength: float, serial: int = 0) -> bool:
+    """Whether server-played member `pid` fields the classic line-ups in war `serial`; `strength`: their rank in their
+    team, 0 (the weakest) to 1 (the strongest)."""
     chance = CLASSIC_CHANCE_WEAKEST + (CLASSIC_CHANCE_STRONGEST - CLASSIC_CHANCE_WEAKEST) * min(1.0, max(0.0, strength))
-    return clubs._is_ai(game, pid) and clubs._rng("war-classic", pid).random() < chance
+    return clubs._is_ai(game, pid) and clubs._rng("war-classic", serial, pid).random() < chance
 
 
 def _strength_ranks(players: dict[str, pb.Player | None]) -> dict[str, float]:
@@ -662,9 +662,10 @@ def _ordinary_classic(x: dict) -> bool:
     return t is not None and t.category is None
 
 
-def member_squads(game: Game, p: pb.Player, cap: int, classic: bool = False) -> list[pvp.Squad]:
+def member_squads(game: Game, p: pb.Player, cap: int, classic: bool = False,
+                  rng: random.Random | None = None) -> list[pvp.Squad]:
     """The defenses a member commits: (`classic`: a server-played member) every classic line-up they can field
-    (templates() order), then their saved defense squad (when its units are still free), then their next strongest
+    (templates() order, shuffled by `rng`: a war's own, so line-ups sharing a character come out differently), then their saved defense squad (when its units are still free), then their next strongest
     five units, up to `cap`
     squads; units and spells never repeat between them
     (measured on the device: a club's 444 squads of 47 members, no unit or spell used twice by one member). A
@@ -683,9 +684,12 @@ def member_squads(game: Game, p: pb.Player, cap: int, classic: bool = False) -> 
         used_s.update(s.definition_id for s in sp)
         out.append(pvp.Squad(picked, sp, picked[0].definition_id if leader is None else leader))
 
-    if classic:  # the classic line-ups first, in templates() order (the most common first)
+    if classic:  # the classic line-ups first
         owned = {u.definition_id: u for u in units}
-        for t in templates():
+        order = list(templates())
+        if rng is not None:
+            rng.shuffle(order)
+        for t in order:
             if len(out) < cap and (picked := _classic(t, owned, used_u)) is not None:
                 add(picked)
     first = pvp.defense_squad(gd, p)
@@ -921,7 +925,9 @@ def _plan(game: Game, st: dict, d: dict[str, Any]) -> None:
         ranks = _strength_ranks(players)
         for pid in ids:
             p = players[pid]
-            for sq in member_squads(game, p, cap, classic=plays_classics(game, pid, ranks.get(pid, 0.0))) \
+            serial = st.get("serial", 0)
+            for sq in member_squads(game, p, cap, classic=plays_classics(game, pid, ranks.get(pid, 0.0), serial),
+                                    rng=clubs._rng("war-line-ups", serial, pid)) \
                     if p is not None else ():
                 x = _defense_record(pid, team, sq, ai=True)
                 st["defenses"][x["id"]] = x
