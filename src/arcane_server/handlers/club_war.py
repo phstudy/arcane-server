@@ -749,6 +749,37 @@ def _synth_player(game: Game, pid: str) -> pb.Player | None:
     return out
 
 
+def _kept_defenses(st: dict, team: int) -> list[dict]:
+    """The human members' defenses of a war that ended (Toggles.club_war_keep_defenses), to commit again in the next."""
+    return [{"owner": x["owner"], "units": list(x["units"]), "spells": list(x["spells"]), "leader": x["leader"],
+             "node": x["node"]} for x in st["defenses"].values() if x["team"] == team and not x.get("ai")]
+
+
+def _restore_kept(game: Game, st: dict, d: dict[str, Any], club_id: str, team: int) -> None:
+    """The kept defenses of the last war (st["kept"]) committed for `team` again, each on the node it held when that
+    node is the team's and has room (else in the reserve), before the server-played members fill the rest. A squad
+    whose owner left the club or no longer has its units is dropped."""
+    if not st.get("kept") or team != team_of(st, club_id):
+        return
+    nd = nodes(d)
+    for k in st.pop("kept"):
+        m = clubs.membership(game, k["owner"])
+        if m is None or m.club_id != club_id or game.db.account_by_public_id(k["owner"]) is None:
+            continue
+        try:
+            sq = pvp.attack_squad(game.gamedata, game.player(k["owner"]), k["units"], k["spells"], k["leader"])
+        except RpcError:
+            continue
+        if len(sq.units) != pvp.SQUAD_SIZE:
+            continue
+        x = _defense_record(k["owner"], team, sq)
+        n = k.get("node", "")
+        if (n in st["nodes"] and st["nodes"][n]["owner"] == team and not is_home(nd[n])
+                and len(node_defenses(st, n)) < int(nd[n].get("maxDefenders", 5))):
+            x["node"] = n
+        st["defenses"][x["id"]] = x
+
+
 def _defense_record(owner: str, team: int, sq: pvp.Squad, ai: bool = False) -> dict:
     return {"id": str(uuid.uuid4()), "owner": owner, "team": team, "units": [u.definition_id for u in sq.units],
             "spells": [s.definition_id for s in sq.spells], "leader": sq.leader, "node": "", "dead": False,
@@ -894,13 +925,16 @@ def _plan(game: Game, st: dict, d: dict[str, Any]) -> None:
                     if p is not None else ():
                 x = _defense_record(pid, team, sq, ai=True)
                 st["defenses"][x["id"]] = x
+        _restore_kept(game, st, d, cid, team)
         _place(game, st, d, team)
     st["planned"] = True
 
 
-def _new_war(game: Game, club_id: str, now: int, serial: int, registered: list[str]) -> dict:
+def _new_war(game: Game, club_id: str, now: int, serial: int, registered: list[str],
+             kept: list[dict] | tuple = ()) -> dict:
     """The club's war of the current schedule slot (single-player: one starting now in BATTLE), the club = team 1,
-    with a provisional server-played opponent until matchmaking (the client lists the war's clubs in every phase)."""
+    with a provisional server-played opponent until matchmaking (the client lists the war's clubs in every phase);
+    `kept`: the club's own defenses of the last war, committed again when this one is planned (_restore_kept)."""
     d = war_def(game)
     types, offs = phases(d)
     teams = teams_of(d)
@@ -922,6 +956,8 @@ def _new_war(game: Game, club_id: str, now: int, serial: int, registered: list[s
         "prev_rewards": {}, "round": first_battle, "matched": False, "planned": False, "won_at": 0, "announced": -1,
         "news": [],
     }
+    if kept:
+        st["kept"] = list(kept)
     if not _human_opponents(game):
         _ensure_planned(game, st, d, now)
     return st
@@ -957,9 +993,10 @@ def war_state(game: Game, club_id: str, pid: str, now: int) -> tuple[dict, int]:
         team = team_of(st, club_id)
         _save_doc(game, st)
         old_rewards = _per(st, "rewards", team)
+        kept = _kept_defenses(st, team) if game.settings.toggles.club_war_keep_defenses else []
         stays = _opener(game, pid) if pid in _per(st, "registered", team, []) else []
         regs = list(dict.fromkeys(_members_registered(game, club_id) + stays))
-        st = _new_war(game, club_id, now, st["serial"] + 1, regs)  # with the definition configured now
+        st = _new_war(game, club_id, now, st["serial"] + 1, regs, kept)  # with the definition configured now
         d = war_def(game, st)
         if old_rewards:
             st["prev_rewards"] = {"1": old_rewards}

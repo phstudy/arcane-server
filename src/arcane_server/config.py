@@ -57,6 +57,9 @@ class Toggles:
         False, False, "free packs never cool down; off: 24 h large / 4 h medium, ad pack 10 a day (inbox_store)")
     raid_attempts_refresh_s: int = _toggle(
         600, 0, "raid attempts, heroes, spells refill every N s; 0: at midnight in the club leader's time zone (raids.py)")
+    club_war_keep_defenses: bool = _toggle(
+        True, False, "a Club Conquest's own defenses carry over to the next war, on the nodes they held; off (original): "
+        "set up again for every war (club_war)")
     heroic_daily_refresh: bool = _toggle(
         True, False, "a heroic raid tier's used heroes and spells come back at midnight in the club leader's time zone; "
         "off (original): never (raids.py)")

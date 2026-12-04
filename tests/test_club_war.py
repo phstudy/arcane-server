@@ -895,3 +895,34 @@ async def test_stronger_members_play_the_classics_more_often(client, server):
     assert not cw.plays_classics(game, client.public_id, 1.0)  # a human
     assert cw._strength_ranks({"A": pb.Player(unit_inventory=[pb.Unit(power_rating=5)]),
                                "B": pb.Player(unit_inventory=[pb.Unit(power_rating=9)]), "C": None}) == {"A": 0.0, "B": 1.0}
+
+async def _end_and_reopen(member, game) -> None:
+    st = cw._load(game, HOME_CLUB)
+    st["start"] -= cw.phases(cw.war_def(game))[1][-1]
+    cw._save(game, HOME_CLUB, st)
+    await member.call("club_war", pb.ClubWarRequest(), pb.ClubWarResponse)
+
+
+async def test_own_defenses_carry_over_to_the_next_war(member, server):
+    """Toggles.club_war_keep_defenses (single-player): the player's defenses of a war that ended are committed again
+    in the next one, on the nodes they held; the original (off) starts every war without them."""
+    import dataclasses
+
+    game = _game(server)
+    await member.call("club_war", pb.ClubWarRequest(), pb.ClubWarResponse)
+    units, spells = _squad(game, USER_ID)
+    await member.call("club_war_set_defense", pb.ClubWarSetDefenseRequest(
+        gd_node_id="A1", unit_ids=units, spell_ids=spells, leader_unit_id=units[0]), pb.ClubWarSetDefenseResponse)
+    old = cw._load(game, HOME_CLUB)["war_id"]
+    await _end_and_reopen(member, game)
+    st = cw._load(game, HOME_CLUB)
+    assert st["war_id"] != old
+    mine = [x for x in st["defenses"].values() if x["owner"] == USER_ID]
+    assert [(sorted(x["units"]), x["node"], x["ai"]) for x in mine] == [(sorted(units), "A1", False)]
+    assert len(cw.node_defenses(st, "A1")) == 5  # the server-played members fill the rest
+
+    game.settings = dataclasses.replace(game.settings, toggles=dataclasses.replace(
+        game.settings.toggles, club_war_keep_defenses=False))
+    await _end_and_reopen(member, game)
+    st = cw._load(game, HOME_CLUB)
+    assert not [x for x in st["defenses"].values() if x["owner"] == USER_ID]
