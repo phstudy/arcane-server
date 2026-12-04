@@ -1592,6 +1592,12 @@ def _reset_donations(game: Game, player: pb.Player, now: int) -> None:
         player.club_item_donations_reset_timestamp = day_end(now)
 
 
+def item_request_lifespan_s(game: Game) -> int:
+    """How long a club item request stays open and blocks the next request: constants.clubItemRequestLifespanHours (7 h)."""
+    hours = int(game.gamedata.single("constants").get("clubItemRequestLifespanHours") or 0)
+    return hours * 3600 if hours > 0 else ITEM_REQUEST_LIFESPAN_S
+
+
 @rpc("request_club_item", pb.RequestClubItemRequest)
 async def request_club_item(session: Session, req: pb.RequestClubItemRequest) -> pb.RequestClubItemResponse:
     ctx = club_view(session)
@@ -1599,14 +1605,13 @@ async def request_club_item(session: Session, req: pb.RequestClubItemRequest) ->
     idef = game.gamedata.by_id("inventoryItem").get(req.item_id)
     if idef is None or not idef.get("canBeDonated"):
         raise RpcError(pb.BAD_REQUEST, f"item {req.item_id} can't be requested")
-    if not game.settings.toggles.no_cooldowns and player.next_club_item_request_timestamp > now:
+    if player.next_club_item_request_timestamp > now:
         raise RpcError(pb.BAD_REQUEST, "item request on cooldown")
     r = ctx.club.item_requests.add(id=uuid.uuid4().bytes, item_id=req.item_id, donation_capacity=ITEM_REQUEST_CAPACITY,
                                    owner=member_profile(game, player.id, ctx.club, ctx.member.role), created=now,
-                                   expiry=now + ITEM_REQUEST_LIFESPAN_S, telemetry_ref_id=now)
+                                   expiry=now + item_request_lifespan_s(game), telemetry_ref_id=now)
     save_club(game, ctx.club)
-    # toggle no_cooldowns: no wait before the next request; off: until this one expires
-    player.next_club_item_request_timestamp = 0 if game.settings.toggles.no_cooldowns else r.expiry
+    player.next_club_item_request_timestamp = r.expiry
     session.save()
     return pb.RequestClubItemResponse(request=r, next_club_item_request_timestamp=player.next_club_item_request_timestamp)
 

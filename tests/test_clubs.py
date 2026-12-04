@@ -129,7 +129,7 @@ async def test_donations_support_and_chat(member, server, monkeypatch):
     # own item request: AI members donate over time, delivered by mail when full
     item = r.item_id
     req = await member.call("request_club_item", pb.RequestClubItemRequest(item_id=item), pb.RequestClubItemResponse)
-    assert req.request.owner.id == USER_ID and req.next_club_item_request_timestamp == 0  # no wait between requests
+    assert req.request.owner.id == USER_ID and req.next_club_item_request_timestamp == req.request.expiry
     # support request: fulfilled by another member after a delay
     sup = await member.call("request_club_support", pb.RequestClubSupportRequest(
         support_request_type=pb.CLUB_SUPPORT_REQUEST_PVE_ENERGY), pb.RequestClubSupportResponse)
@@ -695,3 +695,37 @@ async def test_a_story_event_gets_one_attempt_from_club_support(member, server, 
     again = await member.call_raw("request_club_support", pb.RequestClubSupportRequest(
         support_request_type=pb.CLUB_SUPPORT_REQUEST_SCHEDULED_EVENT_ATTEMPT))
     assert again.response_code == pb.BAD_REQUEST  # once a day (gamedata clubSupport maxRequestPerDay 1)
+
+
+async def test_club_item_request_cooldown(member, server, monkeypatch):
+    """Asking the club for a gear material (e.g. from the Gear Enchanting item popup's REQUEST button) starts the
+    7-hour cooldown (constants.clubItemRequestLifespanHours) even in single-player/offline: RequestClubItemResponse,
+    Player.next_club_item_request_timestamp, and HomeClubDonationsResponse all carry the future timestamp so the
+    client greys out REQUEST and shows the countdown; a second request before expiry is refused; after expiry it works."""
+    game = _game(server)
+    assert game.settings.toggles.no_cooldowns is True  # single-player / offline profile
+    now = [day_start(clubs.now_s()) + 12 * 3600]
+    monkeypatch.setattr(clubs, "now_s", lambda: now[0])
+    lifespan = int(game.gamedata.single("constants")["clubItemRequestLifespanHours"]) * 3600
+    assert lifespan == 7 * 3600
+    item_id = next(int(i["id"]) for i in game.gamedata.table("inventoryItem") if i.get("canBeDonated"))
+
+    res = await member.call("request_club_item", pb.RequestClubItemRequest(item_id=item_id), pb.RequestClubItemResponse)
+    expected = now[0] + lifespan
+    assert res.request.owner.id == USER_ID and res.request.item_id == item_id
+    assert res.request.expiry == expected
+    assert res.next_club_item_request_timestamp == expected
+    assert game.player(USER_ID).next_club_item_request_timestamp == expected
+    home = await member.call("home_club_donations", pb.HomeClubDonationsRequest(), pb.HomeClubDonationsResponse)
+    assert home.next_item_request_timestamp == expected
+
+    # Before the cooldown expires, another request is refused
+    now[0] += lifespan - 1
+    refused = await member.call_raw("request_club_item", pb.RequestClubItemRequest(item_id=item_id))
+    assert refused.response_code == pb.BAD_REQUEST
+
+    # Once the cooldown expires, a new request succeeds and sets a fresh 7-hour cooldown
+    now[0] += 1
+    res2 = await member.call("request_club_item", pb.RequestClubItemRequest(item_id=item_id), pb.RequestClubItemResponse)
+    assert res2.next_club_item_request_timestamp == now[0] + lifespan
+    assert game.player(USER_ID).next_club_item_request_timestamp == now[0] + lifespan

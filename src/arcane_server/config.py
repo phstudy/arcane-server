@@ -66,8 +66,8 @@ class Toggles:
     server_played_friends: bool = _toggle(
         True, False, "server-played players are seeded as friends, accept, invite and send gifts (friends.py)")
     no_cooldowns: bool = _toggle(
-        True, False, "no cooldown between event battles, KOTH attacks, club item requests, after a won raid tier; no "
-        "2 h KOTH defensive shield (events, pvp, clubs, raids)")
+        True, False, "no cooldown between event battles, KOTH attacks, after a won raid tier; no "
+        "2 h KOTH defensive shield (events, pvp, raids)")
     skip_tutorial: bool = _toggle(
         False, False, "new accounts start with the tutorial already skipped, as after skip_tutorial (tutorial.py)")
     server_played_club_members: bool = _toggle(
