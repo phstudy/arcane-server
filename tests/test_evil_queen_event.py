@@ -4,7 +4,6 @@ rewards, the Huntsman token pools, enemies, mutators and mail."""
 
 from __future__ import annotations
 
-import time
 
 import pytest
 

@@ -5,7 +5,6 @@ once per run. (Groups rebuilt with their mail have their own test next to the ev
 
 from __future__ import annotations
 
-import time
 
 import pytest
 

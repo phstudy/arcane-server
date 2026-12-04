@@ -179,7 +179,6 @@ async def test_request_and_invite_only_clubs_respect_policy(client, server):
 async def test_ai_clubmates_reply_in_english_and_support_custom_backend(client, server):
     """Player chat in club channel triggers an asynchronous English reply from an AI clubmate; custom ChatBackend
     is used when installed and falls back cleanly when it returns None."""
-    game = _game(server)
     created = await client.call("create_club", pb.CreateClubRequest(
         name="Chatty Club", settings=pb.ClubSettings(invite_policy=pb.OPEN_INVITE_POLICY)),
         pb.CreateClubResponse)
@@ -270,7 +269,6 @@ async def test_rate_limits_and_task_cap_prevent_spam(client, server, monkeypatch
 async def test_club_can_fill_all_the_way_to_max_roster(client, server, monkeypatch):
     """Over time a player's club recruits up to MAX_ROSTER (50), transferring non-leader AI from pure-AI clubs
     if free agents run short, without ever generating extra AI players."""
-    game = _game(server)
     base_now = clubs.now_s()
     monkeypatch.setattr(clubs, "now_s", lambda: base_now)
 
