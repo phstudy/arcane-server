@@ -605,7 +605,7 @@ async def art(request: web.Request) -> web.Response:
     data = await asyncio.get_running_loop().run_in_executor(None, news_art.image, request.app[GAME], image_id)
     if data is None:
         raise web.HTTPNotFound()
-    return web.Response(body=data, content_type="image/webp", headers={"Cache-Control": "public, max-age=604800"})
+    return web.Response(body=data, content_type=news_art.content_type(data), headers={"Cache-Control": "public, max-age=604800"})
 
 
 def setup(app: web.Application) -> None:

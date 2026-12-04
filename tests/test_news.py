@@ -503,3 +503,48 @@ def test_art_cache_writes_from_several_processes_at_once(tmp_path):
     data = target.read_bytes()
     assert len(data) in sizes and data == bytes([len(data) % 256]) * len(data)
     assert [p.name for p in target.parent.iterdir()] == ["texture.webp"]  # no temporary files left
+
+
+async def test_offline_phone_extracts_news_art_without_unitypy(client, tmp_path, monkeypatch):
+    """The Android offline runtime has lz4 + stdlib only (no UnityPy, no Pillow) and no pre-extracted art cache.
+    The News page must still render <img> tags and serve valid images for every texture format and bundle version."""
+    import builtins
+
+    g = game(client)
+    monkeypatch.setattr(news_art, "art_dir", lambda _s: tmp_path / "news_art")
+    monkeypatch.setattr(news_art, "_SIZES", {})
+    monkeypatch.setattr(news_art, "_MISSING", set())
+
+    real_import = builtins.__import__
+
+    def no_unitypy_or_pil(name, *args, **kwargs):
+        if name == "UnityPy" or name.startswith("UnityPy.") or name == "PIL" or name.startswith("PIL."):
+            raise ImportError(f"blocked in phone simulation: {name}")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_unitypy_or_pil)
+
+    # Page renders images and /news/art serves them (200)
+    r = await client.http.get("/news/english")
+    html = await r.text()
+    assert r.status == 200
+    imgs = re.findall(r'<img [^>]*src="(/news/art/[^"]+)"', html)
+    assert len(imgs) >= 10, "phone without UnityPy/Pillow got no <img> tags on /news/english"
+
+    # Both ETC2_RGBA8 (47), ETC_RGB4 (34), and Unity 2019.4 (v21, no m_PlatformBlob) + 2020.3 (v22) extract cleanly
+    samples = (
+        "store_special_offer_chunk/special_offer_chunk",          # 2048x1024 ETC2_RGBA8 (v22)
+        "raids_ursula/raid_banner",                               # 2048x1024 ETC_RGB4 (v22)
+        "icons_scheduled_events_event_villaintines/villaintines_event_meta_qoh",  # Unity 2019.4 (v21)
+    )
+    for image_id in samples:
+        resp = await client.http.get(f"{news.ART_PATH}/{image_id}.webp")
+        body = await resp.read()
+        assert resp.status == 200, image_id
+        assert resp.headers["Content-Type"].startswith("image/png")
+        assert body[:8] == b"\x89PNG\r\n\x1a\n" and len(body) > 500
+        dims = news_art.size(g, image_id)
+        assert dims is not None
+        w, h = dims
+        aspect = news_art.FAMILIES[news_art.family(image_id)].aspect
+        assert abs(w / aspect - h) <= 1 and abs(h * aspect - w) <= max(1, aspect), (image_id, w, h)
