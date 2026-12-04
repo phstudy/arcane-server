@@ -93,10 +93,10 @@ FAMILIES: dict[str, Family] = {
     # 1875.7 x 652.
     "store_special_offer": Family("store: special offer card", (1875.7, 652),
                                   ("special_offer", "mystic_leap"), (r"store_special_[a-z0-9_-]+/[A-Za-z0-9_-]+",)),
-    # Festival chests and pouches in their PACKS store tab (item_size MEDIUM): the medium store card's main image,
-    # 650 x 709.
-    "store_medium": Family("store: medium pack card", (650, 709), ("festival",),
-                           (r"store_(chest|pouch)_[a-z0-9_]+/[A-Za-z0-9_]+",)),
+    # Festival chests/pouches and medium-card special offers (outfit & talisman packs): the medium store card's main
+    # image, 650 x 709.
+    "store_medium": Family("store: medium pack card", (650, 709), ("festival", "special_offer"),
+                           (r"store_(chest|pouch|char_2x|2x_character)_[a-z0-9_]+/[A-Za-z0-9_]+",)),
 }
 _PATTERNS = [(name, re.compile(rx)) for name, f in FAMILIES.items() for rx in f.ids]
 
