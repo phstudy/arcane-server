@@ -982,8 +982,9 @@ async def test_ai_attacks_are_front_loaded_and_catch_up_matches_stepping(member,
     # Stepped simulation (every 10 game minutes through the whole BATTLE phase)
     stepped = copy.deepcopy(st0)
     cw._advance(game, stepped, d, win_lo + 600)
-    own_10m, opp_10m = dead_by(stepped, 1), dead_by(stepped, 2)
-    assert own_10m >= 1 and opp_10m >= 1, "both sides must attack within the first 10 game minutes"
+    own_engaged = dead_by(stepped, 1) + sum(1 for b in stepped.get("ai_battles", []) if b["team"] == 1)
+    opp_engaged = dead_by(stepped, 2) + sum(1 for b in stepped.get("ai_battles", []) if b["team"] == 2)
+    assert own_engaged >= 1 and opp_engaged >= 1, "both sides must attack within the first 10 game minutes"
     t = win_lo + 600
     while t < win_lo + 3600:
         t += 600
@@ -1026,3 +1027,38 @@ async def test_multiplayer_front_loaded_enemy_attacks_only(seeded):
     # human club's AI members do not attack enemy defenses.
     assert any(n["owner"] == 2 for nid, n in st["nodes"].items() if nid.startswith("A"))
     assert not any(1 in x["defeated_by"] for x in st["defenses"].values())
+
+
+async def test_ai_battle_shows_under_attack_before_resolving(member, server):
+    """An AI clubmate's attack locks the target defense as under_attack_by_players_club for AI_BATTLE_MIN_S..MAX_S
+    before resolving, preventing a player from fighting the same squad simultaneously."""
+    game = _game(server)
+    await member.call("club_war", pb.ClubWarRequest(), pb.ClubWarResponse)
+    st = cw._load(game, HOME_CLUB)
+    d = cw.war_def(game, st)
+    types, offs = cw.phases(d)
+    win_lo = st["start"] + offs[types.index("BATTLE")]
+    # Shift war start back by 2 game minutes so the opening wave (+60s) is in progress right now
+    shift = 120
+    st["start"] -= shift
+    st["last_tick"] -= shift
+    st["last_sim"] -= shift
+    cw._save(game, HOME_CLUB, st)
+    await member.call("club_war", pb.ClubWarRequest(), pb.ClubWarResponse)
+    st = cw._load(game, HOME_CLUB)
+    own_active = [b for b in st.get("ai_battles", []) if b["team"] == 1]
+    assert own_active, "opening wave should have in-progress AI battles at +2m"
+    b = own_active[0]
+    detail = await member.call("club_war_node_detail", pb.ClubWarNodeDetailRequest(node_id=b["node"]),
+                               pb.ClubWarNodeDetailResponse)
+    target_def = next(x for x in detail.defenses if x.squad.id == b["defense"])
+    assert target_def.under_attack_by_players_club is True
+    assert not target_def.squad.dead
+    # Player cannot start a battle against the squad an AI clubmate is currently fighting
+    units, spells = _squad(game, USER_ID)
+    env = await member.call_raw("club_war_battle_start", pb.ClubWarBattleStartRequest(
+        gd_node_id=b["node"], defense_id=b["defense"], units=units, spells=spells, leader_unit=units[0]))
+    assert env.response_code == pb.CLUB_WAR_NODE_DEFENSE_ALREADY_UNDER_ATTACK
+    # After AI_BATTLE_MAX_S, the battle resolves and is no longer under attack
+    cw._advance(game, st, d, win_lo + 60 + cw.AI_BATTLE_MAX_S)
+    assert not any(x["defense"] == b["defense"] for x in st.get("ai_battles", []))

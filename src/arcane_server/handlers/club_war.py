@@ -107,6 +107,7 @@ AI_ATTACKS_OWN = 2  # average per hour of BATTLE phase (front-loaded by AI_ATTAC
 AI_ATTACKS_OPPONENT = 1
 SIM_STEP_S = 600  # 10 game minutes between simulation waves during BATTLE
 OPENING_WAVE_DELAY_S = 60  # opening wave fires 1 game minute after BATTLE starts
+AI_BATTLE_MIN_S, AI_BATTLE_MAX_S = 300, 600  # 5-10 game min per AI fight (under-attack before resolving)
 AI_ATTACK_CURVE = 0.5  # cumulative share = u ** 0.5 (sqrt): aggressive opening wave, tapering over BATTLE
 
 # Mutator nodes (gamedata battles other than the default one). Measured on the device: battle
@@ -551,7 +552,7 @@ def _merge(game: Game, d: dict[str, Any], members: list[tuple[str, dict]], fill:
     st = dict(members[0][1])
     st.update({
         "war_id": str(uuid.uuid4()), "teams": dict(zip(order, teams)), "matched": True, "planned": False,
-        "scores": {str(t): 0 for t in teams}, "defenses": {}, "battles": {}, "locks": {}, "rewards": {}, "won_at": 0,
+        "scores": {str(t): 0 for t in teams}, "defenses": {}, "battles": {}, "ai_battles": [], "locks": {}, "rewards": {}, "won_at": 0,
         "news": [], "registered": {}, "target": {}, "prev_rewards": {},
         "used": {k: v for _, src in members for k, v in src.get("used", {}).items()},
         "nodes": {n["id"]: {"owner": TEAM_BY_OWNER.get(n.get("initialOwner", ""), 1), "rebuild": 0} for n in d["nodes"]},
@@ -961,7 +962,7 @@ def _new_war(game: Game, club_id: str, now: int, serial: int, registered: list[s
         "scores": {str(t): 0 for t in teams}, "last_tick": now, "last_sim": now, "target": {},
         "nodes": {n["id"]: {"owner": TEAM_BY_OWNER.get(n.get("initialOwner", ""), 1), "rebuild": 0}
                   for n in d["nodes"]},
-        "defenses": {}, "registered": {"1": registered}, "used": {}, "battles": {}, "locks": {}, "rewards": {},
+        "defenses": {}, "registered": {"1": registered}, "used": {}, "battles": {}, "ai_battles": [], "locks": {}, "rewards": {},
         "prev_rewards": {}, "round": first_battle, "matched": False, "planned": False, "won_at": 0, "announced": -1,
         "news": [],
     }
@@ -1141,12 +1142,14 @@ def _battle_sim_steps(d: dict[str, Any], st: dict, after: int, upto: int) -> lis
 
 
 def _sim_attacks(game: Game, st: dict, d: dict[str, Any], at: int, phase_idx: int, k: int,
-                 num_steps: int, dur: int) -> None:
-    """The server-played members' attacks at BATTLE step `(phase_idx, k)`: front-loaded by `_step_attacks`,
-    preferring the club's node target for human clubs with server-played members."""
+                 num_steps: int, dur: int, win_hi: int) -> None:
+    """Start server-played members' attacks at BATTLE step `(phase_idx, k)`: front-loaded by `_step_attacks`,
+    focusing fire on damaged front-line nodes (or the club's target). Each fight stays in `st["ai_battles"]`
+    (showing as under attack) for AI_BATTLE_MIN_S..AI_BATTLE_MAX_S game seconds before resolving."""
     if st.get("sitting_out"):
         return
     played = {t: _server_played(game, c) for c, t in st["teams"].items()}
+    ai_battles = st.setdefault("ai_battles", [])
     for team in _teams(st):
         rate = AI_ATTACKS_OPPONENT if played[team] else AI_ATTACKS_OWN
         if not played[team] and not any(x.get("ai") for x in st["defenses"].values() if x["team"] == team):
@@ -1168,25 +1171,56 @@ def _sim_attacks(game: Game, st: dict, d: dict[str, Any], at: int, phase_idx: in
             if target_pref in cands:
                 target = target_pref
             else:
-                # Focus fire on an already-damaged front-line node so a blitz captures it and cuts off the +10 bonus.
-                alive_cnt = {c: sum(1 for x in node_defenses(st, c) if not x["dead"]) for c in cands}
+                # Focus fire on an already-damaged/engaged front-line node so a blitz captures it and cuts off the +10 bonus.
+                alive_cnt = {c: sum(1 for x in node_defenses(st, c) if not x["dead"] and not _locked(st, x["id"], at))
+                             for c in cands}
                 min_alive = min(alive_cnt.values())
                 target = rng.choice(sorted(c for c in cands if alive_cnt[c] == min_alive))
-            alive = [x for x in node_defenses(st, target) if not x["dead"] and not _locked(st, x["id"])]
+            alive = [x for x in node_defenses(st, target) if not x["dead"] and not _locked(st, x["id"], at)]
             if not alive:
                 if not any(not x["dead"] for x in node_defenses(st, target)):
                     _capture(st, d, target, team, at)
                     _news_capture(game, st, target, team)
                 continue
             x = sorted(alive, key=lambda x: x["id"])[0]
-            if _holds(game, st, d, x, rng):  # a successful defense scores for the defending team
-                st["scores"][str(x["team"])] += int(d.get("pointsForSuccessfulDefense", 0))
-                continue
-            captured = _defeat(st, d, x, team, at)
-            if not played[team]:
-                _news_ai_win(game, st, team, rng)
+            holds = _holds(game, st, d, x, rng)
+            finish = min(win_hi, at + rng.randint(AI_BATTLE_MIN_S, AI_BATTLE_MAX_S))
+            attacker = "" if played[team] else _pick_ai_attacker(game, st, team, rng)
+            ai_battles.append({"defense": x["id"], "node": target, "team": team,
+                               "finish": finish, "holds": holds, "attacker": attacker})
+
+
+def _resolve_ai_battles(game: Game, st: dict, d: dict[str, Any], upto: int) -> None:
+    """Resolve in-progress AI battles whose finish time <= `upto`, in chronological order."""
+    pending = st.get("ai_battles")
+    if not pending:
+        return
+    due = sorted((b for b in pending if int(b["finish"]) <= upto), key=lambda b: (int(b["finish"]), b["defense"]))
+    if not due:
+        return
+    st["ai_battles"] = [b for b in pending if int(b["finish"]) > upto]
+    played = {t: _server_played(game, c) for c, t in st["teams"].items()}
+    for b in due:
+        fin = int(b["finish"])
+        if st.get("won_at") and fin > st["won_at"]:
+            continue
+        _tick_scores(st, d, st["last_tick"], fin)
+        st["last_tick"] = max(st["last_tick"], fin)
+        x = st["defenses"].get(b["defense"])
+        if x is None or x["dead"] or x["node"] != b["node"]:
+            continue
+        team = int(b["team"])
+        if b.get("holds"):
+            st["scores"][str(x["team"])] += int(d.get("pointsForSuccessfulDefense", 0))
+        else:
+            captured = _defeat(st, d, x, team, fin)
+            if not played.get(team, True) and b.get("attacker"):
+                for cid, t in st["teams"].items():
+                    if t == team:
+                        _news(game, st, cid, "CLUB_ADMIN_MSG_CLUB_WAR_ATTACKER_WON", b["attacker"])
             if captured:
-                _news_capture(game, st, target, team)
+                _news_capture(game, st, b["node"], team)
+        _check_win(st, d, fin)
 
 
 # Club news lines (CLUB_ADMIN_MSG_CLUB_WAR_*, the client's localization): queued in the war, posted to the club
@@ -1208,17 +1242,10 @@ def _news(game: Game, st: dict, club_id: str, key: str, *args: str) -> None:
         st.setdefault("news", []).append([club_id, key, *args])
 
 
-def _news_ai_win(game: Game, st: dict, team: int, rng: random.Random) -> None:
-    """Announce an AI clubmate's simulated attack win in a human club's chat."""
+def _pick_ai_attacker(game: Game, st: dict, team: int, rng: random.Random) -> str:
+    """Display name of a registered AI clubmate on `team` (for CLUB_ADMIN_MSG_CLUB_WAR_ATTACKER_WON)."""
     ai = sorted(p for p in _per(st, "registered", team, []) if clubs._is_ai(game, p))
-    if not ai:
-        return
-    name = clubs.member_profile(game, rng.choice(ai)).username
-    if not name:
-        return
-    for cid, t in st["teams"].items():
-        if t == team:
-            _news(game, st, cid, "CLUB_ADMIN_MSG_CLUB_WAR_ATTACKER_WON", name)
+    return clubs.member_profile(game, rng.choice(ai)).username if ai else ""
 
 
 def _news_capture(game: Game, st: dict, nid: str, team: int) -> None:
@@ -1231,11 +1258,24 @@ def _news_capture(game: Game, st: dict, nid: str, team: int) -> None:
             _news(game, st, cid, "CLUB_ADMIN_MSG_CLUB_WAR_NODE_LOST")
 
 
-def _locked(st: dict, defense_id: str) -> bool:
-    """A defense somebody is fighting right now (the client shows it as under attack): until the battle's result or
-    inBattleTimeoutSeconds of real time (a battle-engine timer) after it started."""
+def _locked(st: dict, defense_id: str, now: int | None = None) -> bool:
+    """A defense somebody is fighting right now (human lock in real time, or AI battle in game time)."""
     lock = (st.get("locks") or {}).get(defense_id)
-    return bool(lock) and int(lock["until"]) > clock.real_now()
+    if bool(lock) and int(lock["until"]) > clock.real_now():
+        return True
+    at = now_s() if now is None else now
+    return any(b["defense"] == defense_id and int(b["finish"]) > at for b in (st.get("ai_battles") or ()))
+
+
+def _under_attack_by(st: dict, defense_id: str, team: int, now: int) -> bool:
+    """True when `defense_id` is currently being attacked by a member (human or AI) of `team`."""
+    lock = (st.get("locks") or {}).get(defense_id)
+    if bool(lock) and int(lock["until"]) > clock.real_now():
+        b = (st.get("battles") or {}).get(lock.get("battle", ""))
+        if b is not None and int(b.get("team", 0)) == team:
+            return True
+    return any(b["defense"] == defense_id and int(b["team"]) == team and int(b["finish"]) > now
+               for b in (st.get("ai_battles") or ()))
 
 
 def _regarrison(game: Game, st: dict, d: dict[str, Any], now: int) -> None:
@@ -1248,7 +1288,9 @@ def _regarrison(game: Game, st: dict, d: dict[str, Any], now: int) -> None:
 
 def _advance(game: Game, st: dict, d: dict[str, Any], now: int) -> None:
     """Score ticks, front-loaded AI fights, rebuilds, round resets and rewards from the last update to `now`."""
+    types, offs = phases(d)
     for at, phase_idx, k, num_steps, dur in _battle_sim_steps(d, st, st["last_sim"], now):
+        _resolve_ai_battles(game, st, d, at)
         if st.get("won_at") and at > st["won_at"]:
             break
         _ensure_planned(game, st, d, at)
@@ -1256,8 +1298,9 @@ def _advance(game: Game, st: dict, d: dict[str, Any], now: int) -> None:
         st["last_tick"] = max(st["last_tick"], at)
         _regarrison(game, st, d, at)
         if _battle_windows(d, st, at - 1, at):
-            _sim_attacks(game, st, d, at, phase_idx, k, num_steps, dur)
+            _sim_attacks(game, st, d, at, phase_idx, k, num_steps, dur, st["start"] + offs[phase_idx + 1])
         _check_win(st, d, at)
+    _resolve_ai_battles(game, st, d, now)
     st["last_sim"] = max(st["last_sim"], now)
     _ensure_planned(game, st, d, now)
     _tick_scores(st, d, st["last_tick"], now)
@@ -1479,7 +1522,8 @@ def node_detail(game: Game, session: Session, st: dict, nid: str, team: int, now
     owner_club = next((c for c, t in st["teams"].items() if t == s["owner"]), "")
     club = clubs.load_club(game, owner_club) if owner_club else None
     for x in node_defenses(st, nid) if _shows_defenses(st, d, s["owner"], team, now) else ():
-        dfn = res.defenses.add(defeated_by_team_ids=x["defeated_by"])
+        dfn = res.defenses.add(defeated_by_team_ids=x["defeated_by"],
+                               under_attack_by_players_club=_under_attack_by(st, x["id"], team, now))
         dfn.squad.CopyFrom(squad_message(game, session, x, club, with_node=False))
     key = MUTATOR_KEYS.get(int(nd[nid].get("battle", DEFAULT_BATTLE)))
     if key:
@@ -1746,7 +1790,7 @@ async def club_war_unset_defense(session: Session, req: pb.ClubWarUnsetDefenseRe
             raise RpcError(pb.CLUB_WAR_DEFENSE_ALREADY_DEFEATED)
         if x["owner"] != w.pid and not _is_officer(w):
             raise RpcError(pb.UNAUTHORIZED, "not your defense")
-        if _locked(w.st, x["id"]):
+        if _locked(w.st, x["id"], w.now):
             raise RpcError(pb.CLUB_WAR_NODE_DEFENSE_ALREADY_UNDER_ATTACK)
         x["node"] = ""
         w.notify = True
@@ -1813,7 +1857,7 @@ async def club_war_battle_start(session: Session, req: pb.ClubWarBattleStartRequ
         if x["dead"]:
             raise RpcError(pb.CLUB_WAR_DEFENSE_ALREADY_DEFEATED)
         st.setdefault("locks", {})
-        if _locked(st, x["id"]) and st["locks"][x["id"]]["by"] != player.id:
+        if _locked(st, x["id"], w.now) and (st["locks"].get(x["id"]) or {}).get("by") != player.id:
             raise RpcError(pb.CLUB_WAR_NODE_DEFENSE_ALREADY_UNDER_ATTACK, "another player is fighting this defense")
         mine = _player_squad(session, req.units, req.spells, req.leader_unit)
         used = st["used"].setdefault(player.id, {"units": [], "spells": []})
