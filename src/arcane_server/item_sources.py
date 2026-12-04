@@ -471,6 +471,8 @@ def raids_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
                     yield Grant("raids", item, 0, n, lo, hi, 0, (row,))
             if info.milestone_xp:
                 yield Grant("raids", info.milestone_xp, 1, 1, lo, hi, 0, (row,))
+        if info.heroic_trophy:
+            yield Grant("raids", info.heroic_trophy, 1, 1, lo, hi, 1, (all_rows[-1],))
         t = lo
         while t < hi:
             _key, begin, end = raid_milestones.season_of(t)

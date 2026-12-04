@@ -504,6 +504,11 @@
        "id": 2173501501491649,
        "count": 2,
        "first_time": true
+      },
+      {
+       "id": 4618374593556365,
+       "count": 1,
+       "first_time": true
       }
      ]
     },
@@ -644,6 +649,7 @@
  ],
  "waves": [
   {
+   "label": "KINGDOM VILLAINS I",
    "event": 5612093870412222,
    "tier": 0,
    "name_key": "EVENT_202110_MALEFICENT_B_L0_NAME",
@@ -664,6 +670,7 @@
    ]
   },
   {
+   "label": "KINGDOM HEROES I",
    "event": 5612093870412221,
    "tier": 0,
    "name_key": "EVENT_202110_MALEFICENT_A_L0_NAME",
@@ -684,6 +691,7 @@
    ]
   },
   {
+   "label": "KINGDOM HEROES II",
    "event": 5612093870412221,
    "tier": 1,
    "name_key": "EVENT_202110_MALEFICENT_A_L1_NAME",
@@ -704,6 +712,7 @@
    ]
   },
   {
+   "label": "KINGDOM VILLAINS II",
    "event": 5612093870412222,
    "tier": 1,
    "name_key": "EVENT_202110_MALEFICENT_B_L1_NAME",
@@ -724,6 +733,7 @@
    ]
   },
   {
+   "label": "KINGDOM VILLAINS III",
    "event": 5612093870412222,
    "tier": 2,
    "name_key": "EVENT_202110_MALEFICENT_B_L2_NAME",
@@ -744,6 +754,7 @@
    ]
   },
   {
+   "label": "KINGDOM HEROES III",
    "event": 5612093870412221,
    "tier": 2,
    "name_key": "EVENT_202110_MALEFICENT_A_L2_NAME",
@@ -764,6 +775,7 @@
    ]
   },
   {
+   "label": "KINGDOM HEROES IV",
    "event": 5612093870412221,
    "tier": 3,
    "name_key": "EVENT_202110_MALEFICENT_A_L3_NAME",
@@ -784,6 +796,7 @@
    ]
   },
   {
+   "label": "KINGDOM HEROES V",
    "event": 5612093870412221,
    "tier": 4,
    "name_key": "EVENT_202110_MALEFICENT_A_L4_NAME",
@@ -804,6 +817,7 @@
    ]
   },
   {
+   "label": "KINGDOM VILLAINS V",
    "event": 5612093870412222,
    "tier": 4,
    "name_key": "EVENT_202110_MALEFICENT_B_L4_NAME",
@@ -824,6 +838,7 @@
    ]
   },
   {
+   "label": "PRESTIGE: MALEFICENT III",
    "event": 5612093870412223,
    "tier": 2,
    "name_key": "EVENT_202110_MALEFICENT_C_L2_NAME",
@@ -844,6 +859,7 @@
    ]
   },
   {
+   "label": "PRESTIGE: MALEFICENT IV",
    "event": 5612093870412223,
    "tier": 3,
    "name_key": "EVENT_202110_MALEFICENT_C_L3_NAME",
@@ -864,6 +880,7 @@
    ]
   },
   {
+   "label": "PRESTIGE: MALEFICENT V",
    "event": 5612093870412223,
    "tier": 4,
    "name_key": "EVENT_202110_MALEFICENT_C_L4_NAME",

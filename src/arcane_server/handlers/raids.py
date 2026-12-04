@@ -100,7 +100,7 @@ from arcane_server.battle_restrictions import can_field_squad, restriction_probl
 from arcane_server.clock import day_end, local_day
 from arcane_server.config import PROJECT_ROOT
 from arcane_server.handlers import clubs, passport, raid_milestones
-from arcane_server.inventory import grant_item
+from arcane_server.inventory import grant_item, item_count
 from arcane_server.pending_battles import PendingBattles
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import RpcError, Session, rpc
@@ -285,6 +285,8 @@ class RaidInfo:
     # (STANDARD) or per battle (NON_SEQUENTIAL), on every tier. Ursula's phase 4 title key says HEROIC, but Big Ursula
     # is fought on every tier (estimate), so it is shown on every tier too.
     phases: tuple[str, ...] = ()
+    heroic_trophy: int = 0  # PROFILE_TROPHY attached once to the first Heroic victory mail
+
     def spec(self, tier: int) -> TierSpec:
         return self.tier_specs[tier]
 
@@ -308,7 +310,8 @@ RAIDS: dict[int, RaidInfo] = {
                      # of it). The heroic battles of early 2021 and 2023 carry those numbers, so the
                      # heroic was raised to tier 5's later; whether tier 5 changed with it is not known.
                      original_tiers=frozenset({4}),
-                     phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03", "HEROIC_PHASE_04")),
+                     phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03", "HEROIC_PHASE_04"),
+                     heroic_trophy=8852500823944913),
     TITANS: RaidInfo(TITANS, "TITAN", pb.NON_SEQUENTIAL, 5, 2945256041493145, 2114813040219031, 107735340224581, TITAN_XP_DIVISORS, 4,
                      "raids_titans/raid_titans_banner", "raids_titans/titans_homescreen",
                      "env_mount_olympus_lobby/env_mount_olympus_lobby", "icons_inventory_currency/raid_titans_xp",
@@ -316,7 +319,8 @@ RAIDS: dict[int, RaidInfo] = {
                      heroic_final_bosses=True, lock_used_units=True,
                      chest_model="store_titan_raid_chest/titan_raid_chest",
                      # LAVA / ICE / TORNADO / ROCK TITAN = battle 0 Pyros / 1 Hydros / 2 Stratos / 3 Lythos
-                     phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03", "SHARED_PHASE_04")),
+                     phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03", "SHARED_PHASE_04"),
+                     heroic_trophy=6340771158587318),
     JAFAR: RaidInfo(JAFAR, "JAFAR", pb.STANDARD, 6, 6023708532798512, 6550451848721449, 6853422590273757, JAFAR_XP_DIVISORS, 3,
                     "raids_geniejafar/raid_banner", "raids_geniejafar/jafar_homescreen",
                     "env_jafar_phase_3/env_jafar_phase_3", "icons_inventory_currency/raid_ms_xp_jafar",
@@ -326,7 +330,8 @@ RAIDS: dict[int, RaidInfo] = {
                     # 9+ (the known heroic: 90, gear 10, abilities 5). Ability levels of tiers 1-5: ours (1..5).
                     template_levels=(35, 50, 65, 75, 85, 90), tier_gear=(3, 5, 7, 8, 9, 10),
                     tier_ability_levels=(1, 2, 3, 4, 5, 5),
-                    phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03")),
+                    phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03"),
+                    heroic_trophy=239008967256089),
 }
 
 
@@ -959,8 +964,14 @@ def _mail(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], kind: st
         if clubs._is_ai(game, m.public_id) or (present and m.public_id not in present):
             continue
         subject, body = keys["victory_none" if kind == "victory" and m.public_id not in rewarded else kind]
+        attachments: tuple[tuple[int, int], ...] = ()
+        if kind == "victory" and m.public_id in rewarded and info.spec(st["tier"]).heroic and info.heroic_trophy:
+            p = clubs.member_player(game, m.public_id)
+            if p is None or not item_count(p, info.heroic_trophy):
+                attachments = ((info.heroic_trophy, 1),)
         send_inbox_message(game, m.public_id, subject_key=subject, body_key=body, sender_key=RAID_MAIL_SENDER,
-                           ttl_s=max(1, expires - now), message_id=f"raid:{st['attempt_id']}:{kind}")
+                           attachments=attachments, ttl_s=max(1, expires - now),
+                           message_id=f"raid:{st['attempt_id']}:{kind}")
 
 
 def _tick(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], now: int) -> None:

@@ -220,7 +220,7 @@ class ContentBattle:
     file: str
     name_key: str
     enemies: tuple[ContentEnemy, ...] = ()
-    rewards: tuple[tuple[int, int, bool], ...] = ()  # (item id, count, guaranteed)
+    rewards: tuple[tuple[int, int, bool, bool], ...] = ()  # (item id, count, guaranteed, first_time)
 
 
 @cache
@@ -229,7 +229,8 @@ def _content_entries() -> tuple[tuple[Ident, ContentBattle], ...]:
     for rel in campaign_files():
         for b in content_data.doc(rel).get("nodes", ()):
             enemies = tuple(ContentEnemy(int(e["id"]), bool(e.get("boss"))) for e in b.get("possible_enemies") or ())
-            rewards = tuple((int(r["id"]), int(r["count"]), bool(r["guaranteed"])) for r in b.get("rewards") or ())
+            rewards = tuple((int(r["id"]), int(r["count"]), bool(r.get("guaranteed", True)), bool(r.get("first_time")))
+                            for r in b.get("rewards") or ())
             ident = (int(b["campaign"]), int(b["map"]), int(b["node"]), int(b["battle"]))
             out.append((ident, ContentBattle(rel, b.get("name_key") or "", enemies, rewards)))
     return tuple(out)
@@ -277,7 +278,7 @@ def content_problems(gd: Gamedata) -> list[str]:
         unknown = sorted({e.id for e in cb.enemies if not buildable(gd, e.id)})
         if unknown:
             problems.append(f"{where}: enemies neither gamedata units nor known minions: {unknown}")
-        bad = sorted({i for i, n, _ in cb.rewards if i not in items or n <= 0})
+        bad = sorted({i for i, n, _, _ in cb.rewards if i not in items or n <= 0})
         if bad:
             problems.append(f"{where}: unknown reward items or bad counts: {bad}")
     types = loot.item_types(gd)
@@ -330,9 +331,12 @@ def _fallback_loot(bdef: dict[str, Any]) -> list[pb.ItemCountRange]:
 
 
 def _wiki_loot(gd: Gamedata, bdef: dict[str, Any], wb: ContentBattle) -> list[pb.ItemCountRange]:
-    """The node preview's regular rewards (counts are fixed there) after our first-time rewards (it has none)."""
+    """The node preview's regular rewards (counts are fixed there) after our first-time rewards (plus any content
+    first-time rewards, such as campaign completion trophies/frames)."""
     out = [r for r in _fallback_loot(bdef) if r.loot_tag == pb.FIRST_TIME_REWARD]
-    out += [pb.ItemCountRange(item_id=i, count_min=n, count_max=n, guaranteed=g) for i, n, g in wb.rewards]
+    out += [pb.ItemCountRange(item_id=i, count_min=n, count_max=n, loot_tag=pb.FIRST_TIME_REWARD, guaranteed=True)
+            for i, n, _, ft in wb.rewards if ft]
+    out += [pb.ItemCountRange(item_id=i, count_min=n, count_max=n, guaranteed=g) for i, n, g, ft in wb.rewards if not ft]
     return out
 
 
