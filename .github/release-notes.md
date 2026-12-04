@@ -1,13 +1,15 @@
-## What's new in 0.6.0
+## What's new in 0.7.0
 
-Club Conquest: server-played members now defend with the classic line-ups players used, the stronger ones more often:
-the Sensational Six (Mickey, Donald, Minnie, Daisy, Hercules), a Villains squad, and a squad for each mutator category
-(Mythical, Princess, Onward, Tech, Oceanic, Toy Story). Each mutator node gets its own category's squad, other nodes a
-Sensational Six and a Villains squad; who fields them and how changes from war to war.
+Lifetime Quests: the Quests screen's Lifetime tab now has the original's quest lines (player level, collecting heroes,
+villains and spells, campaigns, towers, the Arena, club donations, packs, the Exchange and more), each stage paying
+gems and a Maleficent token, so Maleficent can now be taken to 7 stars. Existing accounts get credit for what they
+have already done; imported accounts continue from the stage they had reached.
 
-Club Conquest, single-player and the offline app: the defenses you set carry over to the next war, on the same nodes,
-so you no longer set them up again every war. Multiplayer servers keep the original rule;
-`ARCANE_CLUB_WAR_KEEP_DEFENSES=0` turns it off.
+Seeing Spots: the Glamorous Chest has the original's picture and contents (Cruella tokens, Beta Ability Runes and
+Wispy Droplets on its card, plus gold and supporting villains' tokens). (#10)
+
+FIND no longer lists a lifetime event's first-win rewards again after you have earned them, and counts event-coin
+chests as free.
 
 ## Arcane Play: download and play
 
