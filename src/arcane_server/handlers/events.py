@@ -50,6 +50,7 @@ import json
 import logging
 import random
 import re
+import threading
 import weakref
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -464,15 +465,22 @@ _CATALOGS: "weakref.WeakKeyDictionary[Game, Catalog]" = weakref.WeakKeyDictionar
 _SHARED: list[tuple[object, object, Catalog]] = []
 
 
+# app.warm_caches builds the catalog on a worker thread at startup while HTTP handlers (and tests) may ask on the
+# event loop: the lock makes them wait for that one build instead of building a second catalog that replaces it
+_BUILD = threading.Lock()
+
+
 def catalog(game: "Game") -> Catalog:
-    cat = _CATALOGS.get(game)
-    if cat is None:
-        if _SHARED and _SHARED[0][0] is game.gamedata and _SHARED[0][1] is game.content:
-            cat = _SHARED[0][2]
-        else:
-            cat = _build_catalog(game.gamedata, set(game.content.bundle_sizes), _load_loc(game))
-            _SHARED[:] = [(game.gamedata, game.content, cat)]
-        _CATALOGS[game] = cat
+    if (cat := _CATALOGS.get(game)) is not None:
+        return cat
+    with _BUILD:
+        if (cat := _CATALOGS.get(game)) is None:
+            if _SHARED and _SHARED[0][0] is game.gamedata and _SHARED[0][1] is game.content:
+                cat = _SHARED[0][2]
+            else:
+                cat = _build_catalog(game.gamedata, set(game.content.bundle_sizes), _load_loc(game))
+                _SHARED[:] = [(game.gamedata, game.content, cat)]
+            _CATALOGS[game] = cat
     return cat
 
 

@@ -93,6 +93,7 @@ import logging
 import re
 import sqlite3
 import struct
+import threading
 import weakref
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -296,11 +297,16 @@ class Catalog:
 _CATALOGS: "weakref.WeakKeyDictionary[Game, Catalog]" = weakref.WeakKeyDictionary()
 
 
+_BUILD = threading.Lock()  # one build per Game, as events.catalog (the startup warm-up thread and the event loop)
+
+
 def catalog(game: "Game") -> Catalog:
-    cat = _CATALOGS.get(game)
-    if cat is None:
-        cat = _build_catalog(game)
-        _CATALOGS[game] = cat
+    if (cat := _CATALOGS.get(game)) is not None:
+        return cat
+    with _BUILD:
+        if (cat := _CATALOGS.get(game)) is None:
+            cat = _build_catalog(game)
+            _CATALOGS[game] = cat
     return cat
 
 
