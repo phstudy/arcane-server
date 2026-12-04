@@ -164,6 +164,7 @@ class Kind:
     modes: dict[str, int] | frozenset[str] = field(default_factory=dict)
     tracker: int = 0
     token_unit: int = 0  # reward: this unit's promotion material
+    frames: tuple[int, ...] = ()  # PROFILE_FRAME rewards for top personal ranks
     deep_link: int = DL_CAMPAIGN
     original_id: int = 0  # the client-known definition id, where known (GOLD_CONTEST_ID, GARGOYLES_DAMAGE_ID)
     original_table: int = 0  # the client-known milestone table id, where known
@@ -202,9 +203,10 @@ def _hash_id(s: str) -> int:
     return int(hashlib.sha1(s.encode()).hexdigest()[:13], 16)
 
 
-def _char(key: str, unit: int, art: str, energy: dict[int, int], top: int) -> Kind:
+def _char(key: str, unit: int, art: str, energy: dict[int, int], top: int,
+          frames: tuple[int, ...] = ()) -> Kind:
     return Kind(key, "energy", ("personal",), "tokens", top, art, f"{BUNDLE}/leaderboard_energy_meta",
-                f"{BUNDLE}/leaderboard_energy_portal", energy=energy, token_unit=unit,
+                f"{BUNDLE}/leaderboard_energy_portal", energy=energy, token_unit=unit, frames=frames,
                 start_mail=f"LCA_{key}_INBOXMESSAGE_START")
 
 
@@ -255,22 +257,30 @@ KINDS: tuple[Kind, ...] = (
     Kind("PASSHOLDER", "passholder", ("personal",), "passholder", 90000, f"{BUNDLE}/leaderboard_passholder_2x",
          f"{BUNDLE}/leaderboard_passholder_meta", f"{BUNDLE}/leaderboard_passholder_portal", deep_link=DL_PASSPORT,
          start_mail="LCA_PASSHOLDER_INBOXMESSAGE_START"),
-    _char("BRUNO_ENERGY", 4227732119141382, "store_char_2x_bruno_leaderboard/char_2x_bruno_leaderboard", ALL_ENERGY, 60000),
-    _char("PEPA_ENERGY", 284892239857859, "store_char_2x_pepa_leaderboard/char_2x_pepa_leaderboard", ALL_ENERGY, 60000),
+    _char("BRUNO_ENERGY", 4227732119141382, "store_char_2x_bruno_leaderboard/char_2x_bruno_leaderboard", ALL_ENERGY, 60000,
+          frames=(88693450265882, 251764194770144)),
+    _char("PEPA_ENERGY", 284892239857859, "store_char_2x_pepa_leaderboard/char_2x_pepa_leaderboard", ALL_ENERGY, 60000,
+          frames=(4386515865546416, 3292524037840181)),
     _char("SWANN_ENERGY", 1071251096790634,
-          "store_char_2x_elizabeth_swann_leaderboard/char_2x_elizabeth_swann_leaderboard", ALL_ENERGY, 60000),
-    _char("LILY_ENERGY", 5038787354506461, "store_char_2x_lily/char_2x_lily", ALL_ENERGY, 60000),
+          "store_char_2x_elizabeth_swann_leaderboard/char_2x_elizabeth_swann_leaderboard", ALL_ENERGY, 60000,
+          frames=(507786798061935, 445994954625381)),
+    _char("LILY_ENERGY", 5038787354506461, "store_char_2x_lily/char_2x_lily", ALL_ENERGY, 60000,
+          frames=(8680774793719719,)),
     _char("LINGUINI_ENERGY", 2583783012166778,
-          "store_char_2x_remi_linguini_leaderboard/char_2x_remi_linguini_leaderboard", CAMPAIGN_ONLY, 40000),
-    _char("FRANK_ENERGY", 8440699935170726, "store_char_2x_frank/char_2x_frank", CAMPAIGN_ONLY, 40000),
+          "store_char_2x_remi_linguini_leaderboard/char_2x_remi_linguini_leaderboard", CAMPAIGN_ONLY, 40000,
+          frames=(2018658548693895, 2520320536796638)),
+    _char("FRANK_ENERGY", 8440699935170726, "store_char_2x_frank/char_2x_frank", CAMPAIGN_ONLY, 40000,
+          frames=(2873725008725647,)),
     _char("TIANA_ENERGY", 1224792624962111, "store_char_2x_tiana/char_2x_tiana", CAMPAIGN_ONLY, 40000),
     _char("MIGUEL_ENERGY", 1503883920944448, "store_char_2x_miguel/char_2x_miguel", CAMPAIGN_ONLY, 40000),
-    _char("MILO_ENERGY", 902021459768147, "store_char_2x_milo_leaderboard/char_2x_milo_leaderboard", CAMPAIGN_ONLY, 40000),
+    _char("MILO_ENERGY", 902021459768147, "store_char_2x_milo_leaderboard/char_2x_milo_leaderboard", CAMPAIGN_ONLY, 40000,
+          frames=(7430559255072315,)),
     # v29 (2024): its own list tile and portal (icons_scheduled_events_event_pumba)
     Kind("PUMBAA_ENERGY", "energy", ("personal",), "tokens", 60000,
          "store_char_2x_pumba_leaderboard/char_2x_pumba_leaderboard",
          "icons_scheduled_events_event_pumba/pumba_event_meta_leaderboard",
          "icons_scheduled_events_event_pumba/event_portal_pumba", energy=ALL_ENERGY, token_unit=6991847326631177,
+         frames=(8654799966232161, 1845147037812755),
          start_mail="LCA_PUMBAA_ENERGY_INBOXMESSAGE_START"),
     Kind("VILLAINS_ENERGY", "energy", ("personal",), "gold", 40000, f"{BUNDLE}/2x_leaderboard_villain_energy",
          f"{BUNDLE}/leaderboard_challenge_meta_villain_energy", f"{BUNDLE}/leaderboard_event_villain_energy_portal",
@@ -328,6 +338,7 @@ KINDS: tuple[Kind, ...] = (
          "icons_scheduled_events_event_mike_wazowski/event_meta_leaderboard_mike_wazowski",
          "icons_scheduled_events_event_mike_wazowski/event_portal_mike_wazowski", units=(MIKE,), token_unit=MIKE,
          deep_link=DL_UNIT_INVENTORY, inbox_body="LC_INBOXMESSAGE_{board}_BODY_MIKE",
+         frames=(5779049033912284,),
          start_mail="LCA_MIKE_UPGRADE_INBOX"),
     # Player XP: 1 point per player XP gained, from anything that grants it.
     Kind("PLAYER_XP", "xp", ("personal", "club", "global"), "gold", 6000, f"{BUNDLE}/leaderboard_player_xp_2x",
@@ -338,7 +349,8 @@ KINDS: tuple[Kind, ...] = (
          "icons_scheduled_events_event_platinum_minnie/platinum_minnie_event_meta",
          "icons_scheduled_events_event_platinum_minnie/event_portal_platinum_minnie",
          point_key="S6_DAMAGE", inbox_key="S6_DAMAGE", text_key="S6_DAMAGE", tracker=7224469643797453,
-         modes=CAMPAIGN_MODES, token_unit=2443688765034248, start_mail="LCA_S6_PM_DAMAGE_INBOX"),
+         modes=CAMPAIGN_MODES, token_unit=2443688765034248, frames=(3302551246671009, 8959018678312118),
+         start_mail="LCA_S6_PM_DAMAGE_INBOX"),
     _pvp_damage("CRUELLA_DAMAGE", 6290676694293718, (CRUELLA,), "icons_scheduled_events_event_cruella",
                 "leaderboard_2x_cruella", "leaderboard_meta_cruella", "cruella_event_portal", token_unit=CRUELLA),
     _pvp_damage("MALEFICENT_DAMAGE", 1475219071874510, (MALEFICENT,), "icons_scheduled_events_event_maleficent",
@@ -515,19 +527,24 @@ def _reward_items(game: Game, kind: Kind, board: str, i: int) -> list[tuple[int,
         return [(GEMS, gems)]
     r = kind.reward
     if r == "tokens":
-        return [(_token(game, kind.token_unit), (150, 120, 100, 80, 50, 30, 15)[i])]
-    if r == "gold":
-        return [(GOLD, (500000, 400000, 300000, 200000, 150000, 100000, 50000)[i])]
-    if r == "passholder":
-        return [(PASSHOLDER_COINS, (1000, 800, 600, 400, 300, 200, 100)[i])]
-    if r in ("t9", "t8"):
+        out = [(_token(game, kind.token_unit), (150, 120, 100, 80, 50, 30, 15)[i])]
+    elif r == "gold":
+        out = [(GOLD, (500000, 400000, 300000, 200000, 150000, 100000, 50000)[i])]
+    elif r == "passholder":
+        out = [(PASSHOLDER_COINS, (1000, 800, 600, 400, 300, 200, 100)[i])]
+    elif r in ("t9", "t8"):
         cats = _catalysts(game.gamedata, "09" if r == "t9" else "08")
         n = (6, 5, 4, 3, 2, 1, 1)[i]
-        return [(cats[j % len(cats)], 1) for j in range(n)] if cats else [(GEMS, 50 * n)]
-    # damage contests
-    out = [(GEMS, (500, 400, 300, 200, 150, 100, 50)[i])]
-    if kind.token_unit:
-        out.append((_token(game, kind.token_unit), (100, 80, 60, 40, 25, 15, 10)[i]))
+        out = [(cats[j % len(cats)], 1) for j in range(n)] if cats else [(GEMS, 50 * n)]
+    else:  # damage contests
+        out = [(GEMS, (500, 400, 300, 200, 150, 100, 50)[i])]
+        if kind.token_unit:
+            out.append((_token(game, kind.token_unit), (100, 80, 60, 40, 25, 15, 10)[i]))
+    if kind.frames:
+        if i == 0:
+            out += [(f, 1) for f in kind.frames]
+        elif i <= 2:
+            out.append((kind.frames[-1], 1))
     return out
 
 

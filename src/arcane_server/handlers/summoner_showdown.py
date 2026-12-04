@@ -225,9 +225,16 @@ ROUND_RANK_REWARDS = (
     (4, ((GAMMA_RUNE, 4), (GEMS, 150))), (11, ((GAMMA_RUNE, 3), (GEMS, 100))), (26, ((GAMMA_RUNE, 2), (GEMS, 50))),
     (51, ((GAMMA_RUNE, 1), (GOLD, 50_000))),
 )
+# Generic Summoner Showdown season rank frames (Platinum / Gold / Silver / Bronze).
+FRAME_PLATINUM, FRAME_GOLD = 5079294152854157, 4749695073171947
+FRAME_SILVER, FRAME_BRONZE = 867685354184144, 3264970612858783
 SEASON_RANK_REWARDS = (
-    (1, ((DELTA_RUNE, 5), (GEMS, 1000))), (2, ((DELTA_RUNE, 4), (GEMS, 750))), (3, ((DELTA_RUNE, 3), (GEMS, 500))),
-    (4, ((DELTA_RUNE, 2), (GEMS, 300))), (11, ((DELTA_RUNE, 1), (GEMS, 200))), (51, ((GAMMA_RUNE, 3), (GEMS, 100))),
+    (1, ((DELTA_RUNE, 5), (GEMS, 1000), (FRAME_PLATINUM, 1))),
+    (2, ((DELTA_RUNE, 4), (GEMS, 750), (FRAME_GOLD, 1))),
+    (3, ((DELTA_RUNE, 3), (GEMS, 500), (FRAME_GOLD, 1))),
+    (4, ((DELTA_RUNE, 2), (GEMS, 300), (FRAME_SILVER, 1))),
+    (11, ((DELTA_RUNE, 1), (GEMS, 200), (FRAME_BRONZE, 1))),
+    (51, ((GAMMA_RUNE, 3), (GEMS, 100), (FRAME_BRONZE, 1))),
 )
 # A fresh round's lobby shows 1d 14h left -> Friday 7:30 AM PT .. Sunday 0:00 PT
 # (the info texts' battle phase), regroup Saturday 0:00 - 7:30 AM PT.

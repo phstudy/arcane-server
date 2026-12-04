@@ -924,6 +924,10 @@ def personalize_pass_item(session: Session, it: pb.StoreItem) -> int | None:
     return 0 if owned else 1
 
 
+GOLD_FRAME = 8835599428523101  # PASSHOLDER GOLD PROFILE FRAME
+PLATINUM_FRAME = 3424011962582519  # PASSHOLDER PLATINUM PROFILE FRAME
+
+
 def grant_bought(session: Session, delta: pb.InventoryDelta, items: list[tuple[int, int]],
                  grant: Callable[[list[tuple[int, int]]], None]) -> None:
     """A store purchase's items: `grant` the others first (a pass), then generic passholder XP as the current season's
@@ -932,7 +936,14 @@ def grant_bought(session: Session, delta: pb.InventoryDelta, items: list[tuple[i
     if not unlocked(session):
         grant(items)
         return
-    grant([(i, c) for i, c in items if i != GENERIC_XP])
+    slot, _ = _current(session)
+    bought = {i for i, c in items if c > 0}
+    extra = []
+    if slot.season.passport_item in bought and not item_count(session.player, GOLD_FRAME):
+        extra.append((GOLD_FRAME, 1))
+    if slot.season.platinum_item and slot.season.platinum_item in bought and not item_count(session.player, PLATINUM_FRAME):
+        extra.append((PLATINUM_FRAME, 1))
+    grant([(i, c) for i, c in items if i != GENERIC_XP] + extra)
     xp = sum(c for i, c in items if i == GENERIC_XP)
     if xp:
         grant_xp(session, delta, xp)

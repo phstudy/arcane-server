@@ -134,13 +134,19 @@ def _pack_contents(game: "Game", it: pb.StoreItem) -> tuple[tuple[int, int, int]
 
 def _ranked(system: str, bands: list[Iterable[tuple[int, int]]], begin: int, end: int, takes: int,
             rows: tuple[Row, ...] = ()) -> Iterator[Grant]:
-    """Rank rewards: `bands` from the best rank to the lowest. Every item of the best band at most; at least what
-    the lowest band pays (0 when it pays none of it): the lowest band is what playing at all earns."""
-    best = dict(bands[0]) if bands else {}
-    low = dict(bands[-1]) if bands else {}
-    for item, n in best.items():
-        if item and n > 0:
-            yield Grant(system, int(item), min(int(low.get(item, 0)), int(n)), int(n), begin, end, takes, rows, "rank")
+    """Rank rewards: `bands` from the best rank to the lowest. Every item of any band at its highest count; at least
+    what the lowest band pays (0 when it pays none of it): the lowest band is what playing at all earns."""
+    if not bands:
+        return
+    parsed = [dict(b) for b in bands]
+    high: dict[int, int] = {}
+    for d in parsed:
+        for item, n in d.items():
+            if item and n > 0:
+                high[int(item)] = max(high.get(int(item), 0), int(n))
+    low = {int(k): int(v) for k, v in parsed[-1].items()}
+    for item, n in high.items():
+        yield Grant(system, item, min(low.get(item, 0), n), n, begin, end, takes, rows, "rank")
 
 
 def _takes(it: pb.StoreItem) -> int:
@@ -632,6 +638,10 @@ def passport_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
         if slot.begin >= hi:
             return
         rows = (Row("passport_season_level_rewards"),)
+        yield from _pairs("passport", ((passport.GOLD_FRAME, 1),), slot.begin, slot.end + 1, 1, rows, "gold pass")
+        if slot.season.platinum_item:
+            yield from _pairs("passport", ((passport.PLATINUM_FRAME, 1),), slot.begin, slot.end + 1, 1, rows,
+                              "platinum pass")
         for level in slot.season.rewards[1:]:
             for track, items in zip(("free", "gold pass", "platinum pass"), level):
                 yield from _pairs("passport", items, slot.begin, slot.end + 1, 1, rows, track if track != "free" else "")
