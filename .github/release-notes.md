@@ -1,7 +1,12 @@
-## What's new in 0.4.1
+## What's new in 0.5.0
 
-An item's FIND screen shows how many of it each Sorcery Surge and Mystic Leap bundle gives, instead of
-"18,446,744,073,709,551,615 - 0". (#11)
+Raids: forfeiting a battle gives its characters and spells back, ready to fight again; the battle still counts as one
+of the tier's attempts. Before, the whole squad counted as fallen, so in a heroic tier one forfeit lost that squad for
+the rest of the raid. (#12)
+
+Raids, single-player and the offline app: in a heroic tier, the heroes and spells you used come back every day at
+midnight in your club leader's time zone, so a bad start can be tried again the next day. Multiplayer servers keep the
+original rule (they never come back); `ARCANE_HEROIC_DAILY_REFRESH=0` turns it off.
 
 ## Arcane Play: download and play
 
