@@ -53,7 +53,8 @@ async def _read_ai_chat_push(client: GameClient, ai_ids: set[str], predicate=Non
 
 
 def test_old_database_backfills_free_agents_only_when_enabled(tmp_path):
-    """stored() leaves legacy DBs untouched; ensure_free_agents() backfills once from the same seed."""
+    """Loading a database from before free agents adds them once from its own seed, only when asked
+    (population.wants_free_agents); without it the database is left as it was."""
     gd = Gamedata.shared(load_settings().gamedata_json)
     db = Database(tmp_path / "legacy.sqlite3")
     legacy = population.generate(gd, 77, include_free_agents=False)
@@ -61,21 +62,24 @@ def test_old_database_backfills_free_agents_only_when_enabled(tmp_path):
     db.conn.execute("INSERT INTO population(seed, doc) VALUES (?, ?)", (77, population._blob(legacy)))
     db.conn.commit()
 
-    loaded = population.stored(db, gd, 77)
-    assert len(loaded["players"]) == sum(population.CLUB_SIZES)
-    assert not loaded.get(population.FREE_AGENTS_KEY)
+    plain = population.stored(db, gd, 77)
+    assert len(plain["players"]) == sum(population.CLUB_SIZES) and not plain.get(population.FREE_AGENTS_KEY)
 
-    population.install(loaded)
-    assert population.ensure_free_agents(db, gd) is True
-    updated = population.load()
-    free = [e for e in updated["players"] if e["club"] is None]
-    assert updated[population.FREE_AGENTS_KEY] is True
+    loaded = population.stored(db, gd, 77, include_free_agents=True)
+    free = [e for e in loaded["players"] if e["club"] is None]
+    assert loaded[population.FREE_AGENTS_KEY] is True
     assert len(free) == population.FREE_AGENT_COUNT
     assert all("z" in e for e in free)
-    assert population.ensure_free_agents(db, gd) is False
-    again = population.stored(db, gd, 77)
-    assert len(again["players"]) == len(updated["players"])
+    again = population.stored(db, gd, 77, include_free_agents=True)  # stored once, never added twice
+    assert again["players"] == loaded["players"]
+    assert population.stored(db, gd, 77)["players"] == loaded["players"]
     db.close()
+
+
+def test_free_agents_follow_the_profile():
+    """Single-player rules want free agents, multiplayer does not."""
+    assert population.wants_free_agents(load_toggles("single", {}))
+    assert not population.wants_free_agents(load_toggles("multiplayer", {}))
 
 
 async def test_multiplayer_old_db_does_not_backfill_free_agents(aiohttp_client, settings, tmp_path):

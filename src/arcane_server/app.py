@@ -437,7 +437,8 @@ def create_app(settings: Settings, phases: startup.Phases | None = None) -> web.
     if time_basis.migrate(db.conn):  # a database from before game state was kept in game time: converted once
         phases.done("stored times converted to game time")
     game = Game(db, content, settings.seed_player, settings)
-    pop = population.install_for(db, game.gamedata, settings.population_seed)  # before the club tables are used
+    pop = population.install_for(db, game.gamedata, settings.population_seed,
+                                 include_free_agents=population.wants_free_agents(settings.toggles))  # before the club tables are used
     phases.done(f"population (seed {pop['seed']}: {len(pop['clubs'])} clubs, {len(pop['players'])} players)")
     if restored := population_growth.restore_needs(db, game.gamedata):
         phases.done(f"population: {restored} players got back the squads the modes need")

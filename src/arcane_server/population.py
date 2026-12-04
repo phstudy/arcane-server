@@ -89,15 +89,17 @@ def _new_id(rng: random.Random, taken: set[str]) -> str:
 
 
 def _pins(gd: Gamedata) -> list[int]:
-    """Club and player avatars: the pin items with an icon (game.valid_club_avatar, matches the client)."""
-    return sorted(i for i, it in gd.by_id("inventoryItem").items()
-                  if it.get("type") in ("LIMITED_PIN", "ACHIEVEMENT_PIN") and it.get("icon"))
+    """Club avatars: the pin items (game.valid_club_avatar). The roster stream draws from this list: changing it
+    changes every population generated from a seed (clubs, players, opponents), so player avatars use their own."""
+    return sorted(i for i, it in gd.by_id("inventoryItem").items() if it.get("type") in ("LIMITED_PIN",
+                                                                                         "ACHIEVEMENT_PIN"))
 
 
 def _varied_pins(gd: Gamedata) -> list[int]:
     from arcane_server.game import DEFAULT_AVATAR
 
-    pins = _pins(gd)
+    inv = gd.by_id("inventoryItem")
+    pins = [i for i in _pins(gd) if inv[i].get("icon")]  # a player avatar needs an icon (matches the client)
     return [i for i in pins if i != DEFAULT_AVATAR] or pins
 
 
@@ -241,13 +243,16 @@ NEEDS_KEPT = "needs_kept"  # doc key: every player still fields what it could wh
 FREE_AGENTS_KEY = "free_agents_added"  # doc key: clubless players have been added (single-player only)
 
 
-def ensure_free_agents(db: Database, gd: Gamedata) -> bool:
-    """Add the clubless free-agent players once (single-player / AI recruitment only; never called in multiplayer).
-    Persists to `db` and refreshes the installed population."""
-    doc = load()
+def wants_free_agents(toggles) -> bool:
+    """Free agents exist only where server-played members recruit into players' clubs (single-player rules)."""
+    return bool(toggles.server_played_club_members and toggles.solo_club_rules)
+
+
+def _with_free_agents(gd: Gamedata, doc: dict[str, Any]) -> dict[str, Any] | None:
+    """`doc` plus its clubless free agents, made from its own seed; None when it has them or has no seed."""
     seed = doc.get("seed")
     if seed is None or doc.get(FREE_AGENTS_KEY):
-        return False
+        return None
     taken = ({e["player"]["id"] for e in doc["players"]}
              | {c["id"] for c in doc["clubs"]}
              | {c["id"] for c in doc.get("board_clubs", [])})
@@ -255,12 +260,8 @@ def ensure_free_agents(db: Database, gd: Gamedata) -> bool:
     from arcane_server.population_growth import assign_places
 
     assign_places({"players": added}, gd)
-    updated = dict(doc)
-    updated["players"] = sorted([*doc["players"], *added], key=lambda e: e["player"]["id"])
-    updated[FREE_AGENTS_KEY] = True
-    save(db, updated)
-    install(updated)
-    return True
+    return {**doc, "players": sorted([*doc["players"], *added], key=lambda e: e["player"]["id"]),
+            FREE_AGENTS_KEY: True}
 
 
 def stored(db: Database, gd: Gamedata, chosen: int | str | None = None, *,
@@ -272,6 +273,9 @@ def stored(db: Database, gd: Gamedata, chosen: int | str | None = None, *,
     row = conn.execute("SELECT doc FROM population").fetchone()
     if row is not None:
         doc = json.loads(zlib.decompress(bytes(row[0])))
+        if include_free_agents and (backfilled := _with_free_agents(gd, doc)) is not None:
+            doc = backfilled  # a database from before free agents: added once, from its own seed
+            save(db, doc)
         _fill_generated_avatars(doc, gd)
         return doc
     if chosen == OFF:
@@ -296,9 +300,11 @@ def install(doc: dict[str, Any]) -> None:
     clear_caches()
 
 
-def install_for(db: Database, gd: Gamedata, chosen: int | str | None = None) -> dict[str, Any]:
-    """Install the population of this database (generated and stored on its first start)."""
-    doc = stored(db, gd, chosen)
+def install_for(db: Database, gd: Gamedata, chosen: int | str | None = None, *,
+                include_free_agents: bool = False) -> dict[str, Any]:
+    """Install the population of this database (generated and stored on its first start); with
+    `include_free_agents` (wants_free_agents) its clubless free agents too, added once to an older database."""
+    doc = stored(db, gd, chosen, include_free_agents=include_free_agents)
     install(doc)
     return doc
 

@@ -196,8 +196,6 @@ def _conn(game: Game) -> sqlite3.Connection:
         _READY[id(conn)] = conn
         _seed(conn)
         _sweep_empty_clubs(conn)
-        if game.settings.toggles.server_played_club_members and solo_rules(game):
-            population.ensure_free_agents(game.db, game.gamedata)
     return conn
 
 
