@@ -85,8 +85,8 @@ async def test_raid_screen_after_a_raid_ends_settles(member, server, raid_id, pr
 
     status = await _summary_status(member, raid_id)
     assert not raid_summary_reloads(status, clock.real_now())
-    # only a won raid rests, and only with cooldowns (multiplayer): ON COOLDOWN with its countdown, else START RAID
-    resting = won and profile == "multiplayer"
+    # only a won raid rests (cooldowns are on by default in both single and multiplayer): ON COOLDOWN, else START RAID
+    resting = won
     assert raid_summary_mode(status) == ("cooldown" if resting else "unstarted")
     if resting:
         assert status.end_time > clock.real_now()

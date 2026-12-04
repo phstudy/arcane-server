@@ -195,11 +195,11 @@ async def _win_ursula_tier_1(member, game) -> pb.RaidStatus:
 
 
 async def test_multiplayer_raid_cooldown_after_a_won_tier(member, server):
-    """Multiplayer (no_cooldowns off): after a won tier 1-5 the raid shows a ~1 day countdown and cannot be started
-    again until then; single-player keeps no cooldown."""
+    """Default (no_cooldowns off): after a won tier 1-5 the raid shows a ~1 day countdown and cannot be started
+    again until then."""
     game = _game(server)
+    assert game.settings.toggles.no_cooldowns is False
     _train_squad(member, game)
-    _cooldowns_on(game)
     st = await _win_ursula_tier_1(member, game)
     assert st.current_state == pb.FINISHED
     assert raids.COOLDOWN_S - 60 < st.end_time - int(time.time()) <= raids.COOLDOWN_S
@@ -220,8 +220,10 @@ def test_heroic_rests_two_days_the_other_tiers_one():
         assert [raids.cooldown_s(info, t) for t in range(info.tiers)] == [86400] * (info.tiers - 1) + [2 * 86400]
 
 
-async def test_single_player_has_no_raid_cooldown(member, server):
+async def test_no_cooldowns_toggle_skips_raid_cooldown(member, server):
     game = _game(server)
+    game.settings = dataclasses.replace(game.settings, toggles=dataclasses.replace(
+        game.settings.toggles, no_cooldowns=True))
     _train_squad(member, game)
     st = await _win_ursula_tier_1(member, game)
     # no cooldown: the won raid goes out as UNSTARTED (START RAID), not as FINISHED (the client's on-cooldown state,

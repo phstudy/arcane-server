@@ -1605,13 +1605,14 @@ async def request_club_item(session: Session, req: pb.RequestClubItemRequest) ->
     idef = game.gamedata.by_id("inventoryItem").get(req.item_id)
     if idef is None or not idef.get("canBeDonated"):
         raise RpcError(pb.BAD_REQUEST, f"item {req.item_id} can't be requested")
-    if player.next_club_item_request_timestamp > now:
+    if not game.settings.toggles.no_cooldowns and player.next_club_item_request_timestamp > now:
         raise RpcError(pb.BAD_REQUEST, "item request on cooldown")
     r = ctx.club.item_requests.add(id=uuid.uuid4().bytes, item_id=req.item_id, donation_capacity=ITEM_REQUEST_CAPACITY,
                                    owner=member_profile(game, player.id, ctx.club, ctx.member.role), created=now,
                                    expiry=now + item_request_lifespan_s(game), telemetry_ref_id=now)
     save_club(game, ctx.club)
-    player.next_club_item_request_timestamp = r.expiry
+    # toggle no_cooldowns (off by default): no wait before the next request; off: until this one expires
+    player.next_club_item_request_timestamp = 0 if game.settings.toggles.no_cooldowns else r.expiry
     session.save()
     return pb.RequestClubItemResponse(request=r, next_club_item_request_timestamp=player.next_club_item_request_timestamp)
 

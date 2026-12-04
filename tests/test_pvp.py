@@ -135,7 +135,7 @@ async def test_koth_win_takes_the_opponents_rank(client):
 
     lobby2 = await client.call("koth_lobby", pb.KothLobbyRequest(), pb.KothLobbyResponse)
     assert lobby2.player_rank == 45 and lobby2.attempts_remaining == 4
-    assert lobby2.cooldown_end_time == 0  # no cooldown between attacks
+    assert lobby2.cooldown_end_time > pvp._now() + 500  # kothAttackCooldownSeconds (600 s)
     # the defeated opponent moved down one
     board = await client.call("leaderboard", pb.PlayerLeaderboardRequest(type=pb.KOTH_a52e), pb.PlayerLeaderboardResponse)
     ids = [e.player.id for e in board.entries]
@@ -169,15 +169,20 @@ async def test_koth_attack_on_a_human_shows_in_their_defense_history(client, ser
         await defender.ws.close()
 
 
-async def test_koth_loss_then_attack_again_without_cooldown(client):
+async def test_koth_loss_then_clear_cooldown_and_attack_again(client):
     lobby = await client.call("koth_lobby", pb.KothLobbyRequest(), pb.KothLobbyResponse)
     res = await koth_start(client, lobby)
     out = await client.call("koth_battle_result", pb.KothBattleResultRequest(battle_id=res.battle_id), pb.KothBattleResultResponse)
     assert (out.new_rank, out.rank_delta) == (51, 0)  # no outcome reported = lost
     gems = item_count(player(client), GEMS)
     clr = await client.call("koth_clear_cooldown", pb.KothClearCooldownRequest(), pb.KothClearCooldownResponse)
-    assert clr.cooldown_lapsed and not clr.inventory_delta.items  # nothing to clear, nothing charged
-    assert item_count(player(client), GEMS) == gems
+    assert not clr.cooldown_lapsed and clr.inventory_delta.items  # charged gems to clear the 10 min cooldown
+    assert item_count(player(client), GEMS) < gems
+    # second clear when already lapsed charges nothing
+    gems_after = item_count(player(client), GEMS)
+    clr2 = await client.call("koth_clear_cooldown", pb.KothClearCooldownRequest(), pb.KothClearCooldownResponse)
+    assert clr2.cooldown_lapsed and not clr2.inventory_delta.items
+    assert item_count(player(client), GEMS) == gems_after
     res2 = await koth_start(client, lobby, 1)
     assert res2.battle_id
     # the free attempt of club support needs a fulfilled request (test_clubs); without a club it is refused
@@ -291,17 +296,13 @@ async def test_new_player_payout_is_at_9pm_local(client):
 
 
 async def test_attacked_top200_defender_is_shielded_for_2h(client):
-    """Original rules (multiplayer, no_cooldowns off): a defender ranked <= 200 cannot be attacked for 2 h after an
-    attack; attackers get KOTH_OPPONENT_IS_UNAVAILABLE. Single-player (no_cooldowns): no shields."""
+    """Original rules (default, no_cooldowns off): a defender ranked <= 200 cannot be attacked for 2 h after an
+    attack; attackers get KOTH_OPPONENT_IS_UNAVAILABLE. With no_cooldowns on: no shields."""
     import dataclasses
     g = game(client)
+    assert g.settings.toggles.no_cooldowns is False
     lobby = await client.call("koth_lobby", pb.KothLobbyRequest(), pb.KothLobbyResponse)
     target = lobby.opponents[0]
-    res = await koth_start(client, lobby, 0)  # single-player: no shield
-    pvp.report_battle_outcome(g, res.battle_id, 1, report_token(g, res.battle_id))
-    await client.call("koth_battle_result", pb.KothBattleResultRequest(battle_id=res.match_id), pb.KothBattleResultResponse)
-    assert pvp.koth_shields(g, pvp._now()) == {}
-    g.settings = dataclasses.replace(g.settings, toggles=dataclasses.replace(g.settings.toggles, no_cooldowns=False))
     res = await koth_start(client, lobby, 0)
     assert pvp.koth_shields(g, pvp._now()) == {target.profile.id: pytest.approx(pvp._now() + 7200, abs=5)}
     pvp.report_battle_outcome(g, res.battle_id, 1, report_token(g, res.battle_id))
@@ -311,6 +312,11 @@ async def test_attacked_top200_defender_is_shielded_for_2h(client):
     again = await client.call_raw("koth_battle_start", pb.KothBattleStartRequest(
         opponent_id=target.profile.id, units=units, spells=spells, leader_unit=units[0], opponent_rank=target.rank))
     assert again.response_code == pb.KOTH_OPPONENT_IS_UNAVAILABLE
+    # With no_cooldowns on, shields are not applied or enforced
+    g.settings = dataclasses.replace(g.settings, toggles=dataclasses.replace(g.settings.toggles, no_cooldowns=True))
+    res2 = await koth_start(client, lobby, 0)
+    pvp.report_battle_outcome(g, res2.battle_id, 1, report_token(g, res2.battle_id))
+    await client.call("koth_battle_result", pb.KothBattleResultRequest(battle_id=res2.match_id), pb.KothBattleResultResponse)
 
 
 async def pvp_fight(client, win: bool | None) -> pb.MultiplayerBattleResultResponse:
@@ -556,8 +562,10 @@ async def _trophy_mail(client, trophy: int) -> list[pb.InboxMessage]:
     return [m for m in inbox.messages if [a.id for a in m.attachments] == [trophy]]
 
 
-async def test_reaching_koth_first_place_mails_its_trophy_once(local_battles, client):
+async def test_reaching_koth_first_place_mails_its_trophy_once(local_battles, client, monkeypatch):
     """KOTH_INBOXMESSAGE_RANK_1_TROPHY: the profile trophy TROPHY_KOTH_NAME, the first time the player takes rank 1."""
+    now = [pvp._now()]
+    monkeypatch.setattr(pvp, "_now", lambda: now[0])
     player(client).koth_rank = 3
     lobby = await client.call("koth_lobby", pb.KothLobbyRequest(), pb.KothLobbyResponse)
     first = next(i for i, o in enumerate(lobby.opponents) if o.rank == 1)
@@ -572,7 +580,8 @@ async def test_reaching_koth_first_place_mails_its_trophy_once(local_battles, cl
                                 pb.InboxMarkAsClaimedResponse)
     assert [(i.id, i.count) for i in claimed.inventory_delta.items] == [(pvp.KOTH_TROPHY, 1)]
     assert item_count(player(client), pvp.KOTH_TROPHY) == 1
-    # held again later: no second trophy
+    # held again later (after attack cooldown and 2 h defender shield): no second trophy
+    now[0] += 7201
     player(client).koth_rank = 2
     lobby = await client.call("koth_lobby", pb.KothLobbyRequest(), pb.KothLobbyResponse)
     res = await koth_start(client, lobby, next(i for i, o in enumerate(lobby.opponents) if o.rank == 1))

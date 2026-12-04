@@ -137,7 +137,7 @@ LEADERBOARD_TZ = "America/Los_Angeles"
 # After a won tier the raid cannot be started again for a while: two days after the heroic tier (a 1d 23h timer on the
 # raid screen right after a heroic win, measured on the device, 2020-11), one day after tiers 1-5 (a community raid
 # planner of 2020-11: days to beat a tier + 1, + 2 for heroic). Forfeiting does not trigger it (since 2020-11-11).
-# Only with cooldowns on (config.Toggles.no_cooldowns off: multiplayer).
+# Active whenever cooldowns are on (config.Toggles.no_cooldowns off by default).
 COOLDOWN_S = 86400
 HEROIC_COOLDOWN_S = 2 * 86400
 

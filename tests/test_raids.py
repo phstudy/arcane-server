@@ -118,6 +118,13 @@ def _refresh(game, pid: str, raid_id: int) -> None:
         raids.save_player_state(game, pid, raid_id, ps)
 
 
+def _expire_cooldown(game, club_id: str, raid_id: int) -> None:
+    """Fast-forward past the post-win raid cooldown."""
+    st = raids.load_state(game, club_id, raid_id)
+    st["cooldown_end"] = raids.now_s() - 1
+    raids.save_state(game, club_id, raid_id, st)
+
+
 async def _start(client, raid_id: int, tier: int) -> pb.RaidStatus:
     return (await client.call("start_raid", pb.StartRaidRequest(raid_id=raid_id, tier_index=tier),
                               pb.StartRaidResponse)).status
@@ -362,7 +369,7 @@ async def test_titans_solo_leader_start_play_finish_claim(member, server):
     # kill the 4 titans (characters refresh between battles)
     end = await _kill_titans(member, game, 0, s.attempt_id, [0, 1, 2, 3])
     st = end.raid_status
-    assert st.current_state == pb.UNSTARTED and st.current_health == pytest.approx(0.0)
+    assert st.current_state == pb.FINISHED and st.current_health == pytest.approx(0.0)
     assert len(end.pending_rewards) == 1
     # the club's raid leaderboard score: tier 1's 45 victory points (RAID_TITAN_RD_TK_02_TIER_01_CONFIG)
     for raid_id, vp in ((raids.TITANS, 45), (0, 45), (raids.URSULA, 0)):
@@ -388,6 +395,7 @@ async def test_titans_solo_leader_start_play_finish_claim(member, server):
     assert not (await member.call("get_pending_raid_rewards", pb.GetPendingRewardsRequest(),
                                   pb.GetPendingRewardsResponse)).pending_rewards
     # tier 2 (80,000 tickets): requires 7 stars, the 6-star squad is refused
+    _expire_cooldown(game, CLUB_ID, raids.TITANS)
     _fund(game, CLUB_ID, raids.TITANS, 1)
     started = await _start(member, raids.TITANS, 1)
     assert started.currently_active_tier_index == 1 and started.max_attempts == 5
@@ -470,7 +478,7 @@ async def test_simulated_members_weaken_ursula_and_the_player_finishes(member, s
             break
         end = await _battle(member, game, raids.URSULA, 0, s.attempt_id, -1, kill=True, spells=False)
         status = end.raid_status
-    assert status.current_state == pb.UNSTARTED
+    assert status.current_state == pb.FINISHED
     pending = await member.call("get_pending_raid_rewards", pb.GetPendingRewardsRequest(), pb.GetPendingRewardsResponse)
     assert [r.raid_id for r in pending.pending_rewards] == [raids.URSULA]
     assert pending.pending_rewards[0].reward_model == "store_ursula_raid_chest/ursula_raid_chest"
@@ -488,7 +496,8 @@ async def test_player_created_club_raids_solo(client, server):
     s = await _start(client, raids.URSULA, 0)
     assert s.current_state == pb.IN_PROGRESS
     end = await _battle(client, game, raids.URSULA, 0, s.attempt_id, 0, kill=True)
-    assert end.raid_status.current_state == pb.UNSTARTED and len(end.pending_rewards) == 1
+    assert end.raid_status.current_state == pb.FINISHED and len(end.pending_rewards) == 1
+    _expire_cooldown(game, club_id, raids.URSULA)
     _fund(game, club_id, raids.URSULA, 1)
     s2 = await _start(client, raids.URSULA, 1)
     assert s2.currently_active_tier_index == 1
@@ -535,6 +544,7 @@ async def test_titans_heroic_needs_each_titan_last_on_tier_4(member, server):
     _train_squad(member, game, rarity=7, gear_tier=7)
     finals, texts = [], []
     for last in (2, 2, 0, 3, 1):
+        _expire_cooldown(game, CLUB_ID, raids.TITANS)
         _fund(game, CLUB_ID, raids.TITANS, 3)
         s = await _start(member, raids.TITANS, 3)
         await _kill_titans(member, game, 3, s.attempt_id, [b for b in range(4) if b != last] + [last])
@@ -551,6 +561,7 @@ async def test_titans_heroic_needs_each_titan_last_on_tier_4(member, server):
     assert "LAVA [1/1], ICE [0/1], TORNADO [1/1], ROCK [0/1]" in texts[2]
     assert texts[4] == ""
     # heroic: 140,000 tickets, 2 days, 7 stars + gear 8: the gear-7 squad is refused
+    _expire_cooldown(game, CLUB_ID, raids.TITANS)
     _fund(game, CLUB_ID, raids.TITANS, 4)
     s = await _start(member, raids.TITANS, 4)
     assert s.end_time - s.start_time == 2 * 86400
@@ -613,6 +624,7 @@ async def test_ursula_heroic_unlocks_after_tier_5(member, server):
     tiers = await member.call("get_raid_tiers_status", pb.GetRaidTiersStatusRequest(raid_id=raids.URSULA),
                               pb.GetRaidTiersStatusResponse)
     assert [t.is_locked for t in tiers.status.statuses] == [False] * 6
+    _expire_cooldown(game, CLUB_ID, raids.URSULA)
     s = await _start(member, raids.URSULA, 5)
     assert s.currently_active_tier_index == 5 and s.max_attempts == 0
 
@@ -845,7 +857,7 @@ async def test_jafar_three_phases_escape_rewards(member, server):
     st = raids.load_state(game, CLUB_ID, raids.JAFAR)
     assert all(e["hp"] == 0 for e in st["enemies"] if e["def"] in PILLARS)
     end = await _jafar_battle(member, game, 0, s.attempt_id, {GENIE_JAFAR})
-    assert end.raid_status.current_state == pb.UNSTARTED and len(end.pending_rewards) == 1
+    assert end.raid_status.current_state == pb.FINISHED and len(end.pending_rewards) == 1
     reward = end.pending_rewards[0]
     assert reward.raid_title_key == "RAID_REWARDS_TIER_01" and reward.reward_model == "store_jafar_raid_chest/jafar_raid_chest"
     claim = await member.call("claim_pending_raid_reward", pb.ClaimRewardRequest(reward_id=reward.id),
@@ -908,7 +920,7 @@ async def test_only_members_at_raid_start_earn_the_chest(member, server):
     st["members"].remove(USER_ID)  # as if the player had joined after the start
     raids.save_state(game, CLUB_ID, raids.JAFAR, st)
     end = await _jafar_battle(member, game, 0, s.attempt_id, {SORCERER_JAFAR, IAGO, COBRA_JAFAR, GENIE_JAFAR} | PILLARS)
-    assert end.raid_status.current_state == pb.UNSTARTED and not end.pending_rewards
+    assert end.raid_status.current_state == pb.FINISHED and not end.pending_rewards
 
 
 async def test_solo_club_boss_weakens_over_time(client, server):
@@ -966,7 +978,7 @@ async def test_members_at_start_who_meet_the_requirements_earn_the_chest_without
         s = await _start(member, raids.JAFAR, 0)
         end = await _jafar_battle(member, game, 0, s.attempt_id,
                                   {SORCERER_JAFAR, IAGO, COBRA_JAFAR, GENIE_JAFAR} | PILLARS)
-        assert end.raid_status.current_state == pb.UNSTARTED and len(end.pending_rewards) == 1
+        assert end.raid_status.current_state == pb.FINISHED and len(end.pending_rewards) == 1
         assert len(raids._pending_rewards(game, idle.public_id)) == 1  # never fought
         assert raids._pending_rewards(game, weak.public_id) == []  # only 1-star characters
     finally:
@@ -1187,6 +1199,7 @@ async def test_raid_started_victory_and_expired_mail(client, server):
     assert client_text(game, won.subject_key) == "RAID VICTORY: The Forbidden Depths"
     assert len(mail["RAID_INBOXMESSAGE_URSULA_STARTED_BODY"]) == 1  # not again
     # tier 2, left to run out
+    _expire_cooldown(game, club_id, raids.URSULA)
     _fund(game, club_id, raids.URSULA, 1)
     s2 = await _start(client, raids.URSULA, 1)
     st = raids.load_state(game, club_id, raids.URSULA)

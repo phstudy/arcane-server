@@ -699,11 +699,14 @@ async def test_a_story_event_gets_one_attempt_from_club_support(member, server, 
 
 async def test_club_item_request_cooldown(member, server, monkeypatch):
     """Asking the club for a gear material (e.g. from the Gear Enchanting item popup's REQUEST button) starts the
-    7-hour cooldown (constants.clubItemRequestLifespanHours) even in single-player/offline: RequestClubItemResponse,
-    Player.next_club_item_request_timestamp, and HomeClubDonationsResponse all carry the future timestamp so the
-    client greys out REQUEST and shows the countdown; a second request before expiry is refused; after expiry it works."""
+    7-hour cooldown (constants.clubItemRequestLifespanHours) under the default no_cooldowns=False in every profile:
+    RequestClubItemResponse, Player.next_club_item_request_timestamp, and HomeClubDonationsResponse all carry the
+    future timestamp so the client greys out REQUEST and shows the countdown; a second request before expiry is
+    refused; after expiry it works. Turning no_cooldowns=True disables the cooldown."""
+    import dataclasses
+
     game = _game(server)
-    assert game.settings.toggles.no_cooldowns is True  # single-player / offline profile
+    assert game.settings.toggles.no_cooldowns is False  # cooldowns on by default in all profiles
     now = [day_start(clubs.now_s()) + 12 * 3600]
     monkeypatch.setattr(clubs, "now_s", lambda: now[0])
     lifespan = int(game.gamedata.single("constants")["clubItemRequestLifespanHours"]) * 3600
@@ -729,3 +732,10 @@ async def test_club_item_request_cooldown(member, server, monkeypatch):
     res2 = await member.call("request_club_item", pb.RequestClubItemRequest(item_id=item_id), pb.RequestClubItemResponse)
     assert res2.next_club_item_request_timestamp == now[0] + lifespan
     assert game.player(USER_ID).next_club_item_request_timestamp == now[0] + lifespan
+
+    # With no_cooldowns=True, requests do not wait and return timestamp 0
+    game.settings = dataclasses.replace(
+        game.settings, toggles=dataclasses.replace(game.settings.toggles, no_cooldowns=True))
+    res3 = await member.call("request_club_item", pb.RequestClubItemRequest(item_id=item_id), pb.RequestClubItemResponse)
+    assert res3.next_club_item_request_timestamp == 0
+    assert game.player(USER_ID).next_club_item_request_timestamp == 0

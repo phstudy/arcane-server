@@ -14,7 +14,7 @@ standard rules for a shared server.
 | `club_war_keep_defenses` | `True` | `False` | a Club Conquest's own defenses carry over to the next war, on the nodes they held; off: set up again for every war, as in the live game (club_war) |
 | `heroic_daily_refresh` | `True` | `False` | a heroic raid tier's used heroes and spells come back at midnight in the club leader's time zone; off: never, as in the live game (raids.py) |
 | `server_played_friends` | `True` | `False` | server-played players are seeded as friends, accept, invite and send gifts (friends.py) |
-| `no_cooldowns` | `True` | `False` | no cooldown between event battles, KOTH attacks, club item requests, after a won raid tier; no 2 h KOTH defensive shield (events, pvp, clubs, raids) |
+| `no_cooldowns` | `False` | `False` | no cooldown between event battles, KOTH attacks, club item requests, after a won raid tier; no 2 h KOTH defensive shield (events, pvp, clubs, raids) |
 | `skip_tutorial` | `False` | `False` | new accounts start with the tutorial already skipped, as after skip_tutorial (tutorial.py) |
 | `server_played_club_members` | `True` | `False` | server-played club members donate, answer requests, earn raid tickets, hit raid bosses (clubs, raids) |
 | `club_war_always_on` | `True` | `False` | a club war is always running, starting in BATTLE, its opener registered; off: Monday and Thursday 10:00 Pacific, members register with REGISTER for each war (club_war) |

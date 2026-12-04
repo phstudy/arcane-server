@@ -1776,9 +1776,8 @@ def _won_battles(session: Session, e: pb.Event, tier: pb.EventTier, st: pb.Event
     delta = Delta()
     grant_rewards(gd, player, items, delta, now)
     st.battles_remaining = max(0, st.battles_remaining - n)
-    # Toggle no_cooldowns: no cooldown between event battles (the 2021 daily challenges had 600 s, later ones
-    # none). Off: the event's battle_cooldown_seconds, but none for VIP (VIP perks: challenge
-    # cooldowns are 10 minutes without VIP, none with VIP).
+    # Toggle no_cooldowns (off by default): no cooldown between event battles. Off: the event's battle_cooldown_seconds,
+    # but none for VIP (VIP perks: challenge cooldowns are 10 minutes without VIP, none with VIP).
     from arcane_server.game import is_vip
 
     if e.battle_cooldown_seconds and not session.game.settings.toggles.no_cooldowns and not is_vip(player, now):

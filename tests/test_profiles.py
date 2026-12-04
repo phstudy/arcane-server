@@ -115,6 +115,7 @@ async def test_multiplayer_profile_follows_the_original_rules(mp_client):
 
 async def test_single_player_profile_keeps_its_conveniences(client):
     game = _game(client)
+    assert game.settings.toggles.no_cooldowns is False  # cooldowns on by default in every profile
     assert game.player(client.public_id).vip_expire_timestamp == 0  # VIP is bought, as in the original
     store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
     sold = {it.id for it in inbox_store._all_items(store)}

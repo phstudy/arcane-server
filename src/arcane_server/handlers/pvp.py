@@ -857,7 +857,7 @@ async def koth_battle_start(session: Session, req: pb.KothBattleStartRequest) ->
     if (req.opponent_squad_units and list(req.opponent_squad_units) != [u.definition_id for u in defense.units]) or \
             (req.opponent_squad_spells and list(req.opponent_squad_spells) != [s.definition_id for s in defense.spells]):
         raise RpcError(pb.KOTH_OPPONENT_SQUAD_CHANGED, f"{opp.id} changed their defense")
-    # toggle no_cooldowns: no cooldown between attacks and no defensive shields (our choice); off (multiplayer):
+    # toggle no_cooldowns (off by default): no cooldown between attacks and no defensive shields; off:
     # kothAttackCooldownSeconds (600) and the 2 h shield of an attacked top-200 defender
     no_cd = session.game.settings.toggles.no_cooldowns
     if not no_cd and opp.id in koth_shields(session.game, now):

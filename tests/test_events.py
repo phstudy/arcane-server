@@ -471,7 +471,7 @@ async def test_daily_event_battle_and_instant_all(client, game):
         event_id=pb.EventIdentifier(event_content_id=first.content_id), units=units), pb.EventBattleStartResponse)
     end = await client.call("event_battle_end", pb.EventBattleEndRequest(win=True, star_level=3), pb.EventBattleEndResponse)
     assert end.updated_status.battles_remaining == 2
-    assert end.updated_status.next_battle_cooldown_timestamp == 0  # no cooldown between event battles
+    assert end.updated_status.next_battle_cooldown_timestamp >= now + 600  # daily challenge cooldown (non-VIP)
     assert end.inventory_delta.items
 
     tile = await client.call("home_daily_events", pb.HomeDailyEventsRequest(), pb.HomeDailyEventsResponse)
@@ -873,12 +873,9 @@ async def test_one_time_progress_survives_rotations_and_periodic_events_reset(cl
 
 
 async def test_vip_challenges_have_no_cooldown(client, game):
-    """Cooldowns on (multiplayer, no_cooldowns off): a challenge battle starts the event's cooldown (600 s), except
+    """Cooldowns on (default, no_cooldowns off): a challenge battle starts the event's cooldown (600 s), except
     for VIP (standard rules: VIP has no challenge cooldown)."""
-    import dataclasses
-
-    game.settings = dataclasses.replace(game.settings, toggles=dataclasses.replace(game.settings.toggles,
-                                                                                   no_cooldowns=False))
+    assert game.settings.toggles.no_cooldowns is False
     now = int(time.time())
     player = game.player(client.public_id)
     first, second = ev.today_daily_events(now)
