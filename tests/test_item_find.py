@@ -99,9 +99,9 @@ async def test_shipment_and_store_sources(client):
     now = events._now()
     granting = {r.key[0] for g in item_sources.grants(game_of(client), now, now + 1, item) for r in g.rows
                 if r.field == "store_items"}
-    for it in res3.store_items:  # (a Sorcery Surge pack lists no item_counts: its contents are the pack's grants)
+    for it in res3.store_items:
         assert it.id in granting
-        assert any(c.item_id == item for c in it.item_counts) or not it.item_counts
+        assert any(c.item_id == item and 0 < c.count_min <= c.count_max for c in it.item_counts)
 
 
 async def test_unknown_item_has_no_sources(client):
@@ -190,7 +190,88 @@ async def test_a_token_finds_the_packs_that_unlock_its_character(client):
 
     bundle = mystic_leap.BUNDLES[0]
     token = int(units[bundle.units[0]]["promotionMaterial"])
-    with time_machine.travel(datetime(2026, 12, 20, 12, tzinfo=UTC), tick=True):
+    with time_machine.travel(datetime(2026, 12, 20, 12, tzinfo=UTC), tick=False):
         assert bundle.id not in {it.id for it in (await find(client, token)).store_items}  # (level < 70)
         game.player(client.public_id).level = mystic_leap.PLAYER_LEVEL
         assert bundle.id in {it.id for it in (await find(client, token)).store_items}
+
+
+def _assert_store_item_has_count(it: pb.StoreItem, item_id: int) -> None:
+    """Matches the client: a FIND row reads its amount only from item_counts and shows 18,446,744,073,709,551,615 - 0
+    when the item is missing (#11)."""
+    matching = [c for c in it.item_counts if c.item_id == item_id]
+    assert matching, f"store item {it.id} ({it.name_key}) missing item {item_id} in item_counts"
+    assert all(0 < c.count_min <= c.count_max for c in matching), (it.id, item_id, matching)
+    for hid in it.highlighted_items:
+        hmatch = [c for c in it.item_counts if c.item_id == hid]
+        assert hmatch and all(0 < c.count_min <= c.count_max for c in hmatch), (it.id, hid, hmatch)
+
+
+async def test_every_store_item_category_in_find_carries_valid_item_counts(client):
+    """Whole-class regression: every kind of store item returned by item_find (regular store, special offers,
+    Sorcery Surge grants + unit unlocks, Mystic Leap, festival packs, Passholder chests, and shipment packs)
+    must include the searched item in item_counts."""
+    from datetime import UTC, datetime
+
+    import time_machine
+
+    from arcane_server import passholder_chests
+    from arcane_server.handlers import festivals, mystic_leap, sorcery_surge
+
+    game = game_of(client)
+    player = game.player(client.public_id)
+    player.level = 80  # unlock Sorcery Surge I-III, Mystic Leap (70), and Passholder T9 (80)
+    units = game.gamedata.by_id("unit")
+
+    delta_rune = sorcery_surge.DELTA_RUNE
+    flynn_token = int(units[sorcery_surge.FLYNN]["promotionMaterial"])
+    offer = special_offers.active(events._now(), game.settings.toggles)[0].offer.item
+    ph_chest = passholder_chests.CHESTS[0]
+    ph_item = passholder_chests.item_counts(game.gamedata, ph_chest.tier)[0].item_id
+    store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
+    reg_pack = next(it for t in store.tabs for it in t.items if it.item_counts and not sorcery_surge.is_item(it.id))
+
+    for item_id, expected_id in (
+        (reg_pack.item_counts[0].item_id, reg_pack.id),
+        (offer.item_counts[0].item_id, offer.id),
+        (delta_rune, next(p.id for p in sorcery_surge.PACKS if p.grant_count(delta_rune))),
+        (flynn_token, next(p.id for p in sorcery_surge.PACKS if sorcery_surge.FLYNN in p.units)),
+        (ph_item, ph_chest.id),
+    ):
+        res = await find(client, item_id)
+        assert expected_id in {it.id for it in res.store_items}, (item_id, expected_id)
+        for it in res.store_items:
+            _assert_store_item_has_count(it, item_id)
+            if sorcery_surge.is_item(it.id):  # only the searched item: the pack gives no tokens (it raises)
+                assert [c.item_id for c in it.item_counts] == [item_id], it.item_counts
+
+    bundle = mystic_leap.BUNDLES[0]
+    ml_token = int(units[bundle.units[0]]["promotionMaterial"])
+    with time_machine.travel(datetime(2026, 12, 20, 12, tzinfo=UTC), tick=False):
+        res = await find(client, ml_token)
+        assert bundle.id in {it.id for it in res.store_items}
+        for it in res.store_items:
+            _assert_store_item_has_count(it, ml_token)
+
+    fw = next(f for f in festivals.FESTIVALS if f.key == "fireworks")
+    fw_pack = fw.packs[0]
+    fw_item = fw_pack.chance[0][0]
+    with time_machine.travel(datetime(2026, 7, 6, 12, tzinfo=UTC), tick=False):
+        res = await find(client, fw_item)
+        assert fw_pack.id in {it.id for it in res.store_items}
+        for it in res.store_items:
+            _assert_store_item_has_count(it, fw_item)
+
+    cruella_token = 5146153709895701
+    with time_machine.travel(datetime(2024, 1, 16, 12, tzinfo=UTC), tick=False):
+        res = await find(client, cruella_token)
+        assert 2571194194865066 in {it.id for it in res.store_items}
+        for it in res.store_items:
+            _assert_store_item_has_count(it, cruella_token)
+
+    ships = (await client.call("shipments", pb.ShipmentsRequest(), pb.ShipmentsResponse)).shipments
+    direct_slot = next(s for sh in ships for s in sh.items if not s.HasField("store_item") and s.item.item_id)
+    res = await find(client, direct_slot.item.item_id)
+    assert all(a.item_count > 0 for a in res.active_shipments)
+    for it in res.store_items:
+        _assert_store_item_has_count(it, direct_slot.item.item_id)

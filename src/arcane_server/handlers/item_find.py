@@ -28,9 +28,9 @@ from __future__ import annotations
 
 import logging
 
-from arcane_server import energy, item_sources
+from arcane_server import energy, item_sources, pack_value
 from arcane_server.handlers import campaign as campaign_mod
-from arcane_server.handlers import events, inbox_store, raids
+from arcane_server.handlers import events, inbox_store, mystic_leap, raids, sorcery_surge
 from arcane_server.item_sources import DAY, Grant
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import Session, rpc
@@ -103,6 +103,43 @@ def _granting(gd, item_id: int) -> set[int]:
     return {item_id} | {int(u["id"]) for u in gd.table("unit") if int(u.get("promotionMaterial") or 0) == item_id}
 
 
+def _pack_count(gd, store_item_id: int, item_id: int) -> int:
+    """How many of `item_id` a Sorcery Surge / Mystic Leap pack gives: its grant of that item, or for the token of a
+    character it raises, the tokens that raise is worth (pack_value.promotion_tokens, as its price counts it); 0 for
+    any other store item or item."""
+    if sorcery_surge.is_item(store_item_id):
+        p = sorcery_surge.BY_ID[store_item_id]
+        if (n := p.grant_count(item_id)) > 0:
+            return n
+        units, rarity = (p.units, p.targets.rarity) if p.targets is not None else ((), 0)
+    elif mystic_leap.is_item(store_item_id):
+        units, rarity = mystic_leap.BY_ID[store_item_id].units, mystic_leap.RARITY
+    else:
+        return 0
+    for uid in units:
+        token, n = pack_value.promotion_tokens(gd, uid, rarity)
+        if token == item_id:
+            return n
+    return 0
+
+
+def _with_find_count(gd, it: pb.StoreItem, item_id: int) -> pb.StoreItem:
+    """A FIND store row as the client needs it (matches the client): a row's amount comes only from item_counts, and
+    an item missing there shows as "18,446,744,073,709,551,615 - 0" (#11). Sorcery
+    Surge and Mystic Leap cards list no contents (their details screen does), so their row gets the one entry for the
+    searched item, on a copy. Only that one: the row's other slots draw every item_counts entry, and these packs give
+    no character tokens (they raise the character)."""
+    if any(c.item_id == item_id for c in it.item_counts):
+        return it
+    n = _pack_count(gd, it.id, item_id)
+    if n <= 0:
+        return it
+    out = pb.StoreItem()
+    out.CopyFrom(it)
+    out.item_counts.add(item_id=item_id, count_min=n, count_max=n, guaranteed=True)
+    return out
+
+
 def find_item(session: Session, item_id: int, now: int) -> pb.ItemFindResponse:
     gd = session.game.gamedata
     ids = _granting(gd, item_id)
@@ -126,7 +163,7 @@ def find_item(session: Session, item_id: int, now: int) -> pb.ItemFindResponse:
         for it in inbox_store._all_items(inbox_store.player_store(session, now)):
             if it.id in store_ids:
                 offered.setdefault(it.id, it)
-        res.store_items.extend(offered.values())
+        res.store_items.extend(_with_find_count(gd, it, item_id) for it in offered.values())
     res.store = bool(res.store_items)
 
     for raid_id, tier in found.get("raids", ()):

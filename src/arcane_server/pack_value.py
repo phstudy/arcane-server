@@ -58,7 +58,7 @@ def unit_gems(gd: Gamedata, item_id: int) -> float | None:
     return v if v is not None else _exchange_prices(gd).get(item_id)
 
 
-def _promotion_tokens(gd: Gamedata, unit_id: int, rarity: int) -> tuple[int, int]:
+def promotion_tokens(gd: Gamedata, unit_id: int, rarity: int) -> tuple[int, int]:
     """(token item, tokens from zero to `rarity` stars, at least the unit's unlock stars)."""
     from arcane_server.unit_stats import rules_for
 
@@ -74,7 +74,7 @@ def pack_gems(gd: Gamedata, units: tuple[int, ...], rarity: int, grants: tuple[t
     """The price of a pack that raises `units` to `rarity` stars and grants `grants` (see module doc)."""
     total = 0.0
     for uid in units:
-        token, n = _promotion_tokens(gd, uid, rarity)
+        token, n = promotion_tokens(gd, uid, rarity)
         total += n * (unit_gems(gd, token) or 0.0)
     for item_id, count in grants:
         total += count * (unit_gems(gd, item_id) or 0.0)
@@ -86,7 +86,7 @@ def problems(gd: Gamedata, where: str, units: Iterable[int], grants: Iterable[tu
     list: the pack's price would leave it out unnoticed."""
     out = []
     for uid in units:
-        token, _ = _promotion_tokens(gd, uid, 1)
+        token, _ = promotion_tokens(gd, uid, 1)
         if unit_gems(gd, token) is None:
             out.append(f"{where}: the tokens of unit {uid} ({token}) have no gem price")
     for item_id, _ in grants:
