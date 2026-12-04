@@ -60,9 +60,6 @@ def test_every_obtainable_character_can_be_unlocked_within_two_years(server):
 # Characters whose guaranteed free grants over two years fall short of 330 (7 stars) in item_sources.grants():
 # - Jafar, Platinum Elsa: one-time lifetime events cap below 330 and have no repeatable free source.
 # - 10 contest-rank characters: bottom-band (#51+) contest payouts over 2 years are <330 (higher ranks or >2 years reach 330).
-# - 4 event-currency chest characters: their resetting events earn enough free event currency for 600-726 chests (each
-#   guarantees >=1 token), but store_source tags all store packs gate="purchase" and _pack_contents sets least=0 on
-#   multi-outcome slots.
 SEVEN_STAR_EXCEPTIONS: dict[str, str] = {
     "JAFAR": "lifetime event gives 230 once + 5 free passport = 235 (short 95; Jafar Raid drops Genie Jafar)",
     "PLATINUM ELSA": "lifetime event gives 250 once + 20 Arena lowest league = 270 (short 60; top Arena league reaches 450)",
@@ -76,10 +73,6 @@ SEVEN_STAR_EXCEPTIONS: dict[str, str] = {
     "LILY HOUGHTON": "contest-rank dependent (175 at #51+ in 2y; #26-50 reaches 330)",
     "PLATINUM MINNIE": "contest-rank dependent (190 at #51+ in 2y; #11-25 reaches 330)",
     "ELIZABETH SWANN": "contest-rank dependent (276 at #51+ in 2y; #26-50 reaches 330)",
-    "SOX": "free Interstellar Chest (event currency) gives >=681 tokens in 2y but is tagged gate='purchase' in store_source",
-    "GIZMODUCK": "free Circuit Chest (event currency) gives >=726 tokens in 2y but is tagged gate='purchase' in store_source",
-    "MOTHER GOTHEL": "free Sundrop Chest (event currency) gives >=600 tokens in 2y but is tagged gate='purchase' in store_source",
-    "CRUELLA": "free Glamorous Chest (event currency) gives >=600 tokens in 2y but is tagged gate='purchase' in store_source",
 }
 
 FREE_REPEATABLE_SYSTEMS = frozenset({"campaign", "shipments", "daily_quests", "raids", "events", "tower_events"})
@@ -91,7 +84,7 @@ def _free_7star_ok(grants: list[item_sources.Grant], need: int) -> tuple[bool, i
         if "purchase" in g.gate or "pass" in g.gate or g.gate == "stamps":
             continue
         if g.takes == 0:
-            if g.system in FREE_REPEATABLE_SYSTEMS:
+            if g.system in FREE_REPEATABLE_SYSTEMS or (g.system == "store" and g.least > 0):
                 return True, total
             continue
         if g.least > 0:

@@ -120,8 +120,14 @@ def _pack_contents(game: "Game", it: pb.StoreItem) -> tuple[tuple[int, int, int]
     if (got := packs.get(key)) is None:
         out = []
         for slot in inbox_store.pack_table(game, it):
-            sure = slot.chance >= 1.0 and len(slot.options) == 1
-            out += [(o.item_id, o.lo if sure else 0, o.hi) for o in slot.options if o.hi > 0]
+            items = {o.item_id for o in slot.options}
+            if slot.chance >= 1.0 and len(items) == 1:
+                lo = min(o.lo for o in slot.options)
+                hi = max(o.hi for o in slot.options)
+                if hi > 0:
+                    out.append((next(iter(items)), lo, hi))
+            else:
+                out += [(o.item_id, 0, o.hi) for o in slot.options if o.hi > 0]
         got = packs[key] = tuple(out)
     return got
 
@@ -326,6 +332,13 @@ def shipments_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
         yield from _shipment(game, "shipments", sh, lo, hi)
 
 
+def _store_gate(it: pb.StoreItem) -> str:
+    """Gems (31) and real-money IAPs are purchase-gated; event/loyalty/grand/passholder coins and free chests are free."""
+    if it.iap_product_id_ios or it.iap_product_id_android:
+        return "purchase"
+    return "purchase" if it.HasField("cost") and it.cost.item_id == 31 else ""
+
+
 def store_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
     """The store's packs (inbox_store): always, an event's packs while its event runs."""
     from arcane_server.handlers import inbox_store
@@ -338,9 +351,10 @@ def store_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
             windows.setdefault(w.group_id, []).append((w.begin, w.end + 1))
     for it in inbox_store._store_index(rules).values():
         rows = (Row("store_items", (it.id,)),)
+        gate = _store_gate(it)
         spans = windows.get(groups[it.id], []) if it.id in groups else [(lo, hi)]
         for begin, end in spans:
-            yield from _pack(game, "store", it, begin, end, _takes(it), rows, "purchase")
+            yield from _pack(game, "store", it, begin, end, _takes(it), rows, gate)
 
 
 def special_offers_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
