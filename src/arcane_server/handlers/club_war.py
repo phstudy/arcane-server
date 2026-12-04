@@ -49,9 +49,11 @@ War model (one war per club, state in club_kv scope=<club id>, key "war"):
   `multiplayer_battle_end` decides the winner; without one the result is taken from the units the client
   reports (every defender dead = win; the engine reports a unit only by its bootstrap persistent id, which
   pvp_bootstrap gives every squad unit). A lost fight keeps the defenders' remaining health.
-- Simulation (hourly, deterministic per war): during BATTLE phases each team's members fight on their own —
-  the player's AI club mates defeat AI_ATTACKS_OWN defenses an hour (preferring the club's node target; only with
-  server_played_club_members), each opponent AI_ATTACKS_OPPONENT. Score: pointsPerTick per owned node every
+- Simulation (front-loaded every SIM_STEP_S, deterministic per war): during BATTLE phases each team's members fight
+  on their own — an opening wave as soon as BATTLE starts, then smaller waves every SIM_STEP_S (10 game minutes)
+  following `u ** AI_ATTACK_CURVE` (sqrt), totaling about AI_ATTACKS_OWN per hour for the player's AI club mates
+  (preferring the club's node target; only with server_played_club_members) and AI_ATTACKS_OPPONENT per hour for each
+  opponent. Score: pointsPerTick per owned node every
   pointTickFrequencyS (+bonus above basesControlledThresholdForAdditionalPoints) and pointsForSuccessfulAttack per
   defeated defense. A club reaching winConditionPointThreshold wins: TALLY starts then (the rewards phase
   begins as soon as the winner is known).
@@ -101,10 +103,11 @@ TEAM_BY_OWNER = {"TEAM_A": 1, "TEAM_B": 2, "TEAM_C": 3}
 INTACT_REBUILD_TIME = 3600  # rebuild_finish_time of nodes that aren't rebuilding (measured on the device)
 MATCH_POOL = 3  # matchmaking rotates among the clubs closest in average power
 MUTATOR_EDGE = 0.25  # what a mutator node's category bonus (+20-30% health, +20% offense) is worth to its squads
-AI_ATTACKS_OWN = 2  # per hour of BATTLE phase
+AI_ATTACKS_OWN = 2  # average per hour of BATTLE phase (front-loaded by AI_ATTACK_CURVE)
 AI_ATTACKS_OPPONENT = 1
-SIM_STEP_S = 3600
-SIM_MAX_STEPS = 24 * 8
+SIM_STEP_S = 600  # 10 game minutes between simulation waves during BATTLE
+OPENING_WAVE_DELAY_S = 60  # opening wave fires 1 game minute after BATTLE starts
+AI_ATTACK_CURVE = 0.5  # cumulative share = u ** 0.5 (sqrt): aggressive opening wave, tapering over BATTLE
 
 # Mutator nodes (gamedata battles other than the default one). Measured on the device: battle
 # 8722361819467180 (node B12) -> TECH, 325760266965655 (B6, C6) -> ONWARD;
@@ -1105,17 +1108,54 @@ def _holds(game: Game, st: dict, d: dict[str, Any], x: dict, rng: random.Random)
     return bool(k) and rng.random() < MUTATOR_EDGE * k / pvp.SQUAD_SIZE
 
 
-def _sim_attacks(game: Game, st: dict, d: dict[str, Any], at: int, step: int) -> None:
+def _step_attacks(rate_per_hour: float, dur: int, k: int, num_steps: int) -> int:
+    """Attacks fired by a team at BATTLE step `k` (0 = opening wave at start+1s, 1..num_steps = every SIM_STEP_S).
+    Cumulative attacks follow `total * u ** AI_ATTACK_CURVE` (sqrt), so steps telescope cleanly to `total`."""
+    total = max(1, round(rate_per_hour * dur / 3600))
+    denom = num_steps + 1
+    prev_u = 0.0 if k == 0 else k / denom
+    cur_u = (k + 1) / denom
+    return round(total * (cur_u ** AI_ATTACK_CURVE)) - round(total * (prev_u ** AI_ATTACK_CURVE))
+
+
+def _battle_sim_steps(d: dict[str, Any], st: dict, after: int, upto: int) -> list[tuple[int, int, int, int, int]]:
+    """Grid of `(at, phase_idx, k, num_steps, dur)` simulation points in BATTLE phases with `after < at <= upto`.
+    Step k=0 fires at `win_lo + 1` (opening wave on the first _advance after BATTLE starts); k=1..num_steps fire
+    every SIM_STEP_S up to `win_hi`. Independent of call cadence: stepping and long catch-up hit the exact same grid."""
+    types, offs = phases(d)
+    start = st["start"]
+    out: list[tuple[int, int, int, int, int]] = []
+    for i, t in enumerate(types):
+        if t != "BATTLE":
+            continue
+        win_lo, win_hi = start + offs[i], start + offs[i + 1]
+        dur = win_hi - win_lo
+        if dur <= 0 or win_hi <= after or win_lo >= upto:
+            continue
+        num_steps = max(1, (dur + SIM_STEP_S - 1) // SIM_STEP_S)
+        for k in range(num_steps + 1):
+            at = min(win_hi, win_lo + (OPENING_WAVE_DELAY_S if k == 0 else k * SIM_STEP_S))
+            if after < at <= upto:
+                out.append((at, i, k, num_steps, dur))
+    return out
+
+
+def _sim_attacks(game: Game, st: dict, d: dict[str, Any], at: int, phase_idx: int, k: int,
+                 num_steps: int, dur: int) -> None:
+    """The server-played members' attacks at BATTLE step `(phase_idx, k)`: front-loaded by `_step_attacks`,
+    preferring the club's node target for human clubs with server-played members."""
     if st.get("sitting_out"):
         return
-    """The server-played members' attacks this hour: a server-played club AI_ATTACKS_OPPONENT, a club with humans
-    AI_ATTACKS_OWN if it has server-played members in the war (preferring the club's node target), else none."""
     played = {t: _server_played(game, c) for c, t in st["teams"].items()}
     for team in _teams(st):
-        n = AI_ATTACKS_OPPONENT if played[team] else AI_ATTACKS_OWN
+        rate = AI_ATTACKS_OPPONENT if played[team] else AI_ATTACKS_OWN
         if not played[team] and not any(x.get("ai") for x in st["defenses"].values() if x["team"] == team):
             n = 0  # no server-played club mates in this war
-        rng = _rng(st, "sim", team, step)
+        else:
+            n = _step_attacks(rate, dur, k, num_steps)
+        if n <= 0:
+            continue
+        rng = _rng(st, "sim", team, phase_idx, k)
         target_pref = _per(st, "target", team, "")
         for _ in range(n):
             cands = [nid for nid in st["nodes"] if attackable(st, d, team, nid, at)]
@@ -1125,7 +1165,13 @@ def _sim_attacks(game: Game, st: dict, d: dict[str, Any], at: int, step: int) ->
                     cands = other
             if not cands:
                 break
-            target = target_pref if target_pref in cands else rng.choice(sorted(cands))
+            if target_pref in cands:
+                target = target_pref
+            else:
+                # Focus fire on an already-damaged front-line node so a blitz captures it and cuts off the +10 bonus.
+                alive_cnt = {c: sum(1 for x in node_defenses(st, c) if not x["dead"]) for c in cands}
+                min_alive = min(alive_cnt.values())
+                target = rng.choice(sorted(c for c in cands if alive_cnt[c] == min_alive))
             alive = [x for x in node_defenses(st, target) if not x["dead"] and not _locked(st, x["id"])]
             if not alive:
                 if not any(not x["dead"] for x in node_defenses(st, target)):
@@ -1136,7 +1182,10 @@ def _sim_attacks(game: Game, st: dict, d: dict[str, Any], at: int, step: int) ->
             if _holds(game, st, d, x, rng):  # a successful defense scores for the defending team
                 st["scores"][str(x["team"])] += int(d.get("pointsForSuccessfulDefense", 0))
                 continue
-            if _defeat(st, d, x, team, at):
+            captured = _defeat(st, d, x, team, at)
+            if not played[team]:
+                _news_ai_win(game, st, team, rng)
+            if captured:
                 _news_capture(game, st, target, team)
 
 
@@ -1157,6 +1206,19 @@ def _loc(game: Game, key: str) -> str:
 def _news(game: Game, st: dict, club_id: str, key: str, *args: str) -> None:
     if clubs.has_humans(game, club_id):  # nobody reads a server-played club's chat
         st.setdefault("news", []).append([club_id, key, *args])
+
+
+def _news_ai_win(game: Game, st: dict, team: int, rng: random.Random) -> None:
+    """Announce an AI clubmate's simulated attack win in a human club's chat."""
+    ai = sorted(p for p in _per(st, "registered", team, []) if clubs._is_ai(game, p))
+    if not ai:
+        return
+    name = clubs.member_profile(game, rng.choice(ai)).username
+    if not name:
+        return
+    for cid, t in st["teams"].items():
+        if t == team:
+            _news(game, st, cid, "CLUB_ADMIN_MSG_CLUB_WAR_ATTACKER_WON", name)
 
 
 def _news_capture(game: Game, st: dict, nid: str, team: int) -> None:
@@ -1185,23 +1247,18 @@ def _regarrison(game: Game, st: dict, d: dict[str, Any], now: int) -> None:
 
 
 def _advance(game: Game, st: dict, d: dict[str, Any], now: int) -> None:
-    """Score ticks, hourly AI fights, rebuilds, round resets and rewards from the last update to `now`."""
-    t = st["last_sim"]
-    steps = 0
-    while t + SIM_STEP_S <= now and steps < SIM_MAX_STEPS:
-        nxt = t + SIM_STEP_S
-        _ensure_planned(game, st, d, nxt)
-        _tick_scores(st, d, st["last_tick"], nxt)
-        st["last_tick"] = nxt
-        _regarrison(game, st, d, nxt)
-        if _battle_windows(d, st, nxt - 1, nxt):
-            _sim_attacks(game, st, d, nxt, nxt // SIM_STEP_S)
-        _check_win(st, d, nxt)
-        t = nxt
-        steps += 1
-    if steps == SIM_MAX_STEPS:
-        t = now - (now - t) % SIM_STEP_S
-    st["last_sim"] = t
+    """Score ticks, front-loaded AI fights, rebuilds, round resets and rewards from the last update to `now`."""
+    for at, phase_idx, k, num_steps, dur in _battle_sim_steps(d, st, st["last_sim"], now):
+        if st.get("won_at") and at > st["won_at"]:
+            break
+        _ensure_planned(game, st, d, at)
+        _tick_scores(st, d, st["last_tick"], at)
+        st["last_tick"] = max(st["last_tick"], at)
+        _regarrison(game, st, d, at)
+        if _battle_windows(d, st, at - 1, at):
+            _sim_attacks(game, st, d, at, phase_idx, k, num_steps, dur)
+        _check_win(st, d, at)
+    st["last_sim"] = max(st["last_sim"], now)
     _ensure_planned(game, st, d, now)
     _tick_scores(st, d, st["last_tick"], now)
     st["last_tick"] = max(st["last_tick"], now)

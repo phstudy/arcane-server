@@ -949,3 +949,80 @@ def test_classic_line_ups_vary_from_war_to_war(server):
 
     assert squads(1) == squads(1)
     assert len({str(squads(n)) for n in range(1, 9)}) > 1
+
+
+async def test_ai_attacks_are_front_loaded_and_catch_up_matches_stepping(member, server):
+    """Within the first 10 game minutes of BATTLE both sides have attacked, the first hour has more attacks than a
+    late hour, full-war totals stay near AI_ATTACKS_* * hours, and a single catch-up jump matches 10-minute stepping."""
+    import copy
+
+    game = _game(server)
+    await member.call("club_war", pb.ClubWarRequest(), pb.ClubWarResponse)
+    st0 = copy.deepcopy(cw._load(game, HOME_CLUB))
+    d = cw.war_def(game, st0)
+    types, offs = cw.phases(d)
+    bi = types.index("BATTLE")
+    win_lo, win_hi = st0["start"] + offs[bi], st0["start"] + offs[bi + 1]
+    assert st0["last_sim"] == win_lo
+
+    def dead_by(st, attacker_team):
+        return sum(1 for x in st["defenses"].values() if attacker_team in x["defeated_by"])
+
+    def attempts_in(lo, hi, rate):
+        steps = cw._battle_sim_steps(d, st0, lo, hi)
+        return sum(cw._step_attacks(rate, dur, k, n) for _, _, k, n, dur in steps)
+
+    # First 10 game minutes: both sides have already attacked (opening wave + step 1)
+    assert attempts_in(win_lo, win_lo + 600, cw.AI_ATTACKS_OWN) >= 3
+    assert attempts_in(win_lo, win_lo + 600, cw.AI_ATTACKS_OPPONENT) >= 2
+    # First hour has strictly more attacks than a late hour (hour 11)
+    assert attempts_in(win_lo, win_lo + 3600, cw.AI_ATTACKS_OWN) > attempts_in(win_lo + 10 * 3600, win_lo + 11 * 3600, cw.AI_ATTACKS_OWN)
+    assert attempts_in(win_lo, win_lo + 3600, cw.AI_ATTACKS_OPPONENT) > attempts_in(win_lo + 10 * 3600, win_lo + 11 * 3600, cw.AI_ATTACKS_OPPONENT)
+
+    # Stepped simulation (every 10 game minutes through the whole BATTLE phase)
+    stepped = copy.deepcopy(st0)
+    cw._advance(game, stepped, d, win_lo + 600)
+    own_10m, opp_10m = dead_by(stepped, 1), dead_by(stepped, 2)
+    assert own_10m >= 1 and opp_10m >= 1, "both sides must attack within the first 10 game minutes"
+    t = win_lo + 600
+    while t < win_lo + 3600:
+        t += 600
+        cw._advance(game, stepped, d, t)
+    assert any(n["owner"] == 1 for nid, n in stepped["nodes"].items() if nid.startswith("B")), "opening blitz should capture a front-line node within the first hour"
+    assert any(m[1] == "CLUB_ADMIN_MSG_CLUB_WAR_ATTACKER_WON" and len(m) == 3 and m[2] for m in stepped["news"])
+    while t < win_hi:
+        t = min(win_hi, t + 600)
+        cw._advance(game, stepped, d, t)
+    own_full, opp_full = dead_by(stepped, 1), dead_by(stepped, 2)
+    assert 15 <= own_full <= 30 and 6 <= opp_full <= 16
+
+    # Single catch-up jump from win_lo -> win_hi must match stepping identically
+    jumped = copy.deepcopy(st0)
+    cw._advance(game, jumped, d, win_hi)
+    assert jumped["scores"] == stepped["scores"]
+    assert {k: (v["owner"], v["rebuild"]) for k, v in jumped["nodes"].items()} == {
+        k: (v["owner"], v["rebuild"]) for k, v in stepped["nodes"].items()
+    }
+    assert {k for k, x in jumped["defenses"].items() if x["dead"]} == {
+        k for k, x in stepped["defenses"].items() if x["dead"]
+    }
+
+
+async def test_multiplayer_front_loaded_enemy_attacks_only(seeded):
+    """In multiplayer (server_played_club_members=False), the server-played enemy club still front-loads attacks in
+    the first 10 game minutes of BATTLE while the human club's AI members do not attack."""
+    server, me = seeded
+    game = _game(server)
+    game.settings = dataclasses.replace(game.settings, toggles=dataclasses.replace(
+        game.settings.toggles, server_played_club_members=False))
+    cw._save(game, HOME_CLUB, {})
+    await me.call("club_war", pb.ClubWarRequest(), pb.ClubWarResponse)
+    st = cw._load(game, HOME_CLUB)
+    d = cw.war_def(game, st)
+    types, offs = cw.phases(d)
+    win_lo = st["start"] + offs[types.index("BATTLE")]
+    cw._advance(game, st, d, win_lo + 600)
+    # Human club has no defenses -> enemy captures at least one undefended front-line node right away;
+    # human club's AI members do not attack enemy defenses.
+    assert any(n["owner"] == 2 for nid, n in st["nodes"].items() if nid.startswith("A"))
+    assert not any(1 in x["defeated_by"] for x in st["defenses"].values())
