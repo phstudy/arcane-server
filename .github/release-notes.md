@@ -1,16 +1,10 @@
-## What's new in 0.9.0
+## What's new in 0.10.0
 
-Collectibles: about 320 trophies, profile frames, achievement pins and talismans that could not be earned before now
-have a source, placed where the original gave them as far as the evidence shows:
-- 6 trophies: heroic raid victories, Ascension / Inferno 3-A and Maleficent Prestige I first wins.
-- 40 profile frames: leaderboard contests, event final tiers, festival gifts, Sorcerer Showdown seasons,
-  Ascension / Inferno and the Passholder Gold / Platinum tracks.
-- 5 achievement pins: the starter pins (Mickey and Minnie Ears) and anniversary / Pixar Fest gifts.
-- 268 talismans: free celebration gift mail, the festivals' coin packs, five story events' first-win rewards and five
-  rotating talisman packs in the store.
+Cooldowns follow the original again, in every version: event and daily challenge battles (VIP still skips them),
+Sorcerer's Tournament attacks and the 2-hour shield of the top 200, club item requests (7 hours) and the wait after
+winning a raid tier. Hosts who want the old behaviour can turn `ARCANE_NO_COOLDOWNS=1` back on.
 
-FIND now lists the sources of the tutorial pins, the default avatar, the Arena and Sorcerer's Tournament trophies and
-Expedition energy.
+Offline app: the News page shows its pictures again; the phone now draws them itself.
 
 ## Arcane Play: download and play
 
