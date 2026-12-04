@@ -1830,13 +1830,10 @@ async def raid_battle_end(session: Session, req: pb.RaidBattleEndRequest) -> pb.
 
 @rpc("raid_battle_quit", pb.RaidBattleQuitRequest)
 async def raid_battle_quit(session: Session, req: pb.RaidBattleQuitRequest) -> pb.RaidBattleQuitResponse:
+    """A forfeited battle uses neither its characters nor its spells: they come back as they went in, in every tier
+    (heroic too, where nothing refreshes). Players of the original, phstudy/arcane-server#12; the attempt stays used."""
     pending = _PENDING.pop(session.game, session.player.id)
     c = _find_attempt(session, req.attempt_id or (pending.attempt_id if pending else ""))
-    if pending is not None:  # the spells and characters were used even though the battle was abandoned
-        ps = _player_state(session.game, session.player.id, c.info, c.st, c.now, club_id=c.club_id)
-        ps["spells"].extend(s for s in pending.spells if s not in ps["spells"])
-        _record_units(c.info, ps, pending.units, [])
-        save_player_state(session.game, session.player.id, c.info.id, ps)
     return pb.RaidBattleQuitResponse(raid_status=raid_status(session.game, c.club_id, session.player.id, c.info, c.st, c.now))
 
 

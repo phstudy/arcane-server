@@ -11,7 +11,7 @@ import uuid
 import pytest
 
 from conftest import (GameClient, assert_down_costs_nothing, assert_result_pending, battle_server_reports, client_text,
-                      human_team)
+                      human_team, engine_unit_results)
 from arcane_server.app import GAME as GAME_KEY
 from arcane_server.handlers import clubs, raid_milestones, raids
 from arcane_server.inventory import item_count
@@ -437,10 +437,11 @@ async def test_ursula_fallen_characters_are_out_survivors_keep_health(member, se
     start = await member.call("raid_battle_start", req, pb.RaidBattleStartResponse)
     human = next(p for p in pb.BattleLib_Bootstrap.FromString(start.bootstrap_bytes).players if p.is_human)
     assert [round(u.health_percent, 2) for u in human.squads[0].units] == [0.4] * 5
-    # a quit battle: the characters are out
+    # a forfeited battle gives its characters back as they went in (#12)
     quit_ = await member.call("raid_battle_quit", pb.RaidBattleQuitRequest(attempt_id=s.attempt_id),
                               pb.RaidBattleQuitResponse)
-    assert not any(u.is_alive for u in quit_.raid_status.unit_status)
+    assert {u.definition_id: (u.is_alive, round(u.health_percent, 2)) for u in quit_.raid_status.unit_status} == {
+        u: (True, 0.4) for u in units}
 
 
 async def test_simulated_members_weaken_ursula_and_the_player_finishes(member, server):
@@ -558,21 +559,31 @@ async def test_titans_heroic_needs_each_titan_last_on_tier_4(member, server):
     assert (await member.call_raw("raid_battle_start", req)).response_code == pb.RAID_REQUIREMENT_FAILED_ERROR
     del req.units[4:]  # also not a full squad
     assert (await member.call_raw("raid_battle_start", req)).response_code == pb.RAID_REQUIREMENT_FAILED_ERROR
-    # unlimited attempts with fresh characters; used ones never come back
+    # unlimited attempts with fresh characters; fallen ones never come back, forfeited ones do (#12)
     p = game.player(USER_ID)
     for u in p.unit_inventory:
         u.rarity, u.gear_tier = 7, 8
     game.save(USER_ID)
     pool = [u.definition_id for u in p.unit_inventory]
     assert len(pool) >= 35
-    for n in range(7):  # more than any tier's daily attempts
+    for _ in range(2):  # a forfeit leaves the squad free to fight again at once
+        start = await member.call("raid_battle_start", pb.RaidBattleStartRequest(
+            raid=pb.RaidIdentifier(raid_id=raids.TITANS, tier_index=4), units=pool[:5], attempt_id=s.attempt_id,
+            battle_index=0), pb.RaidBattleStartResponse)
+        await member.call("raid_battle_quit", pb.RaidBattleQuitRequest(attempt_id=s.attempt_id),
+                          pb.RaidBattleQuitResponse)
+    for n in range(7):  # more than any tier's daily attempts; each squad falls
         squad = pool[5 * n:5 * n + 5]
         start = await member.call("raid_battle_start", pb.RaidBattleStartRequest(
             raid=pb.RaidIdentifier(raid_id=raids.TITANS, tier_index=4), units=squad, attempt_id=s.attempt_id,
             battle_index=n % 4), pb.RaidBattleStartResponse)
-        assert start.bootstrap_bytes
-        await member.call("raid_battle_quit", pb.RaidBattleQuitRequest(attempt_id=s.attempt_id),
-                          pb.RaidBattleQuitResponse)
+        human = next(pl for pl in pb.BattleLib_Bootstrap.FromString(start.bootstrap_bytes).players if pl.is_human)
+        mine = {u.persistent_id for u in human.squads[0].units}
+        results = engine_unit_results(start.bootstrap_bytes,
+                                      lambda u, team: 0.0 if u.persistent_id in mine else u.health_percent)
+        await member.call("raid_battle_end", pb.RaidBattleEndRequest(
+            win=False, units=results, attempt_id=s.attempt_id, raid_id=raids.TITANS, tier_index=4,
+            battle_index=n % 4), pb.RaidBattleEndResponse)
     _refresh(game, USER_ID, raids.TITANS)  # time passes: no effect in heroic
     req = pb.RaidBattleStartRequest(raid=pb.RaidIdentifier(raid_id=raids.TITANS, tier_index=4), units=pool[:5],
                                     attempt_id=s.attempt_id, battle_index=0)
@@ -1362,3 +1373,24 @@ async def test_titans_summary_selects_each_members_battle_and_the_leaders_target
     raids.save_state(game, CLUB_ID, raids.TITANS, st)
     s = raids.raid_status(game, CLUB_ID, USER_ID, info, raids.load_state(game, CLUB_ID, raids.TITANS), clubs.now_s())
     assert (s.player_battle_index, s.club_leader_battle_index) == (1, 1)
+
+
+async def test_a_forfeited_battle_gives_back_its_characters_and_spells(member, server):
+    """#12: forfeiting a battle uses neither the squad nor the spells; the same squad and spells start a battle again at
+    once (no refresh), and the attempt stays used."""
+    game = _game(server)
+    _train_squad(member, game)
+    _fund(game, CLUB_ID, raids.URSULA, 0)
+    s = await _start(member, raids.URSULA, 0)
+    units, spells = await _squad(member, game)
+    req = pb.RaidBattleStartRequest(raid=pb.RaidIdentifier(raid_id=raids.URSULA, tier_index=0), units=units,
+                                    spells=spells, attempt_id=s.attempt_id)
+    await member.call("raid_battle_start", req, pb.RaidBattleStartResponse)
+    quit_ = await member.call("raid_battle_quit", pb.RaidBattleQuitRequest(attempt_id=s.attempt_id),
+                              pb.RaidBattleQuitResponse)
+    assert all(u.is_alive and u.health_percent == 1.0 for u in quit_.raid_status.unit_status
+               if u.definition_id in units)
+    assert not set(spells) & set(quit_.raid_status.used_spell_ids)
+    assert quit_.raid_status.remaining_attempts == s.max_attempts - 1
+    start = await member.call("raid_battle_start", req, pb.RaidBattleStartResponse)
+    assert start.bootstrap_bytes
