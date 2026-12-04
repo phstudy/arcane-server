@@ -1,15 +1,7 @@
-## What's new in 0.4.0
+## What's new in 0.4.1
 
-The store sells the event chests of eight story events again, each while its event runs: Seeing Spots (Glamorous
-Chest), Scar's Lair (Lion King Chest), Gizmo's Tech Training (Circuit Chest), Heart and Fang (Kumandra Chest), To
-Infinity (Interstellar Chest), Pirates of the Caribbean (Buccaneer's Chest), Supers Collide (Super Chest) and The
-Queen's Clash (Heart Chest). The coins these events give have something to buy again. (#10)
-
-Club members played by the server now chat in English in club chat: they answer you, welcome new members and now and
-then say something of their own, a few lines at most, never a flood. A club you create fills up with them over time,
-up to 50 members: an open club takes them in, a club that takes requests gets join requests for you to approve, an
-invite-only club is left alone, and a member you kick does not come back. This is on in single-player and in the
-offline app, off on multiplayer servers; `ARCANE_AI_CHAT=0` turns the chat off.
+An item's FIND screen shows how many of it each Sorcery Surge and Mystic Leap bundle gives, instead of
+"18,446,744,073,709,551,615 - 0". (#11)
 
 ## Arcane Play: download and play
 
