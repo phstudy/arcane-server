@@ -1,15 +1,8 @@
-## What's new in 0.7.0
+## What's new in 0.8.0
 
-Lifetime Quests: the Quests screen's Lifetime tab now has the original's quest lines (player level, collecting heroes,
-villains and spells, campaigns, towers, the Arena, club donations, packs, the Exchange and more), each stage paying
-gems and a Maleficent token, so Maleficent can now be taken to 7 stars. Existing accounts get credit for what they
-have already done; imported accounts continue from the stage they had reached.
-
-Seeing Spots: the Glamorous Chest has the original's picture and contents (Cruella tokens, Beta Ability Runes and
-Wispy Droplets on its card, plus gold and supporting villains' tokens). (#10)
-
-FIND no longer lists a lifetime event's first-win rewards again after you have earned them, and counts event-coin
-chests as free.
+Outfits: the store now sells the original's outfit packs for the 29 outfits that could not be obtained before (Sulley's
+Worn-Out Jacket among them). Each pack unlocks its outfit and adds the character's tokens and other items; they take
+turns in the store's special offers.
 
 ## Arcane Play: download and play
 
