@@ -1444,3 +1444,99 @@ def test_heroic_heroes_and_spells_come_back_daily_in_single_player(server):
     assert raids._player_state(game, "NOBODY01", info, st, now)["refresh"] == 0
     assert raids.definitions(game)[[d.id for d in raids.definitions(game)].index(info.id)].tiers[
         heroic].unit_spell_refresh_interval_days == 0
+
+
+async def test_ai_members_hit_the_flagged_titan_first(member, server):
+    """The club target the client flags in Titans (club_leader_battle_index: the battle the leader last started) is
+    where the server-played members' damage goes first; only once it is down do they spread out."""
+    import random
+
+    game = _game(server)
+    _train_squad(member, game, rarity=6, gear_tier=6)  # tier 1 requires 6 stars
+    _fund(game, CLUB_ID, raids.TITANS, 0)
+    status = await _start(member, raids.TITANS, 0)
+    st = raids.load_state(game, CLUB_ID, raids.TITANS)
+    info = raids.RAIDS[raids.TITANS]
+    units, _ = await _squad(member, game)
+    await member.call("raid_battle_start", pb.RaidBattleStartRequest(
+        raid=pb.RaidIdentifier(raid_id=raids.TITANS, tier_index=0), units=units, attempt_id=status.attempt_id,
+        battle_index=2), pb.RaidBattleStartResponse)
+    st = raids.load_state(game, CLUB_ID, raids.TITANS)
+    flagged = raids._club_target(game, CLUB_ID, info, st, raids.now_s())
+    assert flagged == 2
+    before = {bi: raids._group_health(st["enemies"], bi) for bi in {e["bi"] for e in st["enemies"]}}
+    raids._apply_ai_damage(game, CLUB_ID, st, 0.05, random.Random(1), target=flagged)
+    after = {bi: raids._group_health(st["enemies"], bi) for bi in before}
+    assert after[2] < before[2]
+    assert all(after[bi] == before[bi] for bi in before if bi != 2)
+
+
+LYTHOS_BODY = 8487478779073914  # u_lythos: the model; its two heads (u_lythos_head) are the targets
+
+
+def _lythos(st) -> tuple[dict, list[dict]]:
+    grp = [e for e in st["enemies"] if e["bi"] == 3]
+    return next(e for e in grp if e["def"] == LYTHOS_BODY), [e for e in grp if e["def"] != LYTHOS_BODY]
+
+
+def _heads_mean(heads) -> float:
+    return sum(h["hp"] * h["max"] for h in heads) / sum(h["max"] for h in heads)
+
+
+def test_display_units_are_only_the_lythos_body():
+    assert raids._display_units() == {LYTHOS_BODY}
+
+
+async def test_ai_members_hit_the_rock_titan_heads_not_its_body(member, server):
+    """The Lythos body is not targetable: the server-played members' damage goes to the heads, and the body's health
+    follows them (the mean, as captured), so the titan stands while a head does."""
+    import random
+
+    game = _game(server)
+    _train_squad(member, game, rarity=6, gear_tier=6)
+    _fund(game, CLUB_ID, raids.TITANS, 0)
+    await _start(member, raids.TITANS, 0)
+    st = raids.load_state(game, CLUB_ID, raids.TITANS)
+    for frac in (0.05, 0.12, 0.2):  # a head partly down / one head down / both down
+        for e in st["enemies"]:
+            e["hp"] = 1.0
+        raids._apply_ai_damage(game, CLUB_ID, st, frac, random.Random(1), target=3)
+        body, heads = _lythos(st)
+        assert min(h["hp"] for h in heads) < 1.0
+        assert body["hp"] == pytest.approx(_heads_mean(heads))
+        assert (body["hp"] > raids.DEAD) == any(h["hp"] > raids.DEAD for h in heads)
+
+
+async def test_rock_titan_battle_keeps_its_body_and_heals_old_states(member, server):
+    """A state saved before the fix (body felled first, one head still standing) loads with the body back at the
+    heads' mean: the battle sends the model with the living head, and the end keeps the body following the heads."""
+    game = _game(server)
+    _train_squad(member, game, rarity=6, gear_tier=6)
+    _fund(game, CLUB_ID, raids.TITANS, 0)
+    status = await _start(member, raids.TITANS, 0)
+    st = raids.load_state(game, CLUB_ID, raids.TITANS)
+    body, heads = _lythos(st)
+    body["hp"], heads[0]["hp"], heads[1]["hp"] = 0.0, 0.0, 0.8
+    raids.save_state(game, CLUB_ID, raids.TITANS, st)
+    body, heads = _lythos(raids.load_state(game, CLUB_ID, raids.TITANS))
+    assert body["hp"] == pytest.approx(0.4)
+
+    units, _ = await _squad(member, game)
+    start = await member.call("raid_battle_start", pb.RaidBattleStartRequest(
+        raid=pb.RaidIdentifier(raid_id=raids.TITANS, tier_index=0), units=units, attempt_id=status.attempt_id,
+        battle_index=3), pb.RaidBattleStartResponse)
+    bs = pb.BattleLib_Bootstrap.FromString(start.bootstrap_bytes)
+    sent = {u.definition_id: u.health_percent for p in bs.players if not p.is_human for sq in p.squads for u in sq.units}
+    assert sent == {LYTHOS_BODY: pytest.approx(0.4), heads[1]["def"]: pytest.approx(0.8)}
+
+    # the end: the client reports the body as it likes; the body follows the heads, and no damage is counted for it
+    enemies = sorted(sent)
+    res = [pb.UnitBattleResult(persistent_id=i + 1, is_alive=True,
+                               health_percent=0.0 if d == LYTHOS_BODY else 0.5) for i, d in enumerate(
+        u.definition_id for p in bs.players if not p.is_human for sq in p.squads for u in sq.units)]
+    assert len(res) == len(enemies)
+    await member.call("raid_battle_end", pb.RaidBattleEndRequest(
+        win=False, units=res, attempt_id=status.attempt_id, raid_id=raids.TITANS, tier_index=0, battle_index=3),
+        pb.RaidBattleEndResponse)
+    body, heads = _lythos(raids.load_state(game, CLUB_ID, raids.TITANS))
+    assert heads[1]["hp"] == pytest.approx(0.5) and body["hp"] == pytest.approx(0.25)

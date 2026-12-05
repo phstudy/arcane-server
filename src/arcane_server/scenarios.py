@@ -25,6 +25,7 @@ setting on the multiplayer profile. tests/test_scenarios.py applies every scenar
 from __future__ import annotations
 
 import logging
+import random
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -155,9 +156,16 @@ def _raid_in_progress(game: Game, public_id: str, p: dict[str, Any]) -> str:
         raids.start_in_progress(game, club_id, info, p["tier"] - 1, raids.now_s(), p["health"] / 100, p["defeated"])
     except ValueError as e:
         raise ScenarioError(str(e)) from None
+    hit = ""
+    if p["members_hit"]:
+        st = raids.load_state(game, club_id, info.id)
+        target = p["target"] - 1 if p["target"] else None
+        raids._apply_ai_damage(game, club_id, st, p["members_hit"] / 100, random.Random(0), target=target)
+        raids.save_state(game, club_id, info.id, st)
+        hit = f", then the other members removed {p['members_hit']}% of the overall health"
     fielded = _raid_squad(game, public_id, info.spec(p["tier"] - 1).battle_restriction, p["squad"]) if p["squad"] else ""
     return (f"{info.key} raid tier {p['tier']} in progress in club {club_id}: bosses at {p['health']}%, "
-            f"{p['defeated']} defeated{fielded}")
+            f"{p['defeated']} defeated{hit}{fielded}")
 
 
 def _raid_squad(game: Game, public_id: str, restriction_id: int, level: int) -> str:
@@ -447,7 +455,12 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in (
                            _parse_int(0, 9), lambda _p: 0),
          "squad": Param("a unit level: the account's five strongest units raised to the tier's stars and gear tier "
                         "and to this level (BATTLE then fights; their effects land on the bosses); default 0, units "
-                        "untouched", _parse_int(0, 100), lambda _p: 0)},
+                        "untouched", _parse_int(0, 100), lambda _p: 0),
+         "members_hit": Param("percent of the overall raid health the other (server-played) members then remove, "
+                              "through the server's own damage (it stops at 1% overall); default 0",
+                              _parse_int(0, 99), lambda _p: 0),
+         "target": Param("the club's flagged battle the members hit first, 1-based (Titans: 1 Pyros .. 4 Lythos); "
+                         "default 0, none (they pick at random)", _parse_int(0, 9), lambda _p: 0)},
         _check_raid_reward),
     Scenario(
         "expedition-floor-chest",

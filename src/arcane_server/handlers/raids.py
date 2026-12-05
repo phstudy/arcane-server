@@ -812,9 +812,12 @@ def _new_enemies(gd: Any, info: RaidInfo, tier: int) -> list[dict[str, Any]]:
 
 
 def load_state(game: Game, club_id: str, raid_id: int) -> dict[str, Any]:
-    return clubs.kv_get_json(game, club_id, _club_key(raid_id), None) or {
-        "attempt_id": "", "tier": -1, "state": pb.UNSTARTED, "start": 0, "end": 0, "unlocked": 1, "last_tier": -1,
-        "enemies": [], "damage": {}, "last_tick": 0, "fallen": [], "final_titans": []}
+    st = clubs.kv_get_json(game, club_id, _club_key(raid_id), None)
+    if st is None:
+        return {"attempt_id": "", "tier": -1, "state": pb.UNSTARTED, "start": 0, "end": 0, "unlocked": 1,
+                "last_tier": -1, "enemies": [], "damage": {}, "last_tick": 0, "fallen": [], "final_titans": []}
+    _sync_display_units(st)  # states saved before display units followed their encounter (a body with no health)
+    return st
 
 
 def save_state(game: Game, club_id: str, raid_id: int, st: dict[str, Any]) -> None:
@@ -848,6 +851,31 @@ def _group_health(enemies: list[dict[str, Any]], bi: int) -> float:
     return sum(max(e["hp"], 0.0) * e["max"] for e in grp) / total
 
 
+@cache
+def _display_units() -> frozenset[int]:
+    """Bosses that are only the model of their encounter's other bosses: not targetable, no health bar (the Lythos
+    body, u_lythos, whose two heads are fought). Nothing hits them; their health follows the others
+    (_sync_display_units)."""
+    return frozenset(u.definition_id for t in templates().values() for sq in _enemy_player(t.bootstrap).squads
+                     for u in sq.units if u.not_targetable and u.no_health_bar)
+
+
+def _sync_display_units(st: dict[str, Any]) -> None:
+    """A display unit's health = the max-weighted mean of its encounter's other bosses, as the original sent it (the
+    captured Lythos tier 3 / 4 battle starts: body 0.180927 = heads (0.010473 + 0.351381) / 2, body 0.9978255 =
+    (0.996862 + 0.998789) / 2). So the body stands while a head does, and a battle start always sends the model."""
+    shown = _display_units()
+    for e in st["enemies"]:
+        if e["def"] not in shown:
+            continue
+        others = [o for o in st["enemies"] if o["bi"] == e["bi"] and o["enc"] == e["enc"] and o["def"] not in shown]
+        total = sum(o["max"] for o in others)
+        if total:
+            e["hp"] = sum(max(o["hp"], 0.0) * o["max"] for o in others) / total
+            if e["hp"] <= DEAD:
+                e["hp"] = 0.0
+
+
 def _drop_minors(st: dict[str, Any]) -> None:
     """Units marked minor (the Cobra Jafar pillars) fall when their encounter's bosses are down: the battle script
     ends the encounter then, and an encounter with only them left could not be fought."""
@@ -860,6 +888,7 @@ def _drop_minors(st: dict[str, Any]) -> None:
 
 def _note_fallen(st: dict[str, Any]) -> None:
     """Append battles whose bosses just all fell to st["fallen"] (the last entry = the final boss/titan)."""
+    _sync_display_units(st)
     _drop_minors(st)
     fallen = st.setdefault("fallen", [])
     for g in sorted({e["bi"] for e in st["enemies"]}):
@@ -888,9 +917,11 @@ def _ai_members(game: Game, club_id: str) -> list[str]:
     return [m.public_id for m in clubs.club_members(game, club_id) if clubs._is_ai(game, m.public_id)]
 
 
-def _apply_ai_damage(game: Game, club_id: str, st: dict[str, Any], frac: float, rng: random.Random) -> None:
+def _apply_ai_damage(game: Game, club_id: str, st: dict[str, Any], frac: float, rng: random.Random,
+                     target: int | None = None) -> None:
     """Remove `frac` of the overall raid health (in overall-health units), credited to the AI members (none in a
-    solo club: the boss just weakens)."""
+    solo club: the boss just weakens). `target`: the club's flagged battle (non-sequential raids: the club
+    leader's, which the client flags as the club target): the members take it down first, then spread out."""
     ai = _ai_members(game, club_id)
     frac = min(frac, overall_health(st) - AI_HEALTH_FLOOR)  # the final blow is the player's
     if frac <= 0 or not game.settings.toggles.server_played_club_members:
@@ -903,7 +934,7 @@ def _apply_ai_damage(game: Game, club_id: str, st: dict[str, Any], frac: float, 
         alive = [g for g in groups if _group_health(st["enemies"], g) > DEAD]
         if not alive:
             break
-        g = rng.choice(alive)
+        g = target if target in alive else rng.choice(alive)
         grp = [e for e in st["enemies"] if e["bi"] == g]
         total = sum(e["max"] for e in grp) or 1
         hp_budget = min(budget, _group_health(st["enemies"], g)) * total
@@ -911,6 +942,8 @@ def _apply_ai_damage(game: Game, club_id: str, st: dict[str, Any], frac: float, 
         for e in grp:  # sequential: the first living boss takes the hits
             if hp_budget <= 0:
                 break
+            if e["def"] in _display_units():
+                continue  # not a target: follows the others (_note_fallen)
             have = max(e["hp"], 0.0) * e["max"]
             take = min(have, hp_budget)
             e["hp"] = (have - take) / e["max"] if e["max"] else 0.0
@@ -982,7 +1015,7 @@ def _tick(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], now: int
     last = st.get("last_tick") or st["start"]
     hours = max(0, min(now, st["end"]) - last) / 3600
     rng = random.Random(f"{st['attempt_id']}:{now}")
-    _apply_ai_damage(game, club_id, st, AI_DAMAGE_PER_HOUR * hours, rng)
+    _apply_ai_damage(game, club_id, st, AI_DAMAGE_PER_HOUR * hours, rng, target=_club_target(game, club_id, info, st, now))
     st["last_tick"] = max(last, min(now, st["end"]))
     if all(e["hp"] <= DEAD for e in st["enemies"]):
         _finish(game, club_id, info, st, now)
@@ -1155,6 +1188,15 @@ def living_battle(info: RaidInfo, st: dict[str, Any], chosen: int | None) -> int
     if chosen in living:
         return chosen
     return living[0] if living else battle_indices(info)[0]
+
+
+def _club_target(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], now: int) -> int | None:
+    """The flagged battle of a non-sequential raid (the club leader's, as chosen_battles), else None."""
+    if info.raid_type != pb.NON_SEQUENTIAL:
+        return None
+    leader = clubs.club_leader(game, club_id)
+    lead = _player_state(game, leader, info, st, now, club_id=club_id).get("battle") if leader else None
+    return living_battle(info, st, lead)
 
 
 def chosen_battles(game: Game, club_id: str, player_id: str, info: RaidInfo, st: dict[str, Any],
@@ -1820,6 +1862,8 @@ async def raid_battle_end(session: Session, req: pb.RaidBattleEndRequest) -> pb.
     dealt_hp = 0.0
     for i, r in zip(pending.enemy_slots, results):
         e = st["enemies"][i]
+        if e["def"] in _display_units():
+            continue  # follows the others (_tick); its health is no damage of its own
         after = max(r.health_percent, 0.0) if r.is_alive else 0.0
         if after <= DEAD:
             after = 0.0

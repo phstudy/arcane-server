@@ -229,11 +229,27 @@ async def test_raid_in_progress_fields_a_squad(aiohttp_client, settings):
     assert start.bootstrap_bytes
 
 
+async def test_raid_in_progress_members_hit_the_flagged_titan(aiohttp_client, settings):
+    """members_hit / target: the other members' damage, through the server's own code, on the flagged battle (Rock
+    Titan): its heads take it and its body follows them, so the titan is still standing."""
+    server = await aiohttp_client(create_app(settings))
+    game = server.app[GAME_KEY]
+    c = await GameClient(server, "test-" + uuid.uuid4().hex).login()
+    club = scenarios._club(game, game.player(c.public_id))
+    scenarios.apply(game, c.public_id, "raid-in-progress:raid=titans,members_hit=15,target=4")
+    st = raids.load_state(game, club, raids.TITANS)
+    groups = {bi: raids._group_health(st["enemies"], bi) for bi in range(4)}
+    assert groups[0] == groups[1] == groups[2] == 1.0 and 0.0 < groups[3] < 1.0
+    body = next(e for e in st["enemies"] if e["def"] in raids._display_units())
+    assert body["hp"] > raids.DEAD
+
+
 @pytest.mark.parametrize("spec, params", [
     ("raid-reward:raid=ursula", {"raid": raids.URSULA, "tier": 6, "chests": 1}),
     ("raid-reward:raid=titans,tier=2,chests=3", {"raid": raids.TITANS, "tier": 2, "chests": 3}),
     (" raid-reward: raid=jafar , tier=1 ", {"raid": raids.JAFAR, "tier": 1, "chests": 1}),
-    ("raid-in-progress:raid=titans", {"raid": raids.TITANS, "tier": 1, "health": 100, "defeated": 0, "squad": 0}),
+    ("raid-in-progress:raid=titans", {"raid": raids.TITANS, "tier": 1, "health": 100, "defeated": 0, "squad": 0,
+                                      "members_hit": 0, "target": 0}),
     ("expedition-treasure-room", {"difficulty": 1, "floor": 1, "spent": 0}),
     ("unit-star-up:unit=12", {"unit": 12}),
     ("campaign-squad:units=Horned_King+mickey_mouse", {"units": ("horned_king", "mickey_mouse"), "gear": 1}),
