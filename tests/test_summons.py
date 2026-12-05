@@ -82,13 +82,16 @@ def test_pixie_duster_grey_summons_blue_and_green(gd):
     assert all(a.unit_type == bb.UNIT_TYPE["SPAWNED_ADD"] and a.health_percent == 1.0 for a in adds.values())
 
 
-def test_handlers_send_bootstraps_through_bootstrap_bytes():
-    """A bootstrap serialized elsewhere would skip number_summons."""
-    src = PROJECT_ROOT / "src" / "arcane_server"
-    bad = [f"{p.name}:{i}" for p in src.rglob("*.py") for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
-           if re.search(r"\b(bs|bootstrap)\.SerializeToString\(\)", line) and "def bootstrap_bytes" not in line
-           and p.name != "battle_bootstrap.py"]
-    assert not bad
+def test_bootstraps_are_serialized_through_bootstrap_bytes():
+    """A bootstrap serialized elsewhere skips number_summons: every summon template keeps id 0, the script files them
+    all under one id and a summoning ability spawns another summon's unit (Davy Jones' Dead Man's Chest summoned
+    chests instead of crewmates and looped until the call stack overflowed). The server and the tools that build,
+    store or play bootstraps all go through it."""
+    roots = [PROJECT_ROOT / "src" / "arcane_server", PROJECT_ROOT / "tools"]
+    bad = [f"{p.relative_to(PROJECT_ROOT)}:{i}" for root in roots for p in root.rglob("*.py")
+           for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+           if re.search(r"\b(bs|bootstrap|boot)\.SerializeToString\(\)", line) and p.name != "battle_bootstrap.py"]
+    assert not bad, f"serialize a BattleLib_Bootstrap with battle_bootstrap.bootstrap_bytes(bs), not bs.SerializeToString(): {bad}"
 
 
 async def test_campaign_battle_sends_complete_summons(client):

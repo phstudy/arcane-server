@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from arcane_server import clock, flatbuf, news, news_art, news_i18n, schedule
+from arcane_server import battle_script, clock, flatbuf, news, news_art, news_i18n, schedule
 from arcane_server.app import GAME
 from arcane_server.handlers import events, leaderboards, passport, summoner_showdown
 from arcane_server.proto import serverproto_pb2 as pb
@@ -51,9 +51,11 @@ async def test_served_gamedata_points_the_newsletter_at_the_address_the_client_u
     assert one == "http://127.0.0.1:28080/news/english" and lm == "http://127.0.0.1:28080/news"
     assert per == [f"http://127.0.0.1:28080/news/{lang}" for lang in NEWSLETTER_LANGUAGES]
     assert newsletter_urls(b.data)[2][9] == "http://10.1.2.3:18480/news/chineseTraditional"
-    # the original part is unchanged except the repointed references: the strings / table are appended
+    # the original part is unchanged except the repointed references: the strings / table are appended (the battle
+    # script's slot aside: battle_script writes the fixed script there)
     cat = passport.catalog(g)
-    assert len(a.data) > len(cat.gamedata) and sum(x != y for x, y in zip(cat.gamedata, a.data)) < 10 * 8 * 16
+    rest = battle_script.without_fixed_script(a.data, cat.gamedata)
+    assert len(a.data) > len(cat.gamedata) and sum(x != y for x, y in zip(cat.gamedata, rest)) < 10 * 8 * 16
     # meta hands out the variant for the request's Host and the CDN serves it
     meta = await client.http.post("/meta", data=pb.RequestEnvelope(
         client_version=CLIENT_VERSION, payload=pb.MetadataRequest().SerializeToString()).SerializeToString())

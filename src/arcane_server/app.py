@@ -373,6 +373,14 @@ async def _announce_maintenance(app: web.Application) -> None:
 LOOPBACK_BASE = re.compile(r"^http://127\.0\.0\.1:\d{1,5}$")
 
 
+async def cdn_battle_script_fixes(request: web.Request) -> web.StreamResponse:
+    """The fixes to the battle script, for an app that builds the gamedata from its own copy and the delta (which
+    keeps the original script): battle_script.fixes_text."""
+    from arcane_server import battle_script
+
+    return web.Response(text=battle_script.fixes_text(), content_type="text/plain")
+
+
 async def cdn_gamedata_delta(request: web.Request) -> web.StreamResponse:
     """The served gamedata as changes to the client's own copy (served_gamedata.delta): no client content in it.
     X-Arcane-Public-Base names the multiplayer app's loopback proxy (http://127.0.0.1:<port> only, anything else is
@@ -460,6 +468,7 @@ def create_app(settings: Settings, phases: startup.Phases | None = None) -> web.
     app.router.add_get("/assets/{version}/{name}", cdn_asset)
     app.router.add_get("/gamedata/{version}/gamedata-static.bin", cdn_gamedata)
     app.router.add_get("/gamedata/{version}/gamedata-static.delta", cdn_gamedata_delta)
+    app.router.add_get("/gamedata/{version}/battle-script-fixes.txt", cdn_battle_script_fixes)
     app.router.add_get("/localization/{version}/Loc_{lang}.txt", cdn_localization)
     app.router.add_get("/_debug/status", debug_status)
     app.router.add_post("/internal/multiplayer_battle_end", internal_battle_end)

@@ -89,7 +89,7 @@ def content_checks() -> tuple[Check, ...]:
     """CONTENT_CHECKS (built on first use: the handlers import most of the server)."""
     from arcane_server import game as game_rules
     from arcane_server import (
-        bonus_loot, content_data, content_enemies, email_connect, item_sources, live_content, map_chests, news_i18n,
+        battle_script, bonus_loot, content_data, content_enemies, email_connect, item_sources, live_content, map_chests, news_i18n,
         passholder_chests, required_parts, summons,
         video_waves,
     )
@@ -126,6 +126,8 @@ def content_checks() -> tuple[Check, ...]:
         Check("video_waves", "battle waves (content/campaigns, content/events) do not resolve", video_waves.content_problems),
         Check("enemies", "PvE enemies the battle code cannot build", content_enemies.problems),
         Check("summons", "summoned units are incomplete", summons.problems),
+        Check("battle_script", "battle script fixes (battle_script.FIXES) do not match the gamedata's script",
+              lambda g: battle_script.problems(bytes(g.gamedata.raw["battleScript"]))),
         Check("summoner_showdown", "content/summoner_showdown is inconsistent",
               lambda g: summoner_showdown.content_problems(g.gamedata)),
         Check("special_offers", "content/store/special_offers.json is inconsistent", special_offers.content_problems),

@@ -18,6 +18,8 @@ with the server's rewrites applied.
   store option draws nothing there, so a claimed chest of such a map was missing).
 - Stamp cards: stamps.killSwitch off (handlers/stamps.py `enable_in_gamedata`; the 2024-08 gamedata has the feature
   switched off, the end of service).
+- Battle script: bugs in the client's battle script fixed in its slot (battle_script.FIXES; the battle server plays
+  remote battles with the same fixed script). The delta keeps the original script (battle_script module doc).
 
 The version is a hash of what went into the rewrite (season layout, game calendar, base URL): it changes when the
 result does, so clients re-download it then.
@@ -32,7 +34,7 @@ import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from arcane_server import clock, flatbuf, map_chests, news
+from arcane_server import battle_script, clock, flatbuf, map_chests, news
 from arcane_server.game import lockable_feature_ids, served_legacy_features
 from arcane_server.handlers import passport, stamps
 from arcane_server.wire_time import Kind
@@ -71,7 +73,8 @@ def served_gamedata(game: "Game", base_url: str, version: str | None = None, now
     legacy = sorted(served_legacy_features(game.settings.toggles))
     ver = str(uuid.uuid5(uuid.NAMESPACE_URL, f"arcane-gamedata:{cat.base_version}:passport-run:{run}"
                                              f":clock:{c.anchor_real}:{c.anchor_game}:{c.speed}:news:{base_url}:stamps:on"
-                                             f":joinlock:{'off' if lock_off else 'on'}:legacy:{','.join(legacy)}:tilechests:1"))
+                                             f":joinlock:{'off' if lock_off else 'on'}:legacy:{','.join(legacy)}:tilechests:1"
+                                             f":script:{battle_script.fixes_version()}"))
     if ver not in cache:
         buf = bytearray(cat.gamedata)  # the original .bin
         passport.rotate_seasons(game, buf, now)
@@ -81,6 +84,7 @@ def served_gamedata(game: "Game", base_url: str, version: str | None = None, now
             zero_join_lock(buf)
         serve_legacy_features(buf, frozenset(legacy))
         map_chests.serve_tile_chests(buf)
+        battle_script.serve_fixed_script(buf)
         scale_times(buf)
         cache[ver] = ServedGamedata(ver, bytes(buf))
         while len(cache) > CACHED_VERSIONS:
@@ -339,7 +343,9 @@ def delta_for(game: "Game", served: ServedGamedata) -> bytes:
     """The delta of a served variant, computed once per variant (CACHED_VERSIONS kept, like the variants)."""
     cache = _DELTAS.setdefault(game, {})
     if served.version not in cache:
-        cache[served.version] = delta(passport.catalog(game).gamedata, served.data)
+        original = passport.catalog(game).gamedata
+        # the script slot as the original's: the delta carries no script (battle_script module doc)
+        cache[served.version] = delta(original, battle_script.without_fixed_script(served.data, original))
         while len(cache) > CACHED_VERSIONS:
             cache.pop(next(iter(cache)))
     return cache[served.version]

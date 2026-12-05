@@ -1,0 +1,194 @@
+"""The battle script (gamedata `battleScript`: '//$sz' + uncompressed length + zlib stream of minified JS) and the
+server's fixes to bugs in it.
+
+Each fix replaces one exact snippet of the original script (`FIXES`); one that is missing or appears more than once
+fails the startup (`problems`, a content check), so a different gamedata cannot silently skip a fix or patch the
+wrong place. The fixed script is compressed at zlib level 9 and written over the original in its own slot of the
+gamedata (it is smaller than the original's level 6; `problems` fails if it ever is not): nothing else in the file
+moves. Who gets it:
+- the battle server plays remote battles with it (battle_server/__main__.py);
+- a client downloading the whole gamedata gets it (served_gamedata.py);
+- the gamedata delta (a server that hands out no client files) keeps the original's script bytes, so it carries none
+  of the script and old multiplayer apps get what they got before; the public multiplayer app writes its own fixed
+  script into the same slot of its own copy (the patcher's ScriptFixes, from this list: `fixes_text`).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import struct
+import zlib
+from dataclasses import dataclass
+from functools import cache
+
+from arcane_server import flatbuf
+
+SCRIPT_MAGIC = b"//$sz"
+
+
+def decode(raw: bytes) -> str:
+    if not raw.startswith(SCRIPT_MAGIC) or len(raw) < len(SCRIPT_MAGIC) + 4:
+        raise RuntimeError("battleScript missing //$sz header")
+    expected = struct.unpack_from("<I", raw, len(SCRIPT_MAGIC))[0]
+    js = zlib.decompress(raw[len(SCRIPT_MAGIC) + 4:])
+    if len(js) != expected:
+        raise RuntimeError(f"battleScript uncompressed size mismatch: {len(js)} != {expected}")
+    return js.decode("utf-8")
+
+
+def encode(js: str, level: int = 6) -> bytes:
+    raw = js.encode("utf-8")
+    return SCRIPT_MAGIC + struct.pack("<I", len(raw)) + zlib.compress(raw, level)
+
+
+@dataclass(frozen=True)
+class Fix:
+    name: str
+    find: str  # appears once in the original script
+    replace: str
+    why: str
+
+
+FIXES: tuple[Fix, ...] = (
+    Fix(
+        name="donald-cleanse-reentry",
+        # Donald Duck's passive (class Ol, Xwt): at full Charged he cleanses his Harmful effects (p8) and sets the
+        # once-only flag Jwt (in Zwt) only after the cleanse has run. A removed Harmful effect that inflicts another
+        # when it ends ($a -> t4) fires his "Harmful effect received" hook (T0 -> Xwt) inside the cleanse; the flag is
+        # still unset, so he cleanses again, which removes that effect again, and so on until the call stack
+        # overflows and the battle fails (measured: about 1 battle in 60 of a line-up with him; the original engine
+        # fails at the same turn of the same seed). His description: Charged is lost on Empowered and cannot be gained
+        # while Empowered, i.e. once per trigger. The flag is now set before the cleanse and reset after it, so Zwt()
+        # still decides it as before.
+        find="(t=new p8(1,!0),this.ui(this,t,!1),this.Zwt())",
+        replace="(this.Jwt=!0,t=new p8(1,!0),this.ui(this,t,!1),this.Jwt=!1,this.Zwt())",
+        why="a re-entrant cleanse loop overflows the call stack",
+    ),
+    Fix(
+        name="beast-speed-meter-feedback",
+        # The Beast's Master of the Castle (class Hv) records every Speed Meter gain (st) an opponent gets in `lot`;
+        # his triggered ability (Rv) then walks `lot` and grants himself a share of each. Facing Genie Jafar's
+        # Empowered Hourglass ("Genie Jafar gains Speed Meter if the affected opponent gains Speed Meter"), each share
+        # the Beast takes gives Genie Jafar a gain, which is appended to the `lot` being walked: the loop never ends
+        # and the battle hangs inside one turn (measured: the original engine never returns from that update). The
+        # walk now covers the gains recorded when it starts; later ones were never part of that resolution anyway
+        # (the ability fires once until his list is reset).
+        find="for(var n=0,i=t.lot;n<i.length;n++)",
+        replace="for(var n=0,i=t.lot.slice();n<i.length;n++)",
+        why="a feedback loop with Genie Jafar's Empowered Hourglass hangs the battle",
+    ),
+    Fix(
+        name="pooh-special-without-targets",
+        # One of Winnie the Pooh's specials (gH) picks a random target from its target list without checking that
+        # the list has any: with none it reads a property of undefined and the script throws (measured, original
+        # engine: TypeError, the battle fails). It now does nothing, as when it has no caster.
+        find="return!(!a||!c||(h=this.g$.Ent,o=this.g$.rNn",
+        replace="return!(!a||!a.length||!c||(h=this.g$.Ent,o=this.g$.rNn",
+        why="the special throws when it has no target",
+    ),
+    Fix(
+        name="genie-hourglass-copy-loop",
+        # Genie Jafar's Empowered Hourglass (C_) gives its caster a copy of every Speed Meter gain (st) the affected
+        # opponent gets. A copy that lands on a unit carrying another Hourglass is copied again, and two Hourglasses
+        # (Genie Jafar on both sides) pass the gain back and forth until the call stack overflows (measured: the
+        # original engine fails at the same turn of the same seed). A copy made by an Hourglass is no longer copied.
+        find="n instanceof st&&(t=n.Ru())&&this.Z6&&this.Z6.ui(this.Z6,t)",
+        replace="n instanceof st&&!n._hgCopy&&(t=n.Ru())&&this.Z6&&(t._hgCopy=!0,this.Z6.ui(this.Z6,t))",
+        why="two Empowered Hourglasses copy a Speed Meter gain back and forth",
+    ),
+    Fix(
+        name="triggers-tower-attack-on-imposter",
+        # Trigger's Tower's attack (Ul) keeps its caster and, when the caster has the tower's upgrade, adds the
+        # tower's bonus from the caster (awt, a method only the tower class yl has). Pain and Panic's Imposter copies
+        # the target's basic attack: an Imposter of the tower runs this attack with Pain and Panic as the caster,
+        # whose upgrade check passes (its slot index is undefined) and who has no awt, so the script throws (measured,
+        # original engine: TypeError, the battle fails). The bonus is now only added by a caster that has it.
+        find="r.on().x2(r.uX)&&(i=r.vwt.awt(),n.Kc(r.on(),i))",
+        replace="r.on().x2(r.uX)&&r.vwt.awt&&(i=r.vwt.awt(),n.Kc(r.on(),i))",
+        why="an Imposter of Trigger's Tower throws on its attack",
+    ),
+    Fix(
+        name="belle-reflect-walk",
+        # Belle's reflect (class Fv records each incoming Harmful effect in `iet`; her ability Wv walks `iet`,
+        # reflecting a copy to its caster and granting Speed Meter). Harmful effects she receives during the walk are
+        # appended to the `iet` being walked and reflected too (measured: 6 of 7 such battles get one fresh effect
+        # appended, and the walk handles it). When each reflection brings another one back (e.g. the Speed Meter she
+        # grants sets off an opponent who inflicts a Harmful effect on her), `iet` grows faster than it is walked and
+        # the battle hangs inside one turn (measured: the walk at 400 with 614 recorded; the original engine never
+        # returns from that update). The walk now covers what was recorded when it starts and at most 64 effects
+        # appended during it; the rest stay recorded, as effects recorded after the walk always did.
+        find="for(var n=0;n<t.iet.length;n++){var i=t.iet[n].Ru(!0,!0);",
+        replace="for(var n=0,e=t.iet.length+64;n<t.iet.length&&n<e;n++){var i=t.iet[n].Ru(!0,!0);",
+        why="reflected effects coming back during the walk hang the battle",
+    ),
+)
+
+
+def apply_fixes(js: str) -> str:
+    problems = [f"{f.name}: snippet found {js.count(f.find)} times (expected once)" for f in FIXES
+                if js.count(f.find) != 1]
+    if problems:
+        raise RuntimeError("battleScript fixes do not match this gamedata's script:\n  " + "\n  ".join(problems))
+    for f in FIXES:
+        js = js.replace(f.find, f.replace)
+    return js
+
+
+@cache
+def fixed_script(raw: bytes) -> bytes:
+    """The gamedata's battleScript with every fix applied, compressed at level 9 (fits the original's slot)."""
+    fixed = encode(apply_fixes(decode(raw)), 9)
+    if len(fixed) > len(raw):
+        raise RuntimeError(f"the fixed battleScript ({len(fixed)} bytes) does not fit the original's slot ({len(raw)})")
+    return fixed
+
+
+def fixes_version() -> str:
+    """Part of the served gamedata's version: clients re-download it when a fix is added, removed or changed."""
+    digest = hashlib.sha256("\n".join(f"{f.name}\0{f.find}\0{f.replace}" for f in FIXES).encode()).hexdigest()
+    return digest[:16]
+
+
+def problems(raw: bytes) -> list[str]:
+    try:
+        fixed_script(raw)
+    except RuntimeError as e:
+        return [str(e)]
+    return []
+
+
+_F_BATTLE_SCRIPT = flatbuf.field_index("StaticGamedata", "battleScript")
+
+
+def script_slot(buf: bytes | bytearray) -> tuple[int, int]:
+    """(offset, length) of the battleScript vector in a gamedata .bin: its u32 length and its bytes."""
+    pos = flatbuf.field(buf, flatbuf.root(buf), _F_BATTLE_SCRIPT)
+    if pos is None:
+        raise RuntimeError("gamedata has no battleScript")
+    vec = flatbuf.deref(buf, pos)
+    return vec, 4 + struct.unpack_from("<I", buf, vec)[0]
+
+
+def serve_fixed_script(buf: bytearray) -> None:
+    """The fixed script written over the original in its slot, in place (the vector's length becomes the fixed
+    script's; the slot's remaining bytes are left as they are, unreferenced)."""
+    vec, size = script_slot(buf)
+    fixed = fixed_script(bytes(buf[vec + 4:vec + size]))
+    buf[vec:vec + 4 + len(fixed)] = struct.pack("<I", len(fixed)) + fixed
+
+
+def without_fixed_script(served: bytes, original: bytes) -> bytes:
+    """`served` with the original's script slot back (what a gamedata delta describes: served_gamedata.delta_for)."""
+    vec, size = script_slot(original)
+    if script_slot(served)[0] != vec:
+        raise RuntimeError("the served gamedata's battleScript is not in the original's slot")
+    return served[:vec] + original[vec:vec + size] + served[vec + size:]
+
+
+def fixes_text() -> str:
+    """The fix list the public multiplayer app reads (GET /gamedata/{version}/battle-script-fixes.txt; the patcher's
+    ScriptFixes.java has the format): one line per field, so no snippet may hold a line break."""
+    lines = ["arcane-battle-script-fixes 1", f"field {_F_BATTLE_SCRIPT}"]
+    for f in FIXES:
+        lines += [f"fix {f.name}", f"find {f.find}", f"replace {f.replace}"]
+    return "\n".join(lines) + "\n"

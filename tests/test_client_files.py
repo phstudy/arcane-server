@@ -8,6 +8,7 @@ import dataclasses
 
 import pytest
 
+from arcane_server import battle_script
 from arcane_server.app import GAME, create_app
 from arcane_server.handlers import passport
 from arcane_server.served_gamedata import DELTA_MAGIC, apply_delta, delta
@@ -49,14 +50,17 @@ async def test_a_hosted_server_hands_out_no_client_files(aiohttp_client, setting
 
 async def test_the_delta_rebuilds_what_the_offline_server_serves(aiohttp_client, settings):
     """The same server state: the gamedata .bin an offline server serves equals the player's original + the hosted
-    server's delta."""
+    server's delta + the fixed battle script the multiplayer app writes into its slot (the delta carries no script:
+    battle_script module doc)."""
     on = await aiohttp_client(create_app(_served(True, settings)))
     status, served = await _get(on, "/gamedata/x/gamedata-static.bin")
     assert status == 200
     status, d = await _get(on, "/gamedata/x/gamedata-static.delta")
     original = passport.catalog(on.server.app[GAME]).gamedata
     assert status == 200 and len(d) < 64 * 1024
-    assert apply_delta(original, d) == served
+    rebuilt = bytearray(apply_delta(original, d))
+    battle_script.serve_fixed_script(rebuilt)
+    assert bytes(rebuilt) == served
 
 
 async def test_the_offline_server_still_hands_out_its_files(aiohttp_client, settings):

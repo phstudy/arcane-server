@@ -26,9 +26,9 @@ import struct
 import subprocess
 import sys
 import time
-import zlib
 from pathlib import Path
 
+from arcane_server import battle_bootstrap as bb, battle_script
 from arcane_server.battle_server import engine as ops
 from arcane_server.config import load_settings
 from arcane_server.gamedata import Gamedata
@@ -36,18 +36,15 @@ from arcane_server.proto import serverproto_pb2 as pb
 
 PM = pb.BattleLib_PlayerMessage
 TICK, SPEED, NOW = 0.1, 4.0, 1_700_000_000
-SCRIPT_MAGIC = b"//$sz"
-SEEDED_RANDOM = (b"Math.random=(function(){var s=123456789;return function(){s=(s*1103515245+12345)%2147483648;"
-                 b"return s/2147483648;};})();\n")
+SEEDED_RANDOM = ("Math.random=(function(){var s=123456789;return function(){s=(s*1103515245+12345)%2147483648;"
+                 "return s/2147483648;};})();\n")
 
 
 def seeded(script: bytes) -> bytes:
     """The script with Math.random replaced by a fixed-seed generator (compressed scripts: //$sz, u32 size, zlib)."""
-    if script.startswith(SCRIPT_MAGIC):
-        plain = zlib.decompress(script[len(SCRIPT_MAGIC) + 4:])
-        out = SEEDED_RANDOM + plain
-        return SCRIPT_MAGIC + struct.pack("<I", len(out)) + zlib.compress(out, 9)
-    return SEEDED_RANDOM + script
+    if script.startswith(battle_script.SCRIPT_MAGIC):
+        return battle_script.encode(SEEDED_RANDOM + battle_script.decode(script), 9)
+    return SEEDED_RANDOM.encode() + script
 
 
 class Helper:
@@ -80,7 +77,7 @@ def play(helper: Helper, boot: bytes, seconds: float, dump=None) -> dict:
         p.enable_auto = True
     started = time.monotonic()
     bid = struct.unpack("<i", helper.call(ops.OP_INIT))[0]
-    helper.call(ops.OP_BOOTSTRAP, struct.pack("<iB", bid, 0) + bs.SerializeToString())
+    helper.call(ops.OP_BOOTSTRAP, struct.pack("<iB", bid, 0) + bb.bootstrap_bytes(bs))
     helper.call(ops.OP_BEGIN, struct.pack("<i", bid))
     boot_s = time.monotonic() - started
     players = [p.player_id for p in bs.players]
