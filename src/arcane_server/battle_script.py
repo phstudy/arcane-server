@@ -121,6 +121,30 @@ FIXES: tuple[Fix, ...] = (
         replace="for(var n=0,e=t.iet.length+64;n<t.iet.length&&n<e;n++){var i=t.iet[n].Ru(!0,!0);",
         why="reflected effects coming back during the walk hang the battle",
     ),
+    Fix(
+        name="rapunzel-heal-without-allies",
+        # Rapunzel's passive (unit class aT, td) heals the ally with the lowest health: it sorts her allies and reads
+        # the first without checking there is one. With no ally left it reads a property of undefined and the script
+        # throws (measured, original engine: TypeError, the battle fails). The six other copies of this helper in the
+        # script check the list first (0<n.length&&n[0]...); hers now does too, so with no ally she heals no one.
+        find="n=this.vt.ud(this,!0).sort(function(t,n){return t.s2()-n.s2()});return t=(t=n[0].s2()<1?n[0]:t)",
+        replace="n=this.vt.ud(this,!0).sort(function(t,n){return t.s2()-n.s2()});return t=(t=0<n.length&&n[0].s2()<1?n[0]:t)",
+        why="her passive throws when she has no ally left",
+    ),
+    Fix(
+        name="baymax-guard-loop",
+        # Baymax's second ability puts an effect on an ally that hands Baymax a share of the damage the holder takes
+        # (Hu: P6t finds a Baymax among the units the holder counts as allies, ud). On a Baymax himself, or with the
+        # two Baymaxes of a mirror match counting each other as allies (a charm), the share handed on is damage to
+        # another holder, which hands a share back, and so on until the call stack overflows (measured, original
+        # engine: the battle fails; the stock AI never makes the choice that starts it, a player or another AI can).
+        # A share handed on while the effect is already handing one on is no longer handed on again (any cycle ends
+        # at its first holder; the share already taken off the holder's damage, Du, stays as it was).
+        find="s.prototype.Hu=function(t,n){var i;t.r5&&(t=this.P6t())&&(i=1-this.A6t,i=new U(this.T6t).Rc(i),this.rn(t,i))}",
+        replace="s.prototype.Hu=function(t,n){var i;t.r5&&!this._hu&&(t=this.P6t())&&(this._hu=!0,i=1-this.A6t,"
+                "i=new U(this.T6t).Rc(i),this.rn(t,i),this._hu=!1)}",
+        why="his damage share passes damage back and forth forever",
+    ),
 )
 
 
