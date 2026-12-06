@@ -507,9 +507,23 @@ def number_summons(bs: B) -> B:
     return bs
 
 
+def leader_abilities_on_leaders_only(bs: B) -> B:
+    """Drops the leader ability of every squad unit not in the leader slot (in place). Only the leader brings its
+    leader ability into a battle, as the original server sends it: other units leave theirs out even when their gear
+    tier unlocks it. The battle script does not check the slot itself: a leader ability it is given is in effect."""
+    for p in bs.players:
+        for sq in p.squads:
+            for u in sq.units:
+                if u.unit_slot_type != LEADER_SLOT and any(a.ability_type == ABILITY_TYPE["LEADER"] for a in u.abilities):
+                    keep = [a for a in u.abilities if a.ability_type != ABILITY_TYPE["LEADER"]]
+                    del u.abilities[:]
+                    u.abilities.extend(keep)
+    return bs
+
+
 def bootstrap_bytes(bs: B) -> bytes:
     """The bootstrap serialized for the client or the battle server: every battle start goes through here."""
-    return number_summons(bs).SerializeToString()
+    return number_summons(leader_abilities_on_leaders_only(bs)).SerializeToString()
 
 
 @cache

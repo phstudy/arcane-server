@@ -675,3 +675,29 @@ async def test_browser_arena_battle_waits_for_the_battle_servers_report(battle_s
     await battle_server_reports(client, battle_id, winning_team=1)
     out = await client.call("multiplayer_battle_result", result, pb.MultiplayerBattleResultResponse)
     assert not out.is_winner  # as reported, not the (winning) id the client sent
+
+
+def test_only_the_leader_brings_its_leader_ability():
+    """Every battle start serializes through bootstrap_bytes, which keeps a leader ability on the leader only (as the
+    original server sends it: the battle script does not check the slot itself)."""
+    from arcane_server import battle_bootstrap as bb
+    from arcane_server.config import load_settings
+    from arcane_server.gamedata import Gamedata
+    from arcane_server.unit_stats import rules_for
+
+    gd = Gamedata(load_settings().gamedata_json)
+    rules = rules_for(gd)
+    leader_type = bb.ABILITY_TYPE["LEADER"]
+    with_leader = [int(u["id"]) for u in gd.table("unit") if u.get("unitType", "STANDARD") == "STANDARD"
+                   and any(a.get("abilityType") == "LEADER" for a in u.get("abilities") or [])][:5]
+    units = []
+    for d in with_leader:
+        u = pb.Unit(definition_id=d, level=90, rarity=7, gear_tier=10, ability_level=[1] * 8)
+        u.ability_level[:] = rules.ability_caps(u)
+        units.append(u)
+    squad = pvp.Squad(units=units, spells=[], leader=with_leader[2])
+    me = pb.Player(level=90)
+    bs = pb.BattleLib_Bootstrap.FromString(bb.bootstrap_bytes(pvp.pvp_bootstrap(gd, me, squad, me, squad)))
+    for p in bs.players:
+        carried = {u.definition_id: any(a.ability_type == leader_type for a in u.abilities) for u in p.squads[0].units}
+        assert carried == {d: d == with_leader[2] for d in with_leader}
