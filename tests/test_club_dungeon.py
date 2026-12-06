@@ -10,7 +10,7 @@ import uuid
 
 import pytest
 
-from arcane_server import clock, flatbuf, served_gamedata
+from arcane_server import battle_script, clock, flatbuf, served_gamedata
 from arcane_server.app import GAME
 from arcane_server.config import load_toggles
 from arcane_server.game import lockable_feature_ids, unlocked_features_for
@@ -96,7 +96,9 @@ def test_the_served_gamedata_carries_the_legacy_rule(server):
     assert entry["nameKey"] == "LOCKABLE_FEATURE_NAME_CLUBDUNGEON"
     assert _served_entry(on.data, "EXPEDITIONS")["unlockRequirement"] == "PlayerLevelGreaterThanOrEqualTo10"
     original = served_gamedata.passport.catalog(game).gamedata
-    assert served_gamedata.apply_delta(original, served_gamedata.delta_for(game, on)) == on.data
+    # the delta carries no script (the app writes its fixed script into the slot: battle_script)
+    assert served_gamedata.apply_delta(original, served_gamedata.delta_for(game, on)) == \
+        battle_script.without_fixed_script(on.data, original)
     _dungeon(game, False)
     off = served_gamedata.served_gamedata(game, "http://test")
     assert off.version != on.version and _served_entry(off.data, "CLUB_DUNGEON")["unlockRequirement"] == "NeverUnlock"

@@ -1036,8 +1036,6 @@ async def test_ai_battle_shows_under_attack_before_resolving(member, server):
     await member.call("club_war", pb.ClubWarRequest(), pb.ClubWarResponse)
     st = cw._load(game, HOME_CLUB)
     d = cw.war_def(game, st)
-    types, offs = cw.phases(d)
-    win_lo = st["start"] + offs[types.index("BATTLE")]
     # Shift war start back by 2 game minutes so the opening wave (+60s) is in progress right now
     shift = 120
     st["start"] -= shift
@@ -1059,6 +1057,6 @@ async def test_ai_battle_shows_under_attack_before_resolving(member, server):
     env = await member.call_raw("club_war_battle_start", pb.ClubWarBattleStartRequest(
         gd_node_id=b["node"], defense_id=b["defense"], units=units, spells=spells, leader_unit=units[0]))
     assert env.response_code == pb.CLUB_WAR_NODE_DEFENSE_ALREADY_UNDER_ATTACK
-    # After AI_BATTLE_MAX_S, the battle resolves and is no longer under attack
-    cw._advance(game, st, d, win_lo + 60 + cw.AI_BATTLE_MAX_S)
-    assert not any(x["defense"] == b["defense"] for x in st.get("ai_battles", []))
+    # this fight resolves at its finish (a held defense may be attacked again by a later wave: another fight)
+    cw._advance(game, st, d, b["finish"])
+    assert b not in st.get("ai_battles", [])
