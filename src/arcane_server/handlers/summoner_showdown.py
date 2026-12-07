@@ -171,9 +171,44 @@ def content_problems(gd: Gamedata) -> list[str]:
         problems.append("gamedata has no LTA milestone point items")
     if STAMINA_ITEM not in gd.by_id("inventoryItem"):
         problems.append(f"gamedata has no stamina potion item {STAMINA_ITEM}")
+    from arcane_server.handlers.inbox_store import original_shipments
+
+    content = {sh.def_id: sh for sh in original_shipments()}
+    for def_id, (coin, _price) in STAMINA_SLOTS.items():
+        sh = content.get(def_id)
+        if sh is None or not sh.items or sh.items[0].cost.item_id != coin:
+            problems.append(f"exchange {def_id} (Stamina Potions slot) is not the content's one paid in {coin}")
     if why := unsatisfiable(gd, RESTRICTION):
         problems.append(why)
     return problems
+
+
+# Stamina Potions in the exchanges (the round info texts: "Stamina Potions can be obtained from Daily Quests, the Club
+# Exchange, and the Tournament Exchange"). The content's exchanges are from before Summoner Showdown (2021-07), so
+# their potion slot is added: 100 potions, the first slot, restocked with the exchange, for 500 Club Coins / 700
+# Tournament Coins (as a 2021-08 exchange guide video shows both slots).
+CLUB_EXCHANGE, TOURNAMENT_EXCHANGE = 6752450844697272, 7523501025171530
+CLUB_COINS, TOURNAMENT_COINS = 3058145459290044, 6383990733381336
+STAMINA_SLOTS = {CLUB_EXCHANGE: (CLUB_COINS, 500), TOURNAMENT_EXCHANGE: (TOURNAMENT_COINS, 700)}
+STAMINA_PER_SLOT = 100
+
+
+def with_stamina_slots(templates: dict[int, pb.Shipment]) -> dict[int, pb.Shipment]:
+    """The exchanges with their Stamina Potions slot first (STAMINA_SLOTS); the others as they are."""
+    out = dict(templates)
+    for def_id, (coin, price) in STAMINA_SLOTS.items():
+        tpl = out.get(def_id)
+        if tpl is None:
+            continue
+        sh = pb.Shipment()
+        sh.CopyFrom(tpl)
+        del sh.items[:]
+        first = min((it.sort_order for it in tpl.items), default=0)
+        sh.items.add(item=pb.ItemCount(item_id=STAMINA_ITEM, count=STAMINA_PER_SLOT),
+                     cost=pb.ItemCount(item_id=coin, count=price), sort_order=first - 1)
+        sh.items.extend(tpl.items)
+        out[def_id] = sh
+    return out
 
 
 @cache

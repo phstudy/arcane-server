@@ -498,6 +498,38 @@ TITANS_EXCHANGE, JAFAR_EXCHANGE, URSULA_EXCHANGE = 34473638089448, 4751668121229
 TITANS_COINS, JAFAR_COINS = 2114813040219031, 6550451848721449
 
 
+async def test_club_and_tournament_exchanges_sell_stamina_potions(client):
+    """Summoner Showdown's Stamina Potions ("can be obtained from Daily Quests, the Club Exchange, and the Tournament
+    Exchange"): the first slot of each, 100 potions for 500 Club Coins / 700 Tournament Coins, as a 2021-08 exchange
+    guide video shows them; the content's slots follow unchanged, and a refresh restocks it."""
+    from arcane_server.handlers import summoner_showdown as ss
+
+    res = await client.call("shipments", pb.ShipmentsRequest(), pb.ShipmentsResponse)
+    by_id = {s.def_id: s for s in res.shipments}
+    content = {s.def_id: s for s in inbox_store.original_shipments()}
+    for def_id, coin, price in ((ss.CLUB_EXCHANGE, ss.CLUB_COINS, 500), (ss.TOURNAMENT_EXCHANGE, ss.TOURNAMENT_COINS, 700)):
+        sh = by_id[def_id]
+        first = sh.items[0]
+        assert (first.item.item_id, first.item.count, first.cost.item_id, first.cost.count) == \
+            (ss.STAMINA_ITEM, 100, coin, price)
+        assert first.sort_order < min(i.sort_order for i in sh.items[1:])
+        assert [(i.item.item_id, i.cost.count) for i in sh.items[1:]] == \
+            [(i.item.item_id, i.cost.count) for i in content[def_id].items]
+        set_count(client, coin, price)
+        before = item_count(player_of(client), ss.STAMINA_ITEM)
+        bought = await client.call("buy_shipment_item", pb.BuyShipmentItemRequest(shipment_item_id=first.id),
+                                   pb.BuyShipmentItemResponse)
+        assert delta_map(bought.inventory_delta) == {coin: -price, ss.STAMINA_ITEM: 100}
+        assert item_count(player_of(client), ss.STAMINA_ITEM) == before + 100
+        give(client, GEMS, sh.refresh_cost.count)
+        ref = await client.call("refresh_shipment", pb.RefreshShipmentRequest(shipment_def_id=def_id),
+                                pb.RefreshShipmentResponse)
+        assert ref.refreshed_shipment.items[0].item.item_id == ss.STAMINA_ITEM
+        assert not ref.refreshed_shipment.items[0].purchased
+    # every other exchange as in the content
+    assert all(len(by_id[d].items) == len(c.items) for d, c in content.items() if d not in ss.STAMINA_SLOTS)
+
+
 async def test_titans_and_jafar_raid_exchanges_sell_the_listed_offers(client):
     """Siege on Olympus / Realm of Infinite Desires exchanges (our lists), shaped like the
     Forbidden Depths one; bought with the raid's coins."""

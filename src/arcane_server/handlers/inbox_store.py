@@ -1789,10 +1789,11 @@ def original_shipments() -> list[pb.Shipment]:
 
 @cache
 def _shipment_templates(gd: Gamedata) -> dict[int, pb.Shipment]:
-    """The content exchanges, plus the rebuilt raid exchanges (raids.exchange_templates)."""
-    from arcane_server.handlers import raids
+    """The content exchanges with the Stamina Potions slots added (summoner_showdown.with_stamina_slots), plus the
+    rebuilt raid exchanges (raids.exchange_templates)."""
+    from arcane_server.handlers import raids, summoner_showdown
 
-    out = {s.def_id: s for s in original_shipments()}
+    out = summoner_showdown.with_stamina_slots({s.def_id: s for s in original_shipments()})
     return out | raids.exchange_templates(gd)
 
 
