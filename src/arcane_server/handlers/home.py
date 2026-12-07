@@ -609,9 +609,11 @@ async def claim_daily_reward(session: Session, req: pb.DailyRewardClaimRequest) 
         raise RpcError(pb.BAD_REQUEST, "daily reward already claimed today")
     r = rewards[req.reward_index]
     delta = _delta([(int(r["itemId"]), int(r["count"]))], session)
+    from arcane_server.handlers import login_calendars
+
     entry.reward_index += 1
-    entry.reset_time = now + DAY
     entry.completed = entry.reward_index >= len(rewards)
+    entry.reset_time = login_calendars.FINISHED_RESET_TIME if entry.completed else now + DAY
     session.save()
     res = pb.DailyRewardClaimResponse(inventory_delta=delta)
     res.daily_reward.CopyFrom(entry)

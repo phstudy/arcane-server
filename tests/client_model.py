@@ -159,3 +159,24 @@ def pvp_season_view(preview: pb.PvpRankRewardPreviewResponse, now: int) -> tuple
     if preview.season_start_time <= now < preview.season_end_time:
         return "active", preview.season_end_time
     return "inactive", preview.next_season_start_time
+
+
+
+def should_show_daily_login(p: pb.Player) -> bool:
+    """The client opens the monthly calendar while today is not claimed: !today_claimed && definition_id != 0. It also
+    badges the calendar then (tests/test_daily_login_badge.py)."""
+    st = p.daily_login_status
+    return not st.today_claimed and st.definition_id != 0
+
+
+def claimable_daily_reward(p: pb.Player, now: int) -> pb.DailyReward | None:
+    """The limited-time calendar the client counts as claimable: the first of player.daily_rewards whose reset_time has
+    passed and that is not is_preview. `completed` is not looked at: a finished calendar whose reset_time has passed
+    counts as claimable."""
+    return next((r for r in p.daily_rewards if r.reset_time < now and not r.is_preview), None)
+
+
+def home_opens_daily_login(p: pb.Player, now: int) -> bool:
+    """On every return to HOME the client opens the daily login popup (the monthly calendar plus a tab per
+    limited-time calendar) when either of the two above holds."""
+    return should_show_daily_login(p) or claimable_daily_reward(p, now) is not None

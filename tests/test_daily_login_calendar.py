@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timezone
 
 import pytest
+from client_model import home_opens_daily_login
 
 from arcane_server.handlers import home as home_mod
 from arcane_server.inventory import grant_item
@@ -173,14 +174,6 @@ async def test_account_from_an_earlier_month_misses_from_the_1st(clock, client, 
 
 
 
-def client_should_show_daily_login(p: pb.Player) -> bool:
-    """PlayerDomainController.ShouldShowDailyLogin (0x14EA640), asked on every HOME
-    (HomeController.ProcessInitializationSequence): !today_claimed && definition_id != 0. It also badges the
-    calendar (BadgingController: +1 while !today_claimed, tests/test_daily_login_badge.py)."""
-    st = p.daily_login_status
-    return not st.today_claimed and st.definition_id != 0
-
-
 @pytest.mark.parametrize("year, month, days", [(2026, 2, 28), (2028, 2, 29), (2026, 11, 30), (2026, 12, 31)])
 async def test_home_never_opens_the_calendar_with_nothing_to_claim(clock, client, game, year, month, days):
     """Claimed every day of the month: each claim is that day's slot, after it HOME neither opens nor badges the
@@ -202,10 +195,10 @@ async def test_home_never_opens_the_calendar_with_nothing_to_claim(clock, client
             assert (await _buy(client)).response_code == pb.BAD_REQUEST
             assert home_mod.buyable_expired_login_day(game.player(client.public_id), clock["t"]) == 0
         else:
-            assert p.daily_login_status.starting_day_today == d and client_should_show_daily_login(p)
+            assert p.daily_login_status.starting_day_today == d and home_opens_daily_login(p, clock["t"])
             assert (await _claim(client))[:1] == [_reward(cal, d)]
             p = await _player(client)
-        assert not client_should_show_daily_login(p) and plus_slots(p, cal) == []
+        assert not home_opens_daily_login(p, clock["t"]) and plus_slots(p, cal) == []
     clock["t"] = at(year, month, days) + DAY
     p = await _player(client)
-    assert p.daily_login_status.starting_day_today == 1 and client_should_show_daily_login(p)
+    assert p.daily_login_status.starting_day_today == 1 and home_opens_daily_login(p, clock["t"])

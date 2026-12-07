@@ -8,6 +8,7 @@ import time
 from datetime import datetime, timezone
 
 import pytest
+from client_model import claimable_daily_reward, home_opens_daily_login
 
 from arcane_server import schedule
 from arcane_server.handlers import login_calendars as lc
@@ -116,6 +117,46 @@ async def test_free_calendar_preview_take_and_claim_day_by_day(clock, client, ga
     p = await _player(client)
     assert not _client_shows_tab(p, HAUNTED.reward_id, clock["t"])
     assert await _store_item(client, HAUNTED.store_item_id) is None  # the sale is over
+
+
+async def _home(client, now: int) -> bool:
+    """Back to HOME after today's monthly check-in: does the client open the daily login popup?"""
+    await client.call_raw("claim_daily_login", pb.ClaimDailyLoginRequest())
+    return home_opens_daily_login(await _player(client), now)
+
+
+async def test_finished_calendar_never_opens_the_popup_again(clock, client, game):
+    """The popup opens on HOME while a taken calendar has a day to claim, never once it is finished: the client counts
+    any taken entry whose reset_time has passed as claimable, completed or not (it opened on every HOME from the day
+    after the last claim on, Discord report 2026-12-07)."""
+    _level_up(game, client)
+    rewards = game.gamedata.by_id("dailyReward")[HAUNTED.reward_id]["tiers"][0]["rewards"]
+    await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=HAUNTED.store_item_id),
+                      pb.BuyStoreItemResponse)
+    for i in range(len(rewards)):
+        p = await _player(client)
+        assert claimable_daily_reward(p, clock["t"]).reward_id == HAUNTED.reward_id  # today's day: the popup opens
+        res = await client.call("claim_daily_reward", pb.DailyRewardClaimRequest(reward_id=HAUNTED.reward_id,
+                                                                                 reward_index=i),
+                                pb.DailyRewardClaimResponse)
+        assert not await _home(client, clock["t"])
+        clock["t"] += DAY + 60  # the next day's claim opens once reset_time (claim + 24 h) has passed
+    assert res.daily_reward.completed
+    for later in (0, DAY, 30 * DAY, at(2024, 10, 1) - clock["t"]):  # until it is offered again the next year
+        assert claimable_daily_reward(pb.Player(daily_rewards=[res.daily_reward]), clock["t"] + later) is None
+        clock["t"] += later
+        assert not await _home(client, clock["t"])
+
+
+async def test_finished_calendar_saved_before_the_fix_stops_opening_the_popup(clock, client, game):
+    """A calendar finished on an earlier server version kept its last claim's reset_time: the next player load
+    clears it."""
+    _level_up(game, client)
+    await _player(client)  # the preview of this sale
+    e = _entry(game.player(client.public_id), HAUNTED.reward_id)
+    e.is_preview, e.completed, e.reward_index, e.reset_time = False, True, 7, clock["t"] - DAY
+    assert claimable_daily_reward(pb.Player(daily_rewards=[e]), clock["t"]) is not None
+    assert not await _home(client, clock["t"])
 
 
 async def test_untaken_preview_goes_away_after_the_sale_and_comes_back_next_year(clock, client, game):

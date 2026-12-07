@@ -56,6 +56,11 @@ TAB_SORT_ORDER = 62  # after the special-offer row (special offers 10, Mystic Le
 TAB_ICON = "icons_store/store_tab_calendar"  # the client's calendar store tab icon
 STICKER = "LOGIN_CALENDAR_STORE_STICKER"
 NO_LIMIT_TS = 18446744011573954816
+# reset_time of a finished calendar. The game opens the daily login popup on every HOME while any taken entry's
+# reset_time has passed, completed or not, so a finished one must never pass. Year 3000: within what the game can
+# convert to a date (it fails past 9999, so not wire_time.SENTINEL) and still far off after the game-speed conversion
+# (which only brings it closer to now).
+FINISHED_RESET_TIME = int(datetime(3000, 1, 1, tzinfo=zone("UTC")).timestamp())
 LIMIT_GRANULARITY = 3  # per sale, shown like LIFETIME, as special_offers.OFFER_GRANULARITY
 
 
@@ -197,7 +202,8 @@ def _set_preview(e: pb.DailyReward, s: Sale) -> None:
 
 def roll(session: Session, now: int | None = None) -> bool:
     """Bring the player's calendar entries up to date (before the client sees the player): a preview for every
-    calendar on sale that the player can take, previews of past sales dropped, owned calendars kept until done.
+    calendar on sale that the player can take, previews of past sales dropped, owned calendars kept until done (and,
+    done, never claimable again: FINISHED_RESET_TIME).
     Returns whether anything changed (the caller saves)."""
     now = _now() if now is None else now
     p, gd = session.player, session.game.gamedata
@@ -210,6 +216,8 @@ def roll(session: Session, now: int | None = None) -> bool:
             continue  # a preview of a sale that is over (or of a calendar the player cannot take)
         c = pb.DailyReward()
         c.CopyFrom(r)
+        if c.completed:
+            c.reset_time = FINISHED_RESET_TIME  # (also finished on a version that left the last claim's)
         keep.append(c)
     for s in on_sale.values():
         if not eligible(gd, p, s.calendar):
