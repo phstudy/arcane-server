@@ -518,3 +518,10 @@ async def test_a_summoner_showdown_result_shows_the_pvp_takeovers_pack(client, m
     res = await client.call("limited_time_arena_battle_result", pb.LimitedTimeArenaBattleResultRequest(
         battle_id=started.battle_id), pb.LimitedTimeArenaBattleResultResponse)
     assert res.pvp_takeover_response.pvp_pack_asset == "test_takeover/pack"
+
+
+def test_refresh_costs_follow_the_published_table():
+    """The refresh cost table (1st to "10+", 2021-10): potions per refresh, and gems at half (convert_gems_to_currency
+    0.5): 5 25 25 25 50 50 50 75 100 100."""
+    assert ss.STAMINA_COSTS[:10] == (10, 50, 50, 50, 100, 100, 100, 150, 200, 200)
+    assert set(ss.STAMINA_COSTS[10:]) == {200}

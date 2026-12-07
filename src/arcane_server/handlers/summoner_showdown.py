@@ -230,8 +230,9 @@ def point_items(gd: Gamedata) -> tuple[tuple[int, ...], tuple[int, ...]]:
 
 # --- values measured on the device --------------------------------------------------------------------------
 # Stamina Potions per refresh of one character, by how often it was refreshed this round. Seen: 1st 10, 2nd 50,
-# 4th 50, 7th 100, 9th 200 (lobby); the 5th, 6th and 8th are ours.
-STAMINA_COSTS = (10, 50, 50, 50, 100, 100, 100, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200)
+# 4th 50, 7th 100, 9th 200 (lobby); the whole table, 1st to "10+", from the 2021-10 refresh cost change:
+# 10 50 50 50 100 100 100 150 200 200.
+STAMINA_COSTS = (10, 50, 50, 50, 100, 100, 100, 150, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200)
 BATTLES_PER_STAMINA = 1  # one battle, then the character is on cooldown (round info texts)
 # Round milestones (lobby / result milestone bar: 13.5K, 27K, 65K, 85.25K, 105.5K, 132.5K). The bar shows the next
 # milestone's reward icon: 2022-07 round 3 / 4: 27K and
