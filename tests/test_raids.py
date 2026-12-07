@@ -346,18 +346,35 @@ async def test_titans_solo_leader_start_play_finish_claim(member, server):
     assert _tickets(game, CLUB_ID, TITAN_TICKET) == tickets - 70000
     env = await member.call_raw("start_raid", pb.StartRaidRequest(raid_id=raids.TITANS, tier_index=0))
     assert env.response_code == pb.RAID_HAS_ALREADY_STARTED
-    # a partial battle: boss health drops, milestone xp granted, spells and the squad used
-    end = await _battle(member, game, raids.TITANS, 0, s.attempt_id, 0, kill=False)
+    # a partial battle: boss health drops, milestone xp granted, spells and the squad used; two characters fell
+    alive = [(True, 0.6), (True, 0.4), (False, 0.0), (True, 1.0), (False, 0.0)]
+    end = await _battle(member, game, raids.TITANS, 0, s.attempt_id, 0, kill=False, squad_alive=alive)
     assert end.raid_status.current_health < 1.0 and end.earned_milestone_xp > 0
     assert end.inventory_delta.items[0].id == 107735340224581
     assert end.raid_status.remaining_attempts == 3 and len(end.raid_status.used_spell_ids) == 2
-    # Titans: each character can be used once per day, even when it survived
+    # the fallen are out until the units refresh, the survivors fight on with their health (in the original one squad
+    # fought all four titans of a heroic attempt)
     units, _ = await _squad(member, game)
-    assert {(u.definition_id, u.is_enemy, u.is_alive) for u in end.raid_status.unit_status} == \
-        {(u, False, False) for u in units}
+    assert {(u.definition_id, u.is_enemy, u.is_alive, round(u.health_percent, 2))
+            for u in end.raid_status.unit_status} == {(u, False, a, h) for u, (a, h) in zip(units, alive)}
     env = await member.call_raw("raid_battle_start", pb.RaidBattleStartRequest(
         raid=pb.RaidIdentifier(raid_id=raids.TITANS, tier_index=0), units=units, attempt_id=s.attempt_id))
     assert env.response_code == pb.RAID_UNIT_IS_DEAD_ERROR
+    # the three survivors and two characters not used yet (trained to the tier's 6 stars) take on the next titan
+    survivors = [u for u, (a, _) in zip(units, alive) if a]
+    p = game.player(member.public_id)
+    fresh = [u for u in sorted(p.unit_inventory, key=lambda u: -u.power_rating) if u.definition_id not in units][:2]
+    for u in fresh:
+        u.rarity, u.gear_tier = 6, 6
+    game.save(member.public_id)
+    squad = survivors + [u.definition_id for u in fresh]
+    start = await member.call("raid_battle_start", pb.RaidBattleStartRequest(
+        raid=pb.RaidIdentifier(raid_id=raids.TITANS, tier_index=0), units=squad, attempt_id=s.attempt_id,
+        battle_index=1, leader_unit=squad[0]), pb.RaidBattleStartResponse)
+    human = next(pl for pl in pb.BattleLib_Bootstrap.FromString(start.bootstrap_bytes).players if pl.is_human)
+    assert [u.definition_id for u in human.squads[0].units] == squad
+    # the survivors start with the health they kept
+    assert [round(u.health_percent, 2) for u in human.squads[0].units[:3]] == [0.6, 0.4, 1.0]
     st = raids.load_state(game, CLUB_ID, raids.TITANS)
     st["last_tick"] -= 3600  # an hour passes: the other members fight on their own schedule
     raids.save_state(game, CLUB_ID, raids.TITANS, st)

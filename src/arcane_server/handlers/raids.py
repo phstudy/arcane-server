@@ -44,8 +44,9 @@ club_exclusive + club_inventory_item_trackers), the club holding at most maxClub
 earn theirs over time (AI_TICKET_SHARE of their daily limit each).
 
 Used characters (RaidStatus.unit_status; the client lists is_alive=false ones as ineligible for the active tier
-and carries the health of the others): a character that falls is out until the units refresh; Titans: every
-character used is out (once per day, as the client's raid texts say). Heroic tiers never refresh characters/spells.
+and carries the health of the others): a character that falls is out until the units refresh, survivors keep their
+health and fight on, Titans included (in the original one squad fought all four titans of one heroic attempt, whose
+units never refresh). Heroic tiers never refresh characters/spells.
 
 Single-player rules:
 - No member-count / role gate (config.Toggles.solo_club_rules): the (human) player leads their club and can start
@@ -280,7 +281,6 @@ class RaidInfo:
     heroic_final_bosses: bool = False  # heroic unlocks after the tier before was won with each battle last
     chest: str = "icons_raids/ursula_raid_chest"  # reward chest image (tier select: a RawImage; v29 has no Titans one)
     chest_model: str = "store_ursula_raid_chest/ursula_raid_chest"  # 3D chest of the reward screen (showcase model)
-    lock_used_units: bool = False  # every character used is out until refresh (else only the fallen ones)
     # The detail panel's phase sections, in order: RAID_<key>_RD_TITLE_TIER_<suffix>, one per encounter of the battle
     # (STANDARD) or per battle (NON_SEQUENTIAL), on every tier. Ursula's phase 4 title key says HEROIC, but Big Ursula
     # is fought on every tier (estimate), so it is shown on every tier too.
@@ -316,7 +316,7 @@ RAIDS: dict[int, RaidInfo] = {
                      "raids_titans/raid_titans_banner", "raids_titans/titans_homescreen",
                      "env_mount_olympus_lobby/env_mount_olympus_lobby", "icons_inventory_currency/raid_titans_xp",
                      "RAID_REWARDS_TITAN_TIER", 2, TITAN_TIERS, "titans.json", "RAID_REQUIREMENT_TITAN_HEROIC",
-                     heroic_final_bosses=True, lock_used_units=True,
+                     heroic_final_bosses=True,
                      chest_model="store_titan_raid_chest/titan_raid_chest",
                      # LAVA / ICE / TORNADO / ROCK TITAN = battle 0 Pyros / 1 Hydros / 2 Stratos / 3 Lythos
                      phases=("SHARED_PHASE_01", "SHARED_PHASE_02", "SHARED_PHASE_03", "SHARED_PHASE_04"),
@@ -1702,17 +1702,14 @@ def add_escape(u: B.Unit, percent: int) -> None:
 
 def _record_units(info: RaidInfo, ps: dict[str, Any], units: list[int],
                   results: list[pb.UnitBattleResult] | None) -> None:
-    """Mark the squad's characters used: the fallen (or, lock_used_units, all) are out until the units refresh,
-    survivors keep their health. Without a result (battle quit) a character counts as fallen. `results` None: the
-    battle's unit results are not known (a battle server that reports none): the characters keep their state, except
-    that lock_used_units still puts every character used out."""
+    """Mark the squad's characters used: the fallen are out until the units refresh, survivors keep their health.
+    Without a result (battle quit) a character counts as fallen. `results` None: the battle's unit results are not
+    known (a battle server that reports none): the characters keep their state."""
+    if results is None:
+        return
     for i, u in enumerate(units):
-        if results is None:
-            if info.lock_used_units:
-                ps["units"][str(u)] = [False, 0.0]
-            continue
         r = results[i] if i < len(results) else None
-        alive = r is not None and r.is_alive and r.health_percent > 0 and not info.lock_used_units
+        alive = r is not None and r.is_alive and r.health_percent > 0
         ps["units"][str(u)] = [True, min(1.0, r.health_percent)] if alive and r else [False, 0.0]
 
 
