@@ -91,6 +91,19 @@ def require_client_data() -> None:
 
 
 @pytest.fixture(autouse=True)
+def _fixed_club_war_ids(monkeypatch):
+    """Club Conquest ids come from a fixed sequence: a war's simulated attacks draw from its id (club_war.new_id), so
+    a random id made the same test win or lose its opening attacks from run to run."""
+    import itertools
+    import uuid
+
+    from arcane_server.handlers import club_war
+
+    n = itertools.count()
+    monkeypatch.setattr(club_war, "new_id", lambda: str(uuid.UUID(int=next(n) + 1)))
+
+
+@pytest.fixture(autouse=True)
 def _gamedata_needs_client_data(monkeypatch):
     """Every test that loads gamedata skips without the content set, whether or not it is marked: a test that builds
     Gamedata itself (not through the fixtures above) would otherwise fail with FileNotFoundError on a checkout

@@ -362,6 +362,12 @@ def _per(st: dict, field: str, team: int, default: Any = None) -> Any:
     return (st.get(field) or {}).get(str(team), default)
 
 
+def new_id() -> str:
+    """A new war, defense or chest id. Every simulated attack draws from a random.Random seeded by its war id, so the
+    tests replace this with a fixed sequence (conftest) to play the same war on every run."""
+    return str(uuid.uuid4())
+
+
 def _rng(st: dict, *parts: object) -> random.Random:
     return clubs._rng(st["war_id"], *parts)
 
@@ -551,7 +557,7 @@ def _merge(game: Game, d: dict[str, Any], members: list[tuple[str, dict]], fill:
     order = [c for c, _ in members] + list(fill)
     st = dict(members[0][1])
     st.update({
-        "war_id": str(uuid.uuid4()), "teams": dict(zip(order, teams)), "matched": True, "planned": False,
+        "war_id": new_id(), "teams": dict(zip(order, teams)), "matched": True, "planned": False,
         "scores": {str(t): 0 for t in teams}, "defenses": {}, "battles": {}, "ai_battles": [], "locks": {}, "rewards": {}, "won_at": 0,
         "news": [], "registered": {}, "target": {}, "prev_rewards": {},
         "used": {k: v for _, src in members for k, v in src.get("used", {}).items()},
@@ -789,7 +795,7 @@ def _restore_kept(game: Game, st: dict, d: dict[str, Any], club_id: str, team: i
 
 
 def _defense_record(owner: str, team: int, sq: pvp.Squad, ai: bool = False) -> dict:
-    return {"id": str(uuid.uuid4()), "owner": owner, "team": team, "units": [u.definition_id for u in sq.units],
+    return {"id": new_id(), "owner": owner, "team": team, "units": [u.definition_id for u in sq.units],
             "spells": [s.definition_id for s in sq.spells], "leader": sq.leader, "node": "", "dead": False,
             "defeated_by": [], "health": {}, "ai": ai, "power": sq.power}
 
@@ -957,7 +963,7 @@ def _new_war(game: Game, club_id: str, now: int, serial: int, registered: list[s
         now = max(now, start)
     opp = _match(game, club_id, registered, serial, len(teams) - 1)
     st = {
-        "v": STATE_VERSION, "war_id": str(uuid.uuid4()), "serial": serial, "def": int(d["id"]),
+        "v": STATE_VERSION, "war_id": new_id(), "serial": serial, "def": int(d["id"]),
         "start": start, "until": until, "teams": {club_id: teams[0], **dict(zip(opp, teams[1:]))},
         "scores": {str(t): 0 for t in teams}, "last_tick": now, "last_sim": now, "target": {},
         "nodes": {n["id"]: {"owner": TEAM_BY_OWNER.get(n.get("initialOwner", ""), 1), "rebuild": 0}
@@ -1369,7 +1375,7 @@ def _make_rewards(game: Game, st: dict, club_id: str, team: int, now: int) -> di
     chests = []
     for i in range(n):
         kind = "epic" if i == 0 else "rare" if i <= RARE_CHESTS else "fill"
-        chests.append({"id": str(uuid.uuid4()), "kind": kind, "opened_by": "", "opened_at": 0})
+        chests.append({"id": new_id(), "kind": kind, "opened_by": "", "opened_at": 0})
     _rng(st, "chests").shuffle(chests)
     return {"place": place, "created": now, "chests": chests, "telemetry": st["war_id"],
             "eligible": list(_per(st, "registered", team, [])), "tier": power_tier(_power_score(game, st, team))}
