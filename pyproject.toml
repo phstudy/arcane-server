@@ -43,6 +43,9 @@ release = [
 ]
 
 [tool.pytest.ini_options]
+# pytest keeps the tmp_path of failed tests only (it kept the last three runs of every test: gigabytes in a
+# tmpfs /tmp)
+tmp_path_retention_policy = "failed"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-n auto --dist worksteal"

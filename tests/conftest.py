@@ -582,6 +582,20 @@ def event_squad(game, player: pb.Player, event_content_id: int, tier: int = 0, *
     return fielded_squad(game, player, rid, **kw)
 
 
+# One scratch directory per test process, removed when the process exits (tempfile.TemporaryDirectory's finalizer).
+# Every file a test helper writes outside pytest's tmp_path goes under it (scratch_dir): /tmp is a tmpfs on the test
+# machines, so a directory made per call and never removed (mkdtemp) piled up into gigabytes of RAM
+# (tests/test_tests_temp_files.py refuses mkdtemp / mkstemp in tests).
+_SCRATCH = tempfile.TemporaryDirectory(prefix="arcane_tests_")
+
+
+def scratch_dir(prefix: str) -> Path:
+    """A new empty directory under this process's scratch directory (removed when the process exits)."""
+    d = Path(_SCRATCH.name) / f"{prefix}{uuid.uuid4().hex[:12]}"
+    d.mkdir()
+    return d
+
+
 def archived_player_file(public_id: str) -> Path | None:
     """One player of the population as a profile export file ({"player": ...}); None if absent."""
     from arcane_server import population
@@ -589,7 +603,7 @@ def archived_player_file(public_id: str) -> Path | None:
     e = next((e for e in population.players() if e["player"].get("id") == public_id), None)
     if e is None:
         return None
-    out = Path(tempfile.mkdtemp(prefix="arcane_archived_")) / f"{public_id}.json"
+    out = scratch_dir("archived_") / f"{public_id}.json"
     out.write_text(json.dumps({"player": e["player"]}, ensure_ascii=False), encoding="utf-8")
     return out
 

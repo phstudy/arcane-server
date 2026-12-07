@@ -24,14 +24,12 @@ def game():
     from arcane_server.content import Content
     from arcane_server.db import Database
     from arcane_server.game import Game
-    import tempfile
-    from pathlib import Path
 
-    from conftest import require_client_data
+    from conftest import require_client_data, scratch_dir
 
     require_client_data()
     s = load_settings()
-    return Game(Database(Path(tempfile.mkdtemp()) / "x.db"), Content.load(s), None, s)
+    return Game(Database(scratch_dir("boss_health_") / "x.db"), Content.load(s), None, s)
 
 
 @pytest.fixture(scope="module")
