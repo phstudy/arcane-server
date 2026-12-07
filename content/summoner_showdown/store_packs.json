@@ -1,0 +1,949 @@
+{
+ "packs": [
+  {
+   "key": "STORE_ITEM_ALADDIN_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_ALADDIN_SHOWDOWN_DESC",
+   "unit": 1736798772274835,
+   "art": "store_char_2x_aladdin/char_2x_aladdin",
+   "id": 9509068299764444
+  },
+  {
+   "key": "STORE_ITEM_ARIEL_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_ARIEL_SHOWDOWN_DESC",
+   "unit": 10,
+   "art": "store_char_2x_ariel/char_2x_ariel",
+   "id": 9829646178406375
+  },
+  {
+   "key": "STORE_ITEM_BIG_BABY_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_BIG_BABY_SHOWDOWN_DESC",
+   "unit": 5702473871132078,
+   "art": "store_char_2x_bigbaby/char_2x_bigbaby",
+   "id": 9737441980306670
+  },
+  {
+   "key": "STORE_ITEM_CAPTAIN_GANTU_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_CAPTAIN_GANTU_SHOWDOWN_DESC",
+   "unit": 2687882053781774,
+   "art": "store_char_2x_captain_gantu/char_2x_captain_gantu",
+   "id": 9969952350950321
+  },
+  {
+   "key": "STORE_ITEM_CAPTAIN_HOOK_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_CAPTAIN_HOOK_SHOWDOWN_DESC",
+   "unit": 149,
+   "art": "store_char_2x_hook/char_2x_hook",
+   "id": 10062407147335195
+  },
+  {
+   "key": "STORE_ITEM_CHUNK_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_CHUNK_SHOWDOWN_DESC",
+   "unit": 7786425981047712,
+   "art": "store_char_2x_chunk/char_2x_chunk",
+   "id": 9928279931598597
+  },
+  {
+   "key": "STORE_ITEM_COGSWORTH_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_COGSWORTH_SHOWDOWN_DESC",
+   "unit": 5975411268446204,
+   "art": "store_pouch_2x_showdown/pouch_2x_showdown",
+   "id": 10018793397831305
+  },
+  {
+   "key": "STORE_ITEM_DEMONA_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_DEMONA_SHOWDOWN_DESC",
+   "unit": 3793696733556542,
+   "art": "store_char_2x_demona/char_2x_demona",
+   "id": 9869739684774586
+  },
+  {
+   "key": "STORE_ITEM_ELASTIGIRL_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_ELASTIGIRL_SHOWDOWN_DESC",
+   "unit": 6975264719804706,
+   "art": "store_char_2x_elastigirl/char_2x_elastigirl",
+   "id": 10188719530782902
+  },
+  {
+   "key": "STORE_ITEM_EMPEROR_ZURG_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_EMPEROR_ZURG_SHOWDOWN_DESC",
+   "unit": 8079429168333959,
+   "art": "store_char_2x_zurg/char_2x_zurg",
+   "id": 9892575747777987
+  },
+  {
+   "key": "STORE_ITEM_ESMERALDA_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_ESMERALDA_SHOWDOWN_DESC",
+   "unit": 2593702071171667,
+   "art": "store_char_2x_esmerelda/char_2x_esmerelda",
+   "id": 10139703328104676
+  },
+  {
+   "key": "STORE_ITEM_FLYNN_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_FLYNN_SHOWDOWN_DESC",
+   "unit": 1581819488991070,
+   "art": "store_char_2x_flynn/char_2x_flynn",
+   "id": 10291649547918281
+  },
+  {
+   "key": "STORE_ITEM_GASTON_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_GASTON_SHOWDOWN_DESC",
+   "unit": 6801450488388220,
+   "art": "store_char_2x_gaston/char_2x_gaston",
+   "id": 10097614990478197
+  },
+  {
+   "key": "STORE_ITEM_JACK_JACK_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_JACK_JACK_SHOWDOWN_DESC",
+   "unit": 1424534210893336,
+   "art": "store_char_2x_jackjack/char_2x_jackjack",
+   "id": 9622296596810006
+  },
+  {
+   "key": "STORE_ITEM_JACK_SKELLINGTON_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_JACK_SKELLINGTON_SHOWDOWN_DESC",
+   "unit": 125,
+   "art": "store_char_2x_jack_skellington/char_2x_jack_skellington",
+   "id": 9435961464856172
+  },
+  {
+   "key": "STORE_ITEM_JAFAR_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_JAFAR_SHOWDOWN_DESC",
+   "unit": 4505487594415447,
+   "art": "store_char_2x_jafar/char_2x_jafar",
+   "id": 10166635766861672
+  },
+  {
+   "key": "STORE_ITEM_JESSIE_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_JESSIE_SHOWDOWN_DESC",
+   "unit": 6799823887600150,
+   "art": "store_char_2x_jessie/char_2x_jessie",
+   "id": 9873128614912964
+  },
+  {
+   "key": "STORE_ITEM_KING_CANDY_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_KING_CANDY_SHOWDOWN_DESC",
+   "unit": 2878206950566837,
+   "art": "store_char_2x_kingcandy/char_2x_kingcandy",
+   "id": 9961502194068785
+  },
+  {
+   "key": "STORE_ITEM_LOTSO_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_LOTSO_SHOWDOWN_DESC",
+   "unit": 8397384975680519,
+   "art": "store_char_2x_lotso/char_2x_lotso",
+   "id": 10030821729813685
+  },
+  {
+   "key": "STORE_ITEM_LTA_BAYMAX_NAME",
+   "subtitle": "",
+   "unit": 8014374100911476,
+   "art": "store_char_2x_baymax/char_2x_baymax",
+   "id": 9720630875224589
+  },
+  {
+   "key": "STORE_ITEM_LTA_BEAST_NAME",
+   "subtitle": "STORE_ITEM_LTA_BEAST_DESC",
+   "unit": 37106888302811,
+   "art": "store_char_2x_the_beast/char_2x_the_beast",
+   "id": 10244187755551450
+  },
+  {
+   "key": "STORE_ITEM_LTA_BELLE_NAME",
+   "subtitle": "STORE_ITEM_LTA_BELLE_DESC",
+   "unit": 5774733529014843,
+   "art": "store_char_2x_belle/char_2x_belle",
+   "id": 10162900871526688
+  },
+  {
+   "key": "STORE_ITEM_LTA_BO_PEEP_NAME",
+   "subtitle": "STORE_ITEM_LTA_BO_PEEP_DESC",
+   "unit": 8079831875819121,
+   "art": "store_pouch_2x_showdown/pouch_2x_showdown",
+   "id": 10185608086927759
+  },
+  {
+   "key": "STORE_ITEM_LTA_BRUNO_NAME",
+   "subtitle": "",
+   "unit": 4227732119141382,
+   "art": "store_char_2x_bruno/char_2x_bruno",
+   "id": 9331526487208420
+  },
+  {
+   "key": "STORE_ITEM_LTA_CALHOUN_NAME",
+   "subtitle": "STORE_ITEM_LTA_CALHOUN_DESC",
+   "unit": 6677378796004658,
+   "art": "store_char_2x_sgt_calhoun/char_2x_sgt_calhoun",
+   "id": 9549570141231275
+  },
+  {
+   "key": "STORE_ITEM_LTA_CHESHIRECAT_NAME",
+   "subtitle": "",
+   "unit": 3238992834900346,
+   "art": "store_char_2x_character_cheshire_cat/char_2x_character_cheshire_cat",
+   "id": 10178051348187922
+  },
+  {
+   "key": "STORE_ITEM_LTA_CHIP_NAME",
+   "subtitle": "STORE_ITEM_LTA_CHIP_DESC",
+   "unit": 7091489327657073,
+   "art": "store_char_2x_chip/char_2x_chip",
+   "id": 9716358710869079
+  },
+  {
+   "key": "STORE_ITEM_LTA_CJS_NAME",
+   "subtitle": "",
+   "unit": 4178576428902485,
+   "art": "store_char_2x_cursed_jacksparrow/char_2x_cursed_jacksparrow",
+   "id": 10222671939046104
+  },
+  {
+   "key": "STORE_ITEM_LTA_CLAUDE_FROLLO_NAME",
+   "subtitle": "STORE_ITEM_LTA_CLAUDE_FROLLO_DESC",
+   "unit": 2667239065995313,
+   "art": "store_char_2x_frollo/char_2x_frollo",
+   "id": 9396024091308174
+  },
+  {
+   "key": "STORE_ITEM_LTA_COBRA_NAME",
+   "subtitle": "",
+   "unit": 8040952014412195,
+   "art": "store_char_2x_cobra_bubbles/char_2x_cobra_bubbles",
+   "id": 9480486901687362
+  },
+  {
+   "key": "STORE_ITEM_LTA_DALE_NAME",
+   "subtitle": "STORE_ITEM_LTA_DALE_DESC",
+   "unit": 258322892469885,
+   "art": "store_char_2x_dale/char_2x_dale",
+   "id": 9840106738122319
+  },
+  {
+   "key": "STORE_ITEM_LTA_DAVY_NAME",
+   "subtitle": "STORE_ITEM_LTA_DAVY_DESC",
+   "unit": 2541505114257629,
+   "art": "store_char_2x_davy_jones/char_2x_davy_jones",
+   "id": 9679247092727282
+  },
+  {
+   "key": "STORE_ITEM_LTA_DONALD_NAME",
+   "subtitle": "STORE_ITEM_LTA_DONALD_DESC",
+   "unit": 1319488816909964,
+   "art": "store_char_2x_donald/char_2x_donald",
+   "id": 9641353590469626
+  },
+  {
+   "key": "STORE_ITEM_LTA_EEYORE_NAME",
+   "subtitle": "",
+   "unit": 3762801785086881,
+   "art": "store_char_2x_eeyore/char_2x_eeyore",
+   "id": 10288518023889740
+  },
+  {
+   "key": "STORE_ITEM_LTA_ELSA_NAME",
+   "subtitle": "",
+   "unit": 3077390668497398,
+   "art": "store_char_2x_elsa/char_2x_elsa",
+   "id": 9561881717909125
+  },
+  {
+   "key": "STORE_ITEM_LTA_FELIX_NAME",
+   "subtitle": "",
+   "unit": 981676941048930,
+   "art": "store_char_2x_felix/char_2x_felix",
+   "id": 9796290669507682
+  },
+  {
+   "key": "STORE_ITEM_LTA_FROZONE_NAME",
+   "subtitle": "STORE_ITEM_LTA_FROZONE_DESC",
+   "unit": 7037884731553552,
+   "art": "store_char_2x_frozone/char_2x_frozone",
+   "id": 9611071216165409
+  },
+  {
+   "key": "STORE_ITEM_LTA_GADGET_NAME",
+   "subtitle": "STORE_ITEM_LTA_GADGET_DESC",
+   "unit": 6029798576073411,
+   "art": "store_char_2x_gadget/char_2x_gadget",
+   "id": 9762959429191419
+  },
+  {
+   "key": "STORE_ITEM_LTA_GOGO_NAME",
+   "subtitle": "",
+   "unit": 1819554549721588,
+   "art": "store_char_2x_gogo/char_2x_gogo",
+   "id": 10237558903688167
+  },
+  {
+   "key": "STORE_ITEM_LTA_GOLIATH_NAME",
+   "subtitle": "STORE_ITEM_LTA_GOLIATH_DESC",
+   "unit": 2201516082939513,
+   "art": "store_char_2x_gargoyles_goliath/char_2x_gargoyles_goliath",
+   "id": 10050157650753911
+  },
+  {
+   "key": "STORE_ITEM_LTA_GOOFY_NAME",
+   "subtitle": "STORE_ITEM_LTA_GOOFY_DESC",
+   "unit": 1428774108615339,
+   "art": "store_char_2x_goofy/char_2x_goofy",
+   "id": 9895726116417779
+  },
+  {
+   "key": "STORE_ITEM_LTA_HIRO_NAME",
+   "subtitle": "STORE_ITEM_LTA_HIRO_DESC",
+   "unit": 8279082701199788,
+   "art": "store_char_2x_hiro/char_2x_hiro",
+   "id": 9580657450167692
+  },
+  {
+   "key": "STORE_ITEM_LTA_HUNTSMAN_NAME",
+   "subtitle": "",
+   "unit": 3647431069856003,
+   "art": "store_char_2x_eq_huntsman/char_2x_eq_huntsman",
+   "id": 9892524735112800
+  },
+  {
+   "key": "STORE_ITEM_LTA_IAN_NAME",
+   "subtitle": "",
+   "unit": 5100662395947751,
+   "art": "store_char_2x_ian/char_2x_ian",
+   "id": 9750826060247933
+  },
+  {
+   "key": "STORE_ITEM_LTA_KIDA_NAME",
+   "subtitle": "",
+   "unit": 6404465037911908,
+   "art": "store_char_2x_kida/char_2x_kida",
+   "id": 9386087575976901
+  },
+  {
+   "key": "STORE_ITEM_LTA_KRISTOFF_NAME",
+   "subtitle": "STORE_ITEM_LTA_KRISTOFF_DESC",
+   "unit": 1120886486277251,
+   "art": "store_char_2x_kristoff/char_2x_kristoff",
+   "id": 10235261079941294
+  },
+  {
+   "key": "STORE_ITEM_LTA_KUZCO_NAME",
+   "subtitle": "",
+   "unit": 1444933650315085,
+   "art": "store_char_2x_kuzco/char_2x_kuzco",
+   "id": 10079371667079900
+  },
+  {
+   "key": "STORE_ITEM_LTA_LIGHTYEAR_NAME",
+   "subtitle": "STORE_ITEM_LTA_LIGHTYEAR_DESC",
+   "unit": 5786051027741986,
+   "art": "store_char_2x_eq_captain_lightyear/char_2x_eq_captain_lightyear",
+   "id": 9632540915766508
+  },
+  {
+   "key": "STORE_ITEM_LTA_LINGUINI_NAME",
+   "subtitle": "",
+   "unit": 2583783012166778,
+   "art": "store_char_2x_remi_linguini/char_2x_remi_linguini",
+   "id": 10157188032917803
+  },
+  {
+   "key": "STORE_ITEM_LTA_MADHATTER_NAME",
+   "subtitle": "",
+   "unit": 8816102932300923,
+   "art": "store_char_2x_character_mad_hatter/char_2x_character_mad_hatter",
+   "id": 9917953194930339
+  },
+  {
+   "key": "STORE_ITEM_LTA_MARCHHARE_NAME",
+   "subtitle": "",
+   "unit": 30512728328873,
+   "art": "store_char_2x_march_hare/char_2x_march_hare",
+   "id": 10000143974777411
+  },
+  {
+   "key": "STORE_ITEM_LTA_MAXGOOF_NAME",
+   "subtitle": "",
+   "unit": 4092076421979530,
+   "art": "store_char_2x_max_goof/char_2x_max_goof",
+   "id": 10196760117249046
+  },
+  {
+   "key": "STORE_ITEM_LTA_MEGARA_NAME",
+   "subtitle": "STORE_ITEM_LTA_MEGARA_DESC",
+   "unit": 7318168185930601,
+   "art": "store_char_2x_megara/char_2x_megara",
+   "id": 9532408262027319
+  },
+  {
+   "key": "STORE_ITEM_LTA_MICKEY_NAME",
+   "subtitle": "",
+   "unit": 3266443875899032,
+   "art": "store_char_2x_mickey/char_2x_mickey",
+   "id": 10299399755465511
+  },
+  {
+   "key": "STORE_ITEM_LTA_MIKEWAZOWSKI_NAME",
+   "subtitle": "STORE_ITEM_LTA_MIKEWAZOWSKI_DESC",
+   "unit": 1599026865205018,
+   "art": "store_char_2x_mike_wazowski/char_2x_mike_wazowski",
+   "id": 10068349463783165
+  },
+  {
+   "key": "STORE_ITEM_LTA_MILO_NAME",
+   "subtitle": "STORE_ITEM_LTA_MILO_DESC",
+   "unit": 902021459768147,
+   "art": "store_char_2x_milo/char_2x_milo",
+   "id": 9565773175510278
+  },
+  {
+   "key": "STORE_ITEM_LTA_MINNIE_MOUSE_NAME",
+   "subtitle": "STORE_ITEM_LTA_MINNIE_MOUSE_DESC",
+   "unit": 3217439617028435,
+   "art": "store_char_2x_minnie/char_2x_minnie",
+   "id": 10067338274881329
+  },
+  {
+   "key": "STORE_ITEM_LTA_MRS_POTTS_NAME",
+   "subtitle": "STORE_ITEM_LTA_MRS_POTTS_DESC",
+   "unit": 2151328540931649,
+   "art": "store_char_2x_mrs_potts/char_2x_mrs_potts",
+   "id": 9727828964819358
+  },
+  {
+   "key": "STORE_ITEM_LTA_PACHA_NAME",
+   "subtitle": "",
+   "unit": 3701688237111193,
+   "art": "store_char_2x_pacha/char_2x_pacha",
+   "id": 9652969751723765
+  },
+  {
+   "key": "STORE_ITEM_LTA_PAIN_AND_PANIC_NAME",
+   "subtitle": "STORE_ITEM_LTA_PAIN_AND_PANIC_DESC",
+   "unit": 784150282061646,
+   "art": "store_char_2x_pain_panic/char_2x_pain_panic",
+   "id": 9398972789236136
+  },
+  {
+   "key": "STORE_ITEM_LTA_PEGASUS_NAME",
+   "subtitle": "STORE_ITEM_LTA_PEGASUS_DESC",
+   "unit": 7269089438002544,
+   "art": "store_char_2x_pegasus/char_2x_pegasus",
+   "id": 10074841008379044
+  },
+  {
+   "key": "STORE_ITEM_LTA_PEPA_NAME",
+   "subtitle": "STORE_ITEM_LTA_PEPA_DESC",
+   "unit": 284892239857859,
+   "art": "store_char_2x_pepa/char_2x_pepa",
+   "id": 10037888248567640
+  },
+  {
+   "key": "STORE_ITEM_LTA_PETER_PAN_NAME",
+   "subtitle": "STORE_ITEM_LTA_PETER_PAN_DESC",
+   "unit": 2413665636744724,
+   "art": "store_char_2x_peterpan/char_2x_peterpan",
+   "id": 10199478776523248
+  },
+  {
+   "key": "STORE_ITEM_LTA_PHIL_NAME",
+   "subtitle": "STORE_ITEM_LTA_PHIL_DESC",
+   "unit": 6301771870772202,
+   "art": "store_char_2x_phil/char_2x_phil",
+   "id": 10175052377084872
+  },
+  {
+   "key": "STORE_ITEM_LTA_PLATINUM_MICKEY_NAME",
+   "subtitle": "STORE_ITEM_LTA_PLATINUM_MICKEY_DESC",
+   "unit": 5186985526122718,
+   "art": "store_char_2x_platinum_mickey/char_2x_platinum_mickey",
+   "id": 9704367509744181
+  },
+  {
+   "key": "STORE_ITEM_LTA_PLATINUM_MINNIE_NAME",
+   "subtitle": "STORE_ITEM_LTA_PLATINUM_MINNIE_DESC",
+   "unit": 2443688765034248,
+   "art": "store_char_2x_platinum_minnie/char_2x_platinum_minnie",
+   "id": 9568817872738954
+  },
+  {
+   "key": "STORE_ITEM_LTA_PLUTO_NAME",
+   "subtitle": "STORE_ITEM_LTA_PLUTO_DESC",
+   "unit": 2760323008706986,
+   "art": "store_char_2x_pluto/char_2x_pluto",
+   "id": 9852872682388619
+  },
+  {
+   "key": "STORE_ITEM_LTA_POOH_NAME",
+   "subtitle": "",
+   "unit": 1025082370313933,
+   "art": "store_char_2x_pooh/char_2x_pooh",
+   "id": 9455752953009685
+  },
+  {
+   "key": "STORE_ITEM_LTA_POWERLINE_NAME",
+   "subtitle": "",
+   "unit": 7590983533581732,
+   "art": "store_char_2x_powerline/char_2x_powerline",
+   "id": 9597265686911443
+  },
+  {
+   "key": "STORE_ITEM_LTA_RALPH_NAME",
+   "subtitle": "",
+   "unit": 8440189078217169,
+   "art": "store_char_2x_eq_ralph/char_2x_eq_ralph",
+   "id": 9549964249633347
+  },
+  {
+   "key": "STORE_ITEM_LTA_RAPUNZEL_NAME",
+   "subtitle": "STORE_ITEM_LTA_RAPUNZEL_DESC",
+   "unit": 1727796772827020,
+   "art": "store_char_2x_rapunzel/char_2x_rapunzel",
+   "id": 10220794364537008
+  },
+  {
+   "key": "STORE_ITEM_LTA_RAYA_NAME",
+   "subtitle": "STORE_ITEM_LTA_RAYA_DESC",
+   "unit": 4015503207888910,
+   "art": "store_char_2x_raya/char_2x_raya",
+   "id": 10255810094417555
+  },
+  {
+   "key": "STORE_ITEM_LTA_SHANYU_NAME",
+   "subtitle": "STORE_ITEM_LTA_SHANYU_DESC",
+   "unit": 1809998714774592,
+   "art": "store_char_2x_shanyu/char_2x_shanyu",
+   "id": 9387444494399035
+  },
+  {
+   "key": "STORE_ITEM_LTA_SHERIFF_NAME",
+   "subtitle": "STORE_ITEM_LTA_SHERIFF_DESC",
+   "unit": 7266520144288097,
+   "art": "store_char_2x_sheriff_of_nottingham/char_2x_sheriff_of_nottingham",
+   "id": 9410638089534296
+  },
+  {
+   "key": "STORE_ITEM_LTA_SNEEZY_NAME",
+   "subtitle": "",
+   "unit": 38740774844040,
+   "art": "store_char_2x_sneezy/char_2x_sneezy",
+   "id": 9356991431081384
+  },
+  {
+   "key": "STORE_ITEM_LTA_SOX_NAME",
+   "subtitle": "",
+   "unit": 8536316066228820,
+   "art": "store_char_2x_sox/char_2x_sox",
+   "id": 9447153890473430
+  },
+  {
+   "key": "STORE_ITEM_LTA_STITCH_NAME",
+   "subtitle": "",
+   "unit": 600284832226040,
+   "art": "store_char_2x_stitch/char_2x_stitch",
+   "id": 9592494369487302
+  },
+  {
+   "key": "STORE_ITEM_LTA_SVEN_NAME",
+   "subtitle": "STORE_ITEM_LTA_SVEN_DESC",
+   "unit": 5424845974987535,
+   "art": "store_char_2x_sven/char_2x_sven",
+   "id": 9581091782566572
+  },
+  {
+   "key": "STORE_ITEM_LTA_SWANN_NAME",
+   "subtitle": "",
+   "unit": 1071251096790634,
+   "art": "store_char_2x_swann/char_2x_swann",
+   "id": 9937027093103030
+  },
+  {
+   "key": "STORE_ITEM_LTA_TIGGER_NAME",
+   "subtitle": "",
+   "unit": 177174499492432,
+   "art": "store_char_2x_tigger/char_2x_tigger",
+   "id": 9416944446203573
+  },
+  {
+   "key": "STORE_ITEM_LTA_URSULA_NAME",
+   "subtitle": "",
+   "unit": 1421376032119017,
+   "art": "store_pouch_2x_showdown/pouch_2x_showdown",
+   "id": 10079616329493718
+  },
+  {
+   "key": "STORE_ITEM_LTA_VIOLET_NAME",
+   "subtitle": "",
+   "unit": 5810646426533593,
+   "art": "store_char_2x_violet/char_2x_violet",
+   "id": 10197254639081533
+  },
+  {
+   "key": "STORE_ITEM_LTA_WASABI_NAME",
+   "subtitle": "",
+   "unit": 5684938898918823,
+   "art": "store_char_2x_wasabi/char_2x_wasabi",
+   "id": 9390769657340972
+  },
+  {
+   "key": "STORE_ITEM_LTA_WENDY_DARLING_NAME",
+   "subtitle": "STORE_ITEM_LTA_WENDY_DARLING_DESC",
+   "unit": 6230489939604426,
+   "art": "store_char_2x_wendy/char_2x_wendy",
+   "id": 9474090772274398
+  },
+  {
+   "key": "STORE_ITEM_LTA_WHITERABBIT_NAME",
+   "subtitle": "",
+   "unit": 4866281271708086,
+   "art": "store_char_2x_white_rabbit/char_2x_white_rabbit",
+   "id": 9344466460784800
+  },
+  {
+   "key": "STORE_ITEM_LTA_XANATOS_NAME",
+   "subtitle": "STORE_ITEM_LTA_XANATOS_DESC",
+   "unit": 3959670576127254,
+   "art": "store_char_2x_gargoyles_xanatos/char_2x_gargoyles_xanatos",
+   "id": 9539942700991832
+  },
+  {
+   "key": "STORE_ITEM_LUMIERE_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_LUMIERE_SHOWDOWN_DESC",
+   "unit": 6086771560778259,
+   "art": "store_pouch_2x_showdown/pouch_2x_showdown",
+   "id": 9497479145339024
+  },
+  {
+   "key": "STORE_ITEM_MAUI_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_MAUI_SHOWDOWN_DESC",
+   "unit": 1833609470868558,
+   "art": "store_char_2x_maui/char_2x_maui",
+   "id": 10139559829622260
+  },
+  {
+   "key": "STORE_ITEM_MAXIMUS_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_MAXIMUS_SHOWDOWN_DESC",
+   "unit": 3220171862554103,
+   "art": "store_char_2x_maximus/char_2x_maximus",
+   "id": 9681933511339625
+  },
+  {
+   "key": "STORE_ITEM_MORDU_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_MORDU_SHOWDOWN_DESC",
+   "unit": 2294812731867727,
+   "art": "store_char_2x_mordu/char_2x_mordu",
+   "id": 9494855539968335
+  },
+  {
+   "key": "STORE_ITEM_MOTHER_GOTHEL_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_MOTHER_GOTHEL_SHOWDOWN_DESC",
+   "unit": 3129984899726440,
+   "art": "store_char_2x_mother_gothel/char_2x_mother_gothel",
+   "id": 9427763429951186
+  },
+  {
+   "key": "STORE_ITEM_MR_INCREDIBLE_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_MR_INCREDIBLE_SHOWDOWN_DESC",
+   "unit": 7223888738756585,
+   "art": "store_char_2x_mr_incredible/char_2x_mr_incredible",
+   "id": 9747935018876995
+  },
+  {
+   "key": "STORE_ITEM_NAMAARI_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_NAMAARI_SHOWDOWN_DESC",
+   "unit": 8699539162769006,
+   "art": "store_char_2x_namaari/char_2x_namaari",
+   "id": 9718004756137474
+  },
+  {
+   "key": "STORE_ITEM_OOGIE_BOOGIE_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_OOGIE_BOOGIE_SHOWDOWN_DESC",
+   "unit": 124,
+   "art": "store_char_2x_oogie/char_2x_oogie",
+   "id": 10231234850134928
+  },
+  {
+   "key": "STORE_ITEM_POCAHONTAS_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_POCAHONTAS_SHOWDOWN_DESC",
+   "unit": 2116902913444099,
+   "art": "store_char_2x_pocahontas/char_2x_pocahontas",
+   "id": 9884715014316696
+  },
+  {
+   "key": "STORE_ITEM_QUEEN_OF_HEARTS_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_QUEEN_OF_HEARTS_SHOWDOWN_DESC",
+   "unit": 4655438307398817,
+   "art": "store_char_2x_queen/char_2x_queen",
+   "id": 9429790156562161
+  },
+  {
+   "key": "STORE_ITEM_SA_MICKEY_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_SA_MICKEY_SHOWDOWN_DESC",
+   "unit": 39,
+   "art": "store_char_2x_samickey/char_2x_samickey",
+   "id": 9586285238560586
+  },
+  {
+   "key": "STORE_ITEM_SCROOGE_MCDUCK_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_SCROOGE_MCDUCK_SHOWDOWN_DESC",
+   "unit": 8713130068551573,
+   "art": "store_char_2x_scrooge/char_2x_scrooge",
+   "id": 10049358657922764
+  },
+  {
+   "key": "STORE_ITEM_SHERE_KHAN_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_SHERE_KHAN_SHOWDOWN_DESC",
+   "unit": 50,
+   "art": "store_char_2x_shere_khan/char_2x_shere_khan",
+   "id": 9618101326765784
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_ANGER_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_ANGER_PACK_SUBTITLE",
+   "unit": 428918844529270,
+   "art": "store_char_2x_anger/char_2x_anger",
+   "id": 9502311255015212
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_BALOO_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_BALOO_PACK_SUBTITLE",
+   "unit": 36,
+   "art": "store_char_2x_baloo/char_2x_baloo",
+   "id": 9763371286003158
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_BARLEY_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_BARLEY_PACK_SUBTITLE",
+   "unit": 8802679835947633,
+   "art": "store_char_2x_barley/char_2x_barley",
+   "id": 9672969831469858
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_CRUELLA_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_CRUELLA_PACK_SUBTITLE",
+   "unit": 3035686526246763,
+   "art": "store_char_2x_cruella/char_2x_cruella",
+   "id": 9911712294345599
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_DAISY_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_DAISY_PACK_SUBTITLE",
+   "unit": 3331593180574271,
+   "art": "store_char_2x_daisy/char_2x_daisy",
+   "id": 9823484321920951
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_DARKWING_DUCK_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_DARKWING_DUCK_PACK_SUBTITLE",
+   "unit": 6718413568421239,
+   "art": "store_char_2x_darkwing/char_2x_darkwing",
+   "id": 9486004497412883
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_EVE_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_EVE_PACK_SUBTITLE",
+   "unit": 5858420042770967,
+   "art": "store_char_2x_eve/char_2x_eve",
+   "id": 9379191592669656
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_FRED_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_FRED_PACK_SUBTITLE",
+   "unit": 801834318881896,
+   "art": "store_char_2x_fred/char_2x_fred",
+   "id": 10196492443372318
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_GENIE_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_GENIE_PACK_SUBTITLE",
+   "unit": 1198211944242711,
+   "art": "store_char_2x_genie/char_2x_genie",
+   "id": 10122313605663244
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_HERMES_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_HERMES_PACK_SUBTITLE",
+   "unit": 3527930412545833,
+   "art": "store_char_2x_hermes/char_2x_hermes",
+   "id": 10080474593439957
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_HONEY_LEMON_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_HONEY_LEMON_PACK_SUBTITLE",
+   "unit": 4001595138299649,
+   "art": "store_char_2x_honey/char_2x_honey",
+   "id": 9983213896211300
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_HOPPER_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_HOPPER_PACK_SUBTITLE",
+   "unit": 1680592376157339,
+   "art": "store_char_2x_hopper/char_2x_hopper",
+   "id": 9996396733611431
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_HORNED_KING_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_HORNED_KING_PACK_SUBTITLE",
+   "unit": 4996798494226789,
+   "art": "store_char_2x_horned_king/char_2x_horned_king",
+   "id": 9850602662382637
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_JACKSPARROW_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_JACKSPARROW_PACK_SUBTITLE",
+   "unit": 150,
+   "art": "store_char_2x_jacksparrow/char_2x_jacksparrow",
+   "id": 9889603782537233
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_JANGLES_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_JANGLES_PACK_SUBTITLE",
+   "unit": 6495565017355218,
+   "art": "store_char_2x_jangles/char_2x_jangles",
+   "id": 10094930195130213
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_JASMINE_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_JASMINE_PACK_SUBTITLE",
+   "unit": 1351297219824244,
+   "art": "store_char_2x_jasmine/char_2x_jasmine",
+   "id": 9784014891304420
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_MADAM_MIM_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_MADAM_MIM_PACK_SUBTITLE",
+   "unit": 5410579083337168,
+   "art": "store_char_2x_madam_mim/char_2x_madam_mim",
+   "id": 9759507665571044
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_MANTICORE_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_MANTICORE_PACK_SUBTITLE",
+   "unit": 4892760259249624,
+   "art": "store_char_2x_manticore/char_2x_manticore",
+   "id": 10068567249348893
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_MAURICE_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_MAURICE_PACK_SUBTITLE",
+   "unit": 1279631643825630,
+   "art": "store_char_2x_maurice/char_2x_maurice",
+   "id": 9998767998764540
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_MERLIN_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_MERLIN_PACK_SUBTITLE",
+   "unit": 1225277242550499,
+   "art": "store_char_2x_merlin/char_2x_merlin",
+   "id": 9706438435181499
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_MOANA_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_MOANA_PACK_SUBTITLE",
+   "unit": 2516666220254955,
+   "art": "store_char_2x_moana/char_2x_moana",
+   "id": 9471337758835183
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_MONTEREY_JACK_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_MONTEREY_JACK_PACK_SUBTITLE",
+   "unit": 7484496426816642,
+   "art": "store_char_2x_monterey_jack/char_2x_monterey_jack",
+   "id": 9479283506518036
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_OLAF_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_OLAF_PACK_SUBTITLE",
+   "unit": 5534722310856030,
+   "art": "store_char_2x_olaf/char_2x_olaf",
+   "id": 9937143855230374
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_PETE_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_PETE_PACK_SUBTITLE",
+   "unit": 4979608122848331,
+   "art": "store_char_2x_pete/char_2x_pete",
+   "id": 9352756081298397
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_QUASIMODO_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_QUASIMODO_PACK_SUBTITLE",
+   "unit": 7383529950537760,
+   "art": "store_char_2x_quasimodo/char_2x_quasimodo",
+   "id": 10234285738596561
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_QUORRA_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_QUORRA_PACK_SUBTITLE",
+   "unit": 4914158096592074,
+   "art": "store_char_2x_quorra/char_2x_quorra",
+   "id": 9771030808424852
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_RAFIKI_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_RAFIKI_PACK_SUBTITLE",
+   "unit": 1824298448652545,
+   "art": "store_char_2x_rafiki/char_2x_rafiki",
+   "id": 9699703394744373
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_SALLY_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_SALLY_PACK_SUBTITLE",
+   "unit": 370744954140450,
+   "art": "store_char_2x_sally/char_2x_sally",
+   "id": 10085897710019704
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_SCAR_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_SCAR_PACK_SUBTITLE",
+   "unit": 5584717432624453,
+   "art": "store_char_2x_scar/char_2x_scar",
+   "id": 9436859968006381
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_SIMBA_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_SIMBA_PACK_SUBTITLE",
+   "unit": 3544131010430743,
+   "art": "store_char_2x_simba/char_2x_simba",
+   "id": 10286508647410258
+  },
+  {
+   "key": "STORE_ITEM_SHOWDOWN_WALLE_PACK_NAME",
+   "subtitle": "STORE_ITEM_SHOWDOWN_WALLE_PACK_SUBTITLE",
+   "unit": 8848720124054131,
+   "art": "store_char_2x_walle/char_2x_walle",
+   "id": 10277304571395592
+  },
+  {
+   "key": "STORE_ITEM_SMEE_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_SMEE_SHOWDOWN_DESC",
+   "unit": 274006505146697,
+   "art": "store_char_2x_smee/char_2x_smee",
+   "id": 9886420713567540
+  },
+  {
+   "key": "STORE_ITEM_STEAMBOAT_MICKEY_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_STEAMBOAT_MICKEY_SHOWDOWN_DESC",
+   "unit": 5239884894495182,
+   "art": "store_char_2x_steamboat_mickey/char_2x_steamboat_mickey",
+   "id": 9418362562365486
+  },
+  {
+   "key": "STORE_ITEM_WILLTURNER_LTA_NAME",
+   "subtitle": "",
+   "unit": 3194127462976866,
+   "art": "store_char_2x_will_turner/char_2x_will_turner",
+   "id": 9821951352520239
+  },
+  {
+   "key": "STORE_ITEM_YOKAI_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_YOKAI_SHOWDOWN_DESC",
+   "unit": 7214551069584365,
+   "art": "store_char_2x_yokai/char_2x_yokai",
+   "id": 10196213755621162
+  },
+  {
+   "key": "STORE_ITEM_YZMA_SHOWDOWN_NAME",
+   "subtitle": "STORE_ITEM_YZMA_SHOWDOWN_DESC",
+   "unit": 2425318463423019,
+   "art": "store_char_2x_yzma/char_2x_yzma",
+   "id": 9594915423918563
+  }
+ ]
+}

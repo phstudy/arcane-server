@@ -1404,7 +1404,8 @@ def borrow_showcase(store: pb.StoreResponse, tab: pb.StoreTab) -> None:
 
 
 def player_store(session: Session, now: int) -> pb.StoreResponse:
-    from arcane_server.handlers import festivals, login_calendars, mystic_leap, sorcery_surge, special_offers, stamps
+    from arcane_server.handlers import (festivals, login_calendars, mystic_leap, showdown_store, sorcery_surge,
+                                     special_offers, stamps)
 
     state = _load_state(session.game, session.public_id)
     store = _player_store(state, now, rules_of(session.game), session)
@@ -1412,6 +1413,7 @@ def player_store(session: Session, now: int) -> pb.StoreResponse:
     festivals.add_store_items(store, now)  # the month's festival packs (own module)
     mystic_leap.add_store_tab(session, store, state)  # the limited Mystic Leap bundles (own module)
     sorcery_surge.add_store_tabs(session, store, state)  # the lifetime Sorcery Surge packs (own module)
+    showdown_store.add_store_tab(session, store, state)  # the Summoner Showdown season's packs (own module)
     login_calendars.add_store_tab(session, store)  # the limited-time login calendars (own module)
     stamps.badge_store(session.game, store)  # stamp badges on the items that earn stamps (own module)
     _add_tutorial_pack(session, store)
@@ -1609,6 +1611,10 @@ def _special_offer(session: Session, store_item_id: int) -> pb.StoreItem | None:
 
     if sorcery_surge.is_item(store_item_id):
         return sorcery_surge.current_item(session, store_item_id)
+    from arcane_server.handlers import showdown_store
+
+    if showdown_store.is_item(store_item_id):
+        return showdown_store.current_item(session, store_item_id)
     if login_calendars.is_item(store_item_id):
         return login_calendars.current_item(session, store_item_id)
     if (reward := stamps.reward_item(session.game, store_item_id)) is not None:  # a stamp card chest / special slot
@@ -1734,6 +1740,10 @@ async def _buy_store_item(session: Session, req: pb.BuyStoreItemRequest) -> pb.B
 
     if sorcery_surge.is_item(req.store_item_id):
         return await sorcery_surge.buy(session, req)
+    from arcane_server.handlers import showdown_store
+
+    if showdown_store.is_item(req.store_item_id):
+        return await showdown_store.buy(session, req)
     res = pb.BuyStoreItemResponse()
     base = _store_index(rules_of(session.game)).get(req.store_item_id)
     receiver = None

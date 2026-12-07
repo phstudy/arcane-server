@@ -743,6 +743,27 @@ def friends_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
     yield Grant("friends", item, 0, friends._gift_cap(game, item) or 1, lo, hi, 0, (), "friends")
 
 
+def showdown_store_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
+    """Summoner Showdown packs while their season's store is open (showdown_store.py): each character's tokens,
+    showdown_store.PER_SEASON a season, Summoner Showdown's player level."""
+    from arcane_server.handlers import showdown_store as sst
+    from arcane_server.handlers import summoner_showdown as ss
+
+    toggles = game.settings.toggles
+    seen: set[int] = set()
+    for r in ss.rounds_between(toggles, lo - ss.PREVIEW_S, hi + ss.PREVIEW_S):
+        if r.season_index in seen:
+            continue
+        seen.add(r.season_index)
+        start, end = ss.season_bounds(toggles, r.season_index)
+        start -= ss.PREVIEW_S
+        if end <= lo or start >= hi:
+            continue
+        for p in sst._season_packs(game, r.season_index, start):
+            yield from _pairs("showdown_store", ((sst._token(game, p), sst.TOKENS),), start, end, sst.PER_SEASON,
+                              (Row("store_items", (p.id,)),), f"purchase, player level {ss.UNLOCK_LEVEL}")
+
+
 SOURCES: dict[str, Source] = {
     "campaign": campaign_source,
     "map_chests": map_chest_source,
@@ -755,6 +776,7 @@ SOURCES: dict[str, Source] = {
     "store": store_source,
     "special_offers": special_offers_source,
     "mystic_leap": mystic_leap_source,
+    "showdown_store": showdown_store_source,
     "sorcery_surge": sorcery_surge_source,
     "festivals": festivals_source,
     "login_calendars": login_calendars_source,
@@ -800,6 +822,7 @@ MODULES: dict[str, tuple[str, ...]] = {
     "inbox_store": ("shipments", "store", "daily_quests", "lifetime_quests", "mail"),
     "special_offers": ("special_offers",),
     "mystic_leap": ("mystic_leap",),
+    "showdown_store": ("showdown_store",),
     "sorcery_surge": ("sorcery_surge",),
     "festivals": ("festivals",),
     "login_calendars": ("login_calendars",),
