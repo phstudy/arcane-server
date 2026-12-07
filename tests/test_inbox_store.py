@@ -655,6 +655,23 @@ OFFICIAL_DAILY_QUESTS = (
 )
 
 
+# Daily quest rewards added later: SPEND GRAND ENERGY's Stamina Potions, CLIMB THE RANKS' gold (2022-07 daily quest
+# video, player level 54)
+LATER_REWARDS = {"grand_energy": ((inbox_store.STAMINA_POTIONS, 450, False),),
+                 "tournament_battle": ((inbox_store.GOLD, 1000, False), (inbox_store.GOLD, 1000, True))}
+
+
+def test_later_daily_quest_rewards():
+    """SPEND GRAND ENERGY gives 450 Stamina Potions (Summoner Showdown's "obtained from Daily Quests"), CLIMB THE RANKS
+    1,000 gold and VIPs another 1,000, as a 2022-07 daily quest video shows them."""
+    from arcane_server.handlers import summoner_showdown as ss
+
+    assert inbox_store.STAMINA_POTIONS == ss.STAMINA_ITEM
+    by_kind = {q.kind: q for q in inbox_store.DAILY_QUESTS}
+    for kind, later in LATER_REWARDS.items():
+        assert set(later) <= set(by_kind[kind].rewards), kind
+
+
 def test_daily_quests_match_the_official_server():
     """Every daily quest has its id, count, sort order, deep link and rewards."""
     official = {i: pb.PlayerActivity(definition_id=i, name=name, type=t, required_value=req, sort_order=order,
@@ -672,7 +689,9 @@ def test_daily_quests_match_the_official_server():
             mine.required_value = a.required_value
         assert (mine.name, mine.type, mine.required_value, mine.sort_order, mine.deep_link_location) == (
             a.name, a.type, a.required_value, a.sort_order, a.deep_link_location), q.kind
-        assert list(mine.rewards) == list(a.rewards), q.kind
+        later = LATER_REWARDS.get(q.kind, ())  # rewards added later
+        assert [(r.id, r.count, r.vip_exclusive) for r in mine.rewards if (r.id, r.count, r.vip_exclusive) not in later] \
+            == [(r.id, r.count, r.vip_exclusive) for r in a.rewards], q.kind
         checked.add(q.kind)
     # only DAILY_COMPLETE_ARENA and four optional quests have no reference values
     assert {q.kind for q in ours.values()} - checked == {"pvp_battle", "pvp_win", "ascension_energy", "inferno_energy",

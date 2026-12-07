@@ -431,6 +431,7 @@ _DAILY_REWARD = ((PLAYER_XP, 20, False), (GOLD, 200, False), (TRAIN_MAT, 100, Fa
 _DAILY_REWARD_VIP_GEMS = _DAILY_REWARD + ((GEMS, 2, True),)
 ARENA_COIN = 6383990733381336
 TOWER_COIN, ALPHA_RUNE, BETA_RUNE, GAMMA_RUNE = 7164861292679830, 248562853627691, 1548088886590623, 1221031952295618
+STAMINA_POTIONS = 5120886330556120  # summoner_showdown.STAMINA_ITEM (checked by a test)
 
 
 @dataclass(frozen=True)
@@ -460,7 +461,9 @@ ENERGY_QUEST_REQUIRED = {"grand_energy": 3 * 12, "ascension_energy": 3 * 14, "in
 # activity pushed by the RPC that progresses it, or a PlayerResponse). Only DAILY_COMPLETE_ARENA_NAME (pvp_battle) is
 # not known: its required count, sort order and deep link are ours. DAILY_COMPLETE_TOWER_NAME has a second id with
 # smaller rewards (973160740007111: 1,000 tower coins + 10 alpha runes): only the 4229066509788420 one is handed
-# out. Callers of each kind:
+# out. Two rewards came later (a 2022-07 daily quest video, player level 54): DAILY_COMPLETE_GRAND_NAME also gives 450
+# Stamina Potions (Summoner Showdown: "Stamina Potions can be obtained from Daily Quests"), DAILY_COMPLETE_GRANDARENA_NAME
+# 1,000 gold (VIP another 1,000). Callers of each kind:
 #   daily_login: home (claiming the check-in reward); hero/villain/grand/elite/campaign battles: campaign (wins);
 #   daily_event_battle, tower_battle: events (wins); pvp_battle, tournament_battle: pvp (any result);
 #   open_pack, exchange_purchase: this module.
@@ -472,7 +475,8 @@ DAILY_QUESTS: tuple[DailyQuest, ...] = (
                _DAILY_REWARD_VIP_GEMS),
     DailyQuest("open_pack", 4129999436174124, "DAILY_OPEN_PACK_NAME", "DAILY_OPEN_PACK_DESC", 1, 50, 10),
     DailyQuest("tournament_battle", 1034728672288131, "DAILY_COMPLETE_GRANDARENA_NAME", "DAILY_COMPLETE_GRANDARENA_DESC", 1, 51, 24,
-               ((PLAYER_XP, 20, False), (GEMS, 10, False), (ARENA_COIN, 250, False), (ARENA_COIN, 250, True))),
+               ((PLAYER_XP, 20, False), (GEMS, 10, False), (ARENA_COIN, 250, False), (GOLD, 1000, False),
+                (ARENA_COIN, 250, True), (GOLD, 1000, True))),
     DailyQuest("pvp_battle", 8959103870163668, "DAILY_COMPLETE_ARENA_NAME", "DAILY_COMPLETE_ARENA_DESC", 1, 52, 11),
     DailyQuest("campaign_battle", 3828392954528029, "PLAYER_ACTIVITY_BATTLE_5_NAME", "PLAYER_ACTIVITY_BATTLE_5_DESC", 5, 60, 3),
     DailyQuest("villain_campaign_battle", 6161851365152565, "DAILY_COMPLETE_VILLAIN_NAME", "DAILY_COMPLETE_VILLAIN_DESC", 3, 70, 3,
@@ -481,7 +485,8 @@ DAILY_QUESTS: tuple[DailyQuest, ...] = (
                ((PLAYER_XP, 20, False), (GOLD, 2000, False), (TRAIN_MAT, 100, False), (GOLD, 2000, True),
                 (TRAIN_MAT, 100, True), (GEMS, 2, True))),
     DailyQuest("grand_energy", 3957030398550985, "DAILY_COMPLETE_GRAND_NAME", "DAILY_COMPLETE_GRAND_DESC",
-               ENERGY_QUEST_REQUIRED["grand_energy"], 90, 3, _DAILY_REWARD_VIP_GEMS),
+               ENERGY_QUEST_REQUIRED["grand_energy"], 90, 3,
+               _DAILY_REWARD_VIP_GEMS[:3] + ((STAMINA_POTIONS, 450, False),) + _DAILY_REWARD_VIP_GEMS[3:]),
     DailyQuest("daily_event_battle", 8100329009199142, "DAILY_COMPLETE_CHALLENGE_NAME", "DAILY_COMPLETE_CHALLENGE_DESC", 1, 100, 7),
     DailyQuest("tower_battle", 4229066509788420, "DAILY_COMPLETE_TOWER_NAME", "DAILY_COMPLETE_TOWER_DESC", 1, 120, 12,
                ((PLAYER_XP, 20, False), (GOLD, 200, False), (TRAIN_MAT, 100, False), (TOWER_COIN, 4200, False),
