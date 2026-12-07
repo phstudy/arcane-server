@@ -123,6 +123,10 @@ def roll_daily_login(player: pb.Player, now: int) -> None:
     The last claim time is `today_bonus_eligibility_timestamp` (set on every claim). A new day clears
     today's flags; a new month restarts the calendar. `starting_day_today` is the 1-based calendar day
     today's claim is (or was) for.
+
+    Once every slot is claimed (the 31st of a month: the calendar has 30) today counts as claimed, bonus included,
+    on the last slot: the game opens the calendar on every HOME and badges it while today is not claimed, and there
+    was nothing left to claim.
     """
     st = player.daily_login_status
     last = st.today_bonus_eligibility_timestamp
@@ -131,6 +135,9 @@ def roll_daily_login(player: pb.Player, now: int) -> None:
     if st.today_claimed and day_start(last) != day_start(now):
         st.today_claimed = False
         st.today_bonus_granted = False
+    if not st.today_claimed and st.days_claimed_this_month >= len(login_calendar().rewards):
+        st.today_claimed = st.today_bonus_granted = True
+        st.starting_day_today = st.days_claimed_this_month
     if not st.today_claimed:
         st.starting_day_today = st.days_claimed_this_month + 1
     st.definition_id = LOGIN_CALENDAR_ID
@@ -501,7 +508,7 @@ def buyable_expired_login_day(player: pb.Player, now: int) -> int:
     st = player.daily_login_status
     day = int(st.days_claimed_this_month) + 1
     today = local_day(now, current_timezone())[2].day
-    return day if day != st.starting_day_today and day <= today else 0
+    return day if day != st.starting_day_today and day <= min(today, len(login_calendar().rewards)) else 0
 
 
 @rpc("buy_expired_daily_login", pb.BuyExpiredDailyLoginRequest)
