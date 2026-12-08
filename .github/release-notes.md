@@ -1,18 +1,11 @@
-## What's new in 0.13.0
+## What's new in 0.13.1
 
-**The computer can play stronger**
-- A new setting, `ARCANE_AI_LEVEL`, picks how the computer plays its side: `original` (the game's own AI), `ml`, `mid`
-  or `high`. It plays campaign, event, tower and club dungeon enemies, and the defending squad of PvP battles; raid
-  and expedition bosses play as before.
-- The offline app plays at `mid` once its server is updated. A hosted server and Arcane Play stay at `original`
-  unless you set it ([Settings](https://github.com/phstudy/arcane-server/blob/main/docs/settings.md)).
-- Measured with the same maxed squad on both sides, the PvP defender wins 49% (`original`), 62% (`ml`), 68% (`mid`)
-  and 80% (`high`) of battles. In PvE battles, a player 25 levels below the enemies wins 74%, 68%, 65% and 63%.
-- Hosts: `mid` and `high` on the battle server need its JavaScript engine (`uv sync --extra lookahead`; Arcane Play
-  and the Docker image have it). Without it the battle server refuses to start at those levels.
+- Store, login calendars: the card shows how many of each item the calendar gives (it showed
+  "18,446,744,073,709,551,615 - 0" with a CHANCE tag). A calendar you have taken leaves the store; its days are
+  claimed in the daily login popup as before (it stayed as OUT OF STOCK with a FREE button that did nothing).
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.13.0.
+opens. Hosts: update to 0.13.1.
 
 ## Arcane Play: download and play
 
