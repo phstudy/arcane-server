@@ -1,18 +1,12 @@
-## What's new in 0.12.0
+## What's new in 0.12.1
 
-**Club Expedition**
-- Server-played clubmates play the board: they visit on their own schedule and spend their expedition energy like a
-  player, pushing toward the rooms your club has marked (the nearest first), else along the shortest way to the
-  floor's boss. They bring the boss down to 10% and leave the final blow, and the floor chest, to you; then they fill
-  the beacon chambers and clear the other battle rooms. Their wins show on the board, and the leaderboards, club XP and
-  milestones count what they did.
-
-**Also**
-- The population of opponents no longer stops following your account after a battle the server settled for you.
-- Messages that end at a set time (raid rewards, gifts) no longer end a second late now and then.
+- Inferno campaign: on nodes that need characters of two categories (1-D/E/F, 2-K/L/M), a squad whose required
+  character also belongs to one of those categories is now checked the way the game checks it: that character must
+  meet the node's star level and gear tier too. Together with arcane-patcher 0.8.0, whose apps open BATTLE on these
+  nodes whenever a squad can be made. ([#18](https://github.com/phstudy/arcane-server/issues/18))
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.12.0.
+opens. Hosts: update to 0.12.1.
 
 ## Arcane Play: download and play
 
