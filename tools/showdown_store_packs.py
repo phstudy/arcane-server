@@ -62,7 +62,7 @@ def build() -> dict:
     loc = dict(line.split("|", 1) for line in (s.localization_dir / "Loc_English.txt").read_text(
         encoding="utf-8").splitlines() if "|" in line)
     gd = Gamedata(s.gamedata_json)
-    bundles = {b["bundleName"] for b in json.loads((s.content_dir / "asset_bundle_metadata.json").read_text())[
+    bundles = {b["bundleName"] for b in json.loads((s.content_dir / "asset_bundle_metadata.json").read_text(encoding="utf-8"))[
         "bundleInfo"]}
     units: dict[str, list[int]] = {}
     for uid, u in gd.by_id("unit").items():
@@ -96,10 +96,10 @@ def main() -> None:
     args = ap.parse_args()
     text = json.dumps(build(), indent=1) + "\n"
     if args.check:
-        if OUT.read_text() != text:
+        if OUT.read_text(encoding="utf-8") != text:
             raise SystemExit(f"{OUT} is stale: run tools/showdown_store_packs.py")
         return
-    OUT.write_text(text)
+    OUT.write_text(text, encoding="utf-8")
     print(f"wrote {OUT}: {text.count('\"key\"')} packs")
 
 

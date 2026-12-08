@@ -55,7 +55,7 @@ class Pack:
 
 @cache
 def packs() -> tuple[Pack, ...]:
-    return tuple(Pack(**p) for p in json.loads(CONTENT.read_text())["packs"])
+    return tuple(Pack(**p) for p in json.loads(CONTENT.read_text(encoding="utf-8"))["packs"])
 
 
 @cache

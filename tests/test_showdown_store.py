@@ -47,7 +47,7 @@ def test_store_packs_file_is_what_the_tool_builds():
     assert spec is not None and spec.loader is not None
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
-    assert json.loads(sst.CONTENT.read_text()) == tool.build()
+    assert json.loads(sst.CONTENT.read_text(encoding="utf-8")) == tool.build()
 
 
 def test_content_is_consistent(client):
