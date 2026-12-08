@@ -83,6 +83,10 @@ def restriction_problem(gd: Any, restriction_id: int, units: list[pb.Unit],
         for s in spells:
             if s.level < level:
                 return f"spell {s.definition_id}: level {s.level} < {level}"
+    uf = r.get("unitFilter") or {}
+    for u in units:  # a named unit passes the unit filter, also when a category filter takes it (as the client checks)
+        if u.definition_id in named and not _passes(u, uf):
+            return _stars_problem(u, uf)
     if r.get("requiresFullSquad") and len(units) < MAX_SQUAD:
         return f"full squad of {MAX_SQUAD} required"
     pool = list(units)
@@ -92,7 +96,6 @@ def restriction_problem(gd: Any, restriction_id: int, units: list[pb.Unit],
             return (f"needs {count} units of categories {[int(c) for c in f.get('categories') or ()]} "
                     f"(stars {f.get('rarity', 0)}, gear {f.get('gearTier', 0)}): {len(hits)}")
         pool = [u for u in pool if u not in hits]
-    uf = r.get("unitFilter") or {}
     for u in pool:
         if not _passes(u, uf):
             return _stars_problem(u, uf)

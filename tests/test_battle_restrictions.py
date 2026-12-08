@@ -86,6 +86,15 @@ def test_named_characters_skip_the_categories_but_not_the_stars():
     assert restriction_problem(gd, 1, units(10, stars=3) + units(20)) == "unit 10: 3 stars < 4"
 
 
+def test_named_characters_pass_the_stars_also_when_a_filter_counts_them():
+    """A named unit must pass unitFilter even when a category filter counts it (the client checks the named units
+    before it takes the filters' units out): here unit 13 fills the MYTH filter but is below unitFilter's stars."""
+    gd = gd_with(squadRequirement={"units": [13], "requiredUnitFilters": [filt(1, MYTH, stars=2)]},
+                 unitFilter={"rarity": 5})
+    assert restriction_problem(gd, 1, units(13, stars=3) + units(20, 21)) == "unit 13: 3 stars < 5"
+    assert restriction_problem(gd, 1, units(13) + units(20, 21)) is None
+
+
 def test_units_counted_for_a_filter_leave_the_pool():
     """The client counts each filter's units first and checks unitFilter only on the units left: a unit a filter
     counted need not pass unitFilter (here its stars and categories)."""
