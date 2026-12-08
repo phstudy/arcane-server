@@ -20,7 +20,7 @@ FREE_LARGE = 3131489280616156  # STORE_ITEM_FREE_PACK_LARGE_NAME
 def test_every_toggle_has_both_profiles_and_is_documented():
     doc = SETTINGS_DOC.read_text(encoding="utf-8")
     for f in dataclasses.fields(Toggles):
-        assert set(f.metadata) == {"single", "multiplayer", "doc"}, f.name
+        assert set(f.metadata) == {"single", "multiplayer", "doc", "choices"}, f.name
         assert f.default == f.metadata["single"], f.name
         assert type(f.metadata["single"]) is type(f.metadata["multiplayer"]), f.name
         assert f"`{f.name}`" in doc, f"toggle {f.name} is not documented in docs/settings.md"

@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 ROOT = Path(SPECPATH).parent
 STAGE = Path(os.environ["ARCANE_BUNDLE"])
@@ -30,6 +30,12 @@ for f in sorted(STAGE.rglob("*")):
         datas.append((str(f), str(rel.parent)))
 
 hidden = collect_submodules("arcane_server", filter=lambda name: ".tests" not in name)
+# V8 for the battle server's lookahead (the `lookahead` extra): imported only when a planner starts, so the analysis
+# does not see it; its native library and data files with it
+v8_datas, v8_binaries, v8_hidden = collect_all("py_mini_racer")
+datas += v8_datas
+binaries += v8_binaries
+hidden += v8_hidden
 a = Analysis([str(ROOT / "packaging" / "entry.py")], pathex=[str(STAGE / "src")], datas=datas, binaries=binaries,
              hiddenimports=hidden, excludes=["pytest", "UnityPy", "_pytest"] + ([] if sys.platform == "darwin"
                                                                              else ["tkinter"]),

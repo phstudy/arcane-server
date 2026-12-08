@@ -33,8 +33,13 @@ PACKAGE_SUFFIXES = {"single": "", "multiplayer": ".multiplayer"}
 LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 
 
-def _toggle(single: Any, multiplayer: Any, doc: str) -> Any:
-    return field(default=single, metadata={"single": single, "multiplayer": multiplayer, "doc": doc})
+def _toggle(single: Any, multiplayer: Any, doc: str, choices: tuple[str, ...] = ()) -> Any:
+    """`choices`: the only values a string toggle takes (settings_problems)."""
+    return field(default=single, metadata={"single": single, "multiplayer": multiplayer, "doc": doc,
+                                           "choices": choices})
+
+
+AI_LEVELS = ("original", "ml", "mid", "high")
 
 
 @dataclass(frozen=True)
@@ -115,7 +120,8 @@ class Toggles:
         "current", "strongest", "the generated players follow a human's collection power as a normal distribution "
         "(median = that human, sd 20%): up at most +15% a game day, at once to a far stronger human (an import), down at "
         "once. current: the account that logged in "
-        "last; strongest: the strongest human of the last 7 days; off (population_growth.py)")
+        "last; strongest: the strongest human of the last 7 days; off (population_growth.py)",
+        choices=("current", "strongest", "off"))
     server_played_lta_scores: bool = _toggle(
         True, False, "server-played players score on the Summoner Showdown leaderboards (summoner_showdown.py)")
     flash_gift_ttl_s: int = _toggle(
@@ -137,6 +143,17 @@ class Toggles:
     game_speed: int = _toggle(
         1, 1, "the game clock runs N times real time, 1..7 (clock.py): everything time-based (schedules, seasons, "
         "daily resets, energy, VIP days, cooldowns, timers, raids) runs N times faster; multiplayer must be 1")
+    ai_level: str = _toggle(
+        "mid", "original", "how strongly the computer plays: original (the stock AI); ml (an imitation model of the "
+        "lookahead's choices, ImitAi: smart_ai.py); mid (looking ahead without knowing the dice); high (looking ahead "
+        "knowing them). The PvE enemies of campaigns, events, towers and the club dungeon (AIs li / oi, smart_ai."
+        "PVE_ENEMY_AIS) play ImitAi above original, with the battle script's own search at mid / high, wherever the "
+        "battle runs (the client's served script, or the battle server's for a browser); other enemies (raid and "
+        "expedition bosses) stay original. A PvP-kind defender on the battle server plays ImitAi (ml) or the "
+        "lookahead (mid / high: 4 turns ahead in an embedded V8, the `lookahead` extra; battle_server/lookahead.py); "
+        "measured on maxed mirror matchups: the defender wins 49% (original), 62% (ml), 68% (mid), 80% (high). "
+        "A PvP-kind defender played on the client plays ImitAi with the search, when the client got the served "
+        "script (serve_client_files)", choices=AI_LEVELS)
     ai_chat: bool = _toggle(
         True, False, "server-played club members chat in English (replies, welcomes, recruit greetings, occasional "
         "donation remarks and ambient lines; ai_social.py); off in multiplayer")
@@ -359,8 +376,9 @@ def settings_problems(s: Settings) -> list[str]:
     if s.web_client_dir is not None and not (s.web_client_dir / "index.html").is_file():
         problems.append(f"ARCANE_WEB_CLIENT_DIR={s.web_client_dir} has no index.html (build the web client into it)")
     t = s.toggles
-    if t.population_growth not in ("current", "strongest", "off"):
-        problems.append(f"ARCANE_POPULATION_GROWTH must be current, strongest or off, not {t.population_growth!r}")
+    for f in fields(Toggles):
+        if (choices := f.metadata["choices"]) and getattr(t, f.name) not in choices:
+            problems.append(f"ARCANE_{f.name.upper()} must be one of {', '.join(choices)}, not {getattr(t, f.name)!r}")
     if s.content_checks not in ("stamp", "always"):
         problems.append(f"ARCANE_CONTENT_CHECKS must be stamp or always, not {s.content_checks!r}")
     if t.special_offer_slots < 1 or t.special_offer_duration_s < t.special_offer_slots:

@@ -65,7 +65,7 @@ jobs:
         run: |
           python native/cas_jit/build.py host
           python native/cas_jit/build.py test
-      - run: uv sync --locked
+      - run: uv sync --locked --extra lookahead
         shell: bash
       - name: "Tests (without the content set: those tests skip)"
         env:

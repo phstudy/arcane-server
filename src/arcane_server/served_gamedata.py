@@ -34,7 +34,7 @@ import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from arcane_server import battle_script, clock, flatbuf, map_chests, news
+from arcane_server import battle_script, clock, flatbuf, map_chests, news, smart_ai
 from arcane_server.game import lockable_feature_ids, served_legacy_features
 from arcane_server.handlers import passport, stamps
 from arcane_server.wire_time import Kind
@@ -71,10 +71,12 @@ def served_gamedata(game: "Game", base_url: str, version: str | None = None, now
     c = clock.current()  # the real timestamps depend on the calendar's anchor and speed
     lock_off = no_join_lock(game)
     legacy = sorted(served_legacy_features(game.settings.toggles))
+    level = game.settings.toggles.ai_level  # part of the version only above original: original's stays as it was
     ver = str(uuid.uuid5(uuid.NAMESPACE_URL, f"arcane-gamedata:{cat.base_version}:passport-run:{run}"
                                              f":clock:{c.anchor_real}:{c.anchor_game}:{c.speed}:news:{base_url}:stamps:on"
                                              f":joinlock:{'off' if lock_off else 'on'}:legacy:{','.join(legacy)}:tilechests:1"
-                                             f":script:{battle_script.fixes_version()}"))
+                                             f":script:{battle_script.fixes_version()}"
+                                             + (f":ai:{level}" if level != "original" else "")))
     if ver not in cache:
         buf = bytearray(cat.gamedata)  # the original .bin
         passport.rotate_seasons(game, buf, now)
@@ -84,12 +86,42 @@ def served_gamedata(game: "Game", base_url: str, version: str | None = None, now
             zero_join_lock(buf)
         serve_legacy_features(buf, frozenset(legacy))
         map_chests.serve_tile_chests(buf)
-        battle_script.serve_fixed_script(buf)
+        if level == "original":
+            battle_script.serve_fixed_script(buf)
+        else:
+            battle_script.write_script(buf, client_battle_script(game))
         scale_times(buf)
         cache[ver] = ServedGamedata(ver, bytes(buf))
         while len(cache) > CACHED_VERSIONS:
             cache.pop(next(iter(cache)))
     return cache[ver]
+
+
+_CLIENT_SCRIPTS: "weakref.WeakKeyDictionary[Game, bytes]" = weakref.WeakKeyDictionary()
+
+
+def client_battle_script(game: "Game") -> bytes:
+    """The battle script clients get above the original AI level (insearch.client_script with the committed ImitAi
+    model), built once per game."""
+    if game not in _CLIENT_SCRIPTS:
+        from arcane_server.battle_server import insearch
+
+        gd = game.gamedata
+        _CLIENT_SCRIPTS[game] = insearch.client_script(bytes(gd.raw["battleScript"]), smart_ai.imit_model(),
+                                                       [u["id"] for u in gd.raw["unit"]], game.settings.toggles.ai_level)
+    return _CLIENT_SCRIPTS[game]
+
+
+def client_script_problems(game: "Game") -> list[str]:
+    """A startup check: the AI level's client battle script builds (the model fits, the script's AI factory and
+    decision call are where the injections expect them)."""
+    if game.settings.toggles.ai_level == "original":
+        return []
+    try:
+        client_battle_script(game)
+    except (RuntimeError, ValueError, KeyError) as e:
+        return [f"the {game.settings.toggles.ai_level} AI level's battle script: {e}"]
+    return []
 
 
 def no_join_lock(game: "Game") -> bool:

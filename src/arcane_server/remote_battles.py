@@ -56,9 +56,10 @@ class RemotePlayer:
 
 
 async def register(settings: Settings, battle_id: str, kind: str, bootstrap: bytes, players: list[RemotePlayer],
-                   report_token: str) -> None:
+                   report_token: str, ai_level: str = "original") -> None:
+    """`ai_level` (config.AI_LEVELS): how the battle server plays the players the engine plays."""
     body = {"battle_id": battle_id, "kind": kind, "bootstrap": base64.b64encode(bootstrap).decode(),
-            "report_token": report_token,
+            "report_token": report_token, "ai_level": ai_level,
             "players": [{"player_id": p.player_id, "token": p.token, "public_id": p.public_id} for p in players]}
     url = f"{settings.battle_server_internal}/internal/battles"
     try:

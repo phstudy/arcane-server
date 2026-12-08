@@ -92,9 +92,9 @@ jobs:
           ARCANE_REQUIRE_CAS_JIT: "1"
           PYTHONWARNDEFAULTENCODING: "1"  # pyproject's filterwarnings fails a test on each text file without an encoding
         run: |
-          uv sync --locked
+          uv sync --locked --extra lookahead
           uv run pytest -q
-      - run: uv sync --locked --no-dev --group release
+      - run: uv sync --locked --no-dev --group release --extra lookahead
         shell: bash
       # macOS on a tag: a Developer ID identity in a throwaway keychain; packaging/build.py signs with it
       - name: Signing identity (macOS)

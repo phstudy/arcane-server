@@ -20,6 +20,11 @@ dependencies = [
 art = [
     "UnityPy>=1.20",
 ]
+# The battle server's lookahead (battle_server/lookahead.py, the mid and high AI levels): V8 in-process. Arcane Play,
+# the Docker image and CI install it; the offline Android variant runs no battle server and does not.
+lookahead = [
+    "mini-racer>=0.14.1",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.0,<0.14"]

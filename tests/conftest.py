@@ -384,8 +384,10 @@ def settings(tmp_path):
     # breaks content with a monkeypatch and expects startup to refuse sets "always"; tests/test_startup.py)
     return dataclasses.replace(s, db_path=tmp_path / "test.sqlite3", seed_player=None, game_epoch=None,
                                content_checks="stamp", population_seed=TEST_POPULATION_SEED,
-                               # the population stays as generated (tests/test_population_growth.py turns it on)
-                               toggles=dataclasses.replace(s.toggles, skip_tutorial=True, population_growth="off"))
+                               # the population stays as generated (tests/test_population_growth.py turns it on);
+                               # clients get the original battle script (tests/test_ai_levels.py serves the others)
+                               toggles=dataclasses.replace(s.toggles, skip_tutorial=True, population_growth="off",
+                                                           ai_level="original"))
 
 
 @pytest.fixture
@@ -414,9 +416,9 @@ def battle_server(monkeypatch):
     monkeypatch.setenv("ARCANE_BATTLE_SECRET", "test-secret")
     registered: list[dict] = []
 
-    async def fake_register(settings, battle_id, kind, bootstrap, players, report_token):
+    async def fake_register(settings, battle_id, kind, bootstrap, players, report_token, ai_level="original"):
         registered.append({"battle_id": battle_id, "kind": kind, "bootstrap": bootstrap, "players": players,
-                           "report_token": report_token})
+                           "report_token": report_token, "ai_level": ai_level})
 
     monkeypatch.setattr(remote_battles, "register", fake_register)
     return registered

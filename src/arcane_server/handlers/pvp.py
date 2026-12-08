@@ -50,6 +50,7 @@ from typing import Any
 from arcane_server import battle_bootstrap as bb
 from arcane_server import battle_settlement
 from arcane_server import content_data, clock, live_content, opponents, population, population_growth, remote_battles, remote_pve
+from arcane_server import smart_ai
 from arcane_server.clock import day_end
 from arcane_server.config import battle_address
 from arcane_server.game import next_koth_payout, shown_avatar
@@ -115,6 +116,19 @@ def _now() -> int:
 def has_battle_server(game) -> bool:
     """A battle server hosts the remote battles (Settings.battle_server); else they run on the client."""
     return bool(game.settings.battle_server)
+
+
+def on_client_at_ai_level(game, bootstrap: pb.BattleLib_Bootstrap) -> None:
+    """A PvP-kind battle the client plays: its engine-played defender (enable_auto) at the AI level. Above original
+    it plays ImitAi (the client's script has it, and at mid / high the search for it: served_gamedata), only when
+    the client got that script (serve_client_files: a client patching its own copy keeps the original script, which
+    knows no ImitAi: a player whose AI the script does not know plays no turn)."""
+    s = game.settings
+    if s.toggles.ai_level == "original" or not s.toggles.serve_client_files:
+        return
+    for p in bootstrap.players:
+        if p.enable_auto:
+            p.ai_content_id = smart_ai.IMIT_AI_ID
 
 
 def battle_server(session: Session) -> str:
@@ -356,6 +370,8 @@ async def _start_remote(kind: str, session: Session, opponent: pb.Player, bootst
     if has_battle_server(session.game):
         await register_remote(session.game, battle_id, kind, bootstrap,
                               [remote_battles.RemotePlayer(0, token, session.public_id)], report_token)
+    else:
+        on_client_at_ai_level(session.game, bootstrap)
     remember_remote(session.game, battle_id,
                     PendingBattle(kind, session.public_id, opponent.id, report_token, opponent_rank, squad=squad,
                                   spells=spells, leader=leader, web=web, started=remote_pve.now() if web else 0))
@@ -368,7 +384,7 @@ async def register_remote(game, battle_id: str, kind: str, bootstrap: pb.BattleL
                           players: list[remote_battles.RemotePlayer], report_token: str) -> None:
     try:
         await remote_battles.register(game.settings, battle_id, kind, bb.bootstrap_bytes(bootstrap), players,
-                                      report_token)
+                                      report_token, game.settings.toggles.ai_level)
     except remote_battles.BattleServerUnavailable as e:
         log.error("%s", e)
         raise RpcError(pb.ERROR, "battle server unavailable") from e
@@ -913,7 +929,8 @@ async def koth_challenge_battle_start(session: Session, req: pb.KothChallengeBat
         raise RpcError(pb.NOT_FOUND, f"no player {req.enemy_player_id}")
     mine = attack_squad(gd, player, list(req.units), list(req.spells), req.leader_unit)
     bs = pvp_bootstrap(gd, player, mine, opp, defense_squad(gd, opp))
-    await remote_pve.begin(session, "koth_challenge_battle_start", bs)
+    if not await remote_pve.begin(session, "koth_challenge_battle_start", bs):  # played on the client
+        on_client_at_ai_level(session.game, bs)
     if req.HasField("squad_save"):
         save_squad(player, req.squad_save, mine)
         session.save()

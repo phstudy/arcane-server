@@ -179,7 +179,8 @@ def _opener(args: argparse.Namespace) -> Callable[[str], None]:
 
 
 def self_check(out: TextIO = sys.stdout) -> int:
-    """The bundle is whole: the browser client, the battle engine helper and flatc run, the servers' code imports."""
+    """The bundle is whole: the browser client, the battle engine helper, flatc and the JavaScript engine run, the
+    servers' code imports."""
     import subprocess
 
     from arcane_server.battle_host import host as bh
@@ -197,6 +198,10 @@ def self_check(out: TextIO = sys.stdout) -> int:
         problems.append(f"flatc does not run: {r.stdout or r.stderr}")
     import arcane_server.app  # noqa: F401
     import arcane_server.battle_server.server  # noqa: F401
+    from py_mini_racer import MiniRacer  # the AI levels mid / high search in it (battle_server/lookahead.py)
+
+    if MiniRacer().eval("6 * 7") != 42:
+        problems.append("the JavaScript engine (py_mini_racer) does not run")
 
     for p in problems:
         out.write(f"self-check: {p}\n")
