@@ -1,11 +1,18 @@
-## What's new in 0.11.2
+## What's new in 0.12.0
 
-- VIP: after importing an old account or club file, VIP cards you had bought still showed as held (no more could be
-  bought) while VIP itself was gone and refreshes had no VIP bonus. An import no longer shortens VIP, and accounts
-  already affected get their VIP back, until their cards end, the next time the updated server starts.
+**Club Expedition**
+- Server-played clubmates play the board: they visit on their own schedule and spend their expedition energy like a
+  player, pushing toward the rooms your club has marked (the nearest first), else along the shortest way to the
+  floor's boss. They bring the boss down to 10% and leave the final blow, and the floor chest, to you; then they fill
+  the beacon chambers and clear the other battle rooms. Their wins show on the board, and the leaderboards, club XP and
+  milestones count what they did.
+
+**Also**
+- The population of opponents no longer stops following your account after a battle the server settled for you.
+- Messages that end at a set time (raid rewards, gifts) no longer end a second late now and then.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.11.2.
+opens. Hosts: update to 0.12.0.
 
 ## Arcane Play: download and play
 
