@@ -3,14 +3,14 @@ server's fixes to bugs in it.
 
 Each fix replaces one exact snippet of the original script (`FIXES`); one that is missing or appears more than once
 fails the startup (`problems`, a content check), so a different gamedata cannot silently skip a fix or patch the
-wrong place. The fixed script is compressed at zlib level 9 and written over the original in its own slot of the
-gamedata (it is smaller than the original's level 6; `problems` fails if it ever is not): nothing else in the file
-moves. Who gets it:
+wrong place. The fixed script is compressed at zlib level 9 and written into the gamedata by `write_script`: over
+the original in its own slot when it fits (nothing else in the file moves), else as a new vector at the file's end
+(4-aligned) with the field pointing to it (the old slot's bytes stay, unreferenced). Who gets it:
 - the battle server plays remote battles with it (battle_server/__main__.py);
 - a client downloading the whole gamedata gets it (served_gamedata.py);
 - the gamedata delta (a server that hands out no client files) keeps the original's script bytes, so it carries none
   of the script and old multiplayer apps get what they got before; the public multiplayer app writes its own fixed
-  script into the same slot of its own copy (the patcher's ScriptFixes, from this list: `fixes_text`).
+  script into its own copy the same way (the patcher's ScriptFixes, from this list: `fixes_text`).
 """
 
 from __future__ import annotations
@@ -160,11 +160,8 @@ def apply_fixes(js: str) -> str:
 
 @cache
 def fixed_script(raw: bytes) -> bytes:
-    """The gamedata's battleScript with every fix applied, compressed at level 9 (fits the original's slot)."""
-    fixed = encode(apply_fixes(decode(raw)), 9)
-    if len(fixed) > len(raw):
-        raise RuntimeError(f"the fixed battleScript ({len(fixed)} bytes) does not fit the original's slot ({len(raw)})")
-    return fixed
+    """The gamedata's battleScript with every fix applied, compressed at level 9."""
+    return encode(apply_fixes(decode(raw)), 9)
 
 
 def fixes_version() -> str:
@@ -193,20 +190,43 @@ def script_slot(buf: bytes | bytearray) -> tuple[int, int]:
     return vec, 4 + struct.unpack_from("<I", buf, vec)[0]
 
 
-def serve_fixed_script(buf: bytearray) -> None:
-    """The fixed script written over the original in its slot, in place (the vector's length becomes the fixed
-    script's; the slot's remaining bytes are left as they are, unreferenced)."""
+def write_script(buf: bytearray, script: bytes) -> None:
+    """`script` as the gamedata's battleScript, in place: over the current one in its slot when it fits (the vector's
+    length becomes the script's; the slot's remaining bytes stay, unreferenced), else appended as a new [ubyte]
+    vector at the end (its length 4-aligned, as a flatbuffer vector's) with the field's offset pointing to it (a
+    uoffset only points forward: the end is past the field)."""
     vec, size = script_slot(buf)
-    fixed = fixed_script(bytes(buf[vec + 4:vec + size]))
-    buf[vec:vec + 4 + len(fixed)] = struct.pack("<I", len(fixed)) + fixed
+    if len(script) <= size - 4:
+        buf[vec:vec + 4 + len(script)] = struct.pack("<I", len(script)) + script
+        return
+    pos = flatbuf.field(buf, flatbuf.root(buf), _F_BATTLE_SCRIPT)
+    buf += b"\0" * (-len(buf) % 4)
+    struct.pack_into("<I", buf, pos, len(buf) - pos)
+    buf += struct.pack("<I", len(script)) + script
+
+
+def serve_fixed_script(buf: bytearray) -> None:
+    """The fixed script written into the gamedata (write_script)."""
+    vec, size = script_slot(buf)
+    write_script(buf, fixed_script(bytes(buf[vec + 4:vec + size])))
 
 
 def without_fixed_script(served: bytes, original: bytes) -> bytes:
-    """`served` with the original's script slot back (what a gamedata delta describes: served_gamedata.delta_for)."""
+    """`served` with the original's script back where it was (what a gamedata delta describes:
+    served_gamedata.delta_for): its slot's bytes, and when write_script appended the script, the field's offset and
+    the file without the appended vector (what other serving steps added before it stays, its alignment too: the
+    app's own write_script appends at the same place)."""
     vec, size = script_slot(original)
-    if script_slot(served)[0] != vec:
-        raise RuntimeError("the served gamedata's battleScript is not in the original's slot")
-    return served[:vec] + original[vec:vec + size] + served[vec + size:]
+    out = bytearray(served)
+    at, n = script_slot(served)
+    if at != vec:
+        if at < len(original) or at % 4 or at + n != len(served):
+            raise RuntimeError("the served gamedata's battleScript is neither in the original's slot nor appended")
+        pos = flatbuf.field(original, flatbuf.root(original), _F_BATTLE_SCRIPT)
+        del out[at:]
+        out[pos:pos + 4] = original[pos:pos + 4]
+    out[vec:vec + size] = original[vec:vec + size]
+    return bytes(out)
 
 
 def fixes_text() -> str:

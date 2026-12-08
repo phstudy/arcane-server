@@ -4,10 +4,11 @@ fixed script and the battle server plays it."""
 from __future__ import annotations
 
 import dataclasses
+import random
 
 import pytest
 
-from arcane_server import battle_script
+from arcane_server import battle_script, flatbuf
 from arcane_server.app import GAME
 
 
@@ -47,12 +48,21 @@ def test_clients_download_the_fixed_script_in_its_own_slot(game):
     assert served[vec + 4:vec + size] == battle_script.fixed_script(bytes(game.gamedata.raw["battleScript"]))
 
 
-def test_the_delta_keeps_the_original_script_and_the_app_fixes_it(game):
+@pytest.mark.parametrize("past_slot", [False, True])
+def test_the_delta_keeps_the_original_script_and_the_app_fixes_it(game, monkeypatch, past_slot):
     """A server that hands out no client files sends a delta with none of the script in it (old multiplayer apps
-    get the original script, as before); the app writing its fixed script into the slot rebuilds the whole file."""
+    get the original script, as before); the app writing its fixed script into its copy rebuilds the whole file, in
+    the slot or, for a script past it, after the end (where other serving steps already made the file longer)."""
     from arcane_server import served_gamedata
     from arcane_server.handlers import passport
 
+    if past_slot:
+        rnd = random.Random(2)
+        noise = "".join(rnd.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(1_200_000))
+        monkeypatch.setattr(battle_script, "FIXES", (*battle_script.FIXES, battle_script.Fix(
+            name="past-the-slot", find="function ai(t,n,i){", replace=f"function ai(t,n,i){{var __pad='{noise}';",
+            why="test")))
+        battle_script.fixed_script.cache_clear()
     original = passport.catalog(game).gamedata
     served = served_gamedata.served_gamedata(game, "http://test")
     d = served_gamedata.delta_for(game, served)
@@ -62,6 +72,8 @@ def test_the_delta_keeps_the_original_script_and_the_app_fixes_it(game):
     assert rebuilt[vec:vec + size] == original[vec:vec + size]
     battle_script.serve_fixed_script(rebuilt)
     assert bytes(rebuilt) == served.data
+    assert (battle_script.script_slot(served.data)[0] != vec) == past_slot
+    battle_script.fixed_script.cache_clear()
 
 
 async def test_the_fix_list_is_served_for_the_multiplayer_app(aiohttp_client, settings):
@@ -77,3 +89,26 @@ async def test_the_fix_list_is_served_for_the_multiplayer_app(aiohttp_client, se
     got = [(lines[i][4:], lines[i + 1][5:], lines[i + 2][8:]) for i in range(2, len(lines) - 1, 3)]
     assert got == [(f.name, f.find, f.replace) for f in battle_script.FIXES]
     assert all("\n" not in f.find + f.replace for f in battle_script.FIXES)
+
+
+def test_a_script_larger_than_its_slot_is_appended_and_the_delta_keeps_the_original(game):
+    """A script past the slot's size (the search inside the script: battle_server/insearch.py) goes after the file's
+    end, 4-aligned, the field pointing to it; every byte before stays but the field's offset. Without it the file is
+    the original again (what a gamedata delta describes), and writing the same script rebuilds the served file."""
+    from arcane_server.handlers import passport
+
+    original = passport.catalog(game).gamedata
+    vec, size = battle_script.script_slot(original)
+    rnd = random.Random(1)  # text that does not compress: a script past the slot
+    big = battle_script.encode("var x='" + "".join(rnd.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(1_200_000)) + "';", 9)
+    assert len(big) > size
+    buf = bytearray(original)
+    battle_script.write_script(buf, big)
+    at, n = battle_script.script_slot(buf)
+    assert at % 4 == 0 and at >= len(original) and bytes(buf[at + 4:at + n]) == big and at + n == len(buf)
+    pos = flatbuf.field(original, flatbuf.root(original), flatbuf.field_index("StaticGamedata", "battleScript"))
+    assert buf[:pos] == original[:pos] and buf[pos + 4:len(original)] == original[pos + 4:]  # but the field's offset
+    assert battle_script.without_fixed_script(bytes(buf), original) == original
+    small = bytearray(original)
+    battle_script.write_script(small, big[:size - 4])  # what fits stays in its slot
+    assert battle_script.script_slot(small)[0] == vec and len(small) == len(original)
