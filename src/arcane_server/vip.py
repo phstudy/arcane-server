@@ -108,6 +108,16 @@ def _store(game: Game, public_id: str, state: dict) -> None:
     )
 
 
+def repair(game: Game, public_id: str, p: pb.Player) -> bool:
+    """VIP lasts until the last card ends: raise Player.vip_expire_timestamp to it if something lowered it (an import
+    of an older source did, before account_merge.PERIODS). Called when an account is loaded; True if it changed."""
+    end = max((card["end"] for card in _load(game, public_id).values()), default=0)
+    if end <= p.vip_expire_timestamp:
+        return False
+    p.vip_expire_timestamp = end
+    return True
+
+
 def held(game: Game, public_id: str, name_key: str, now: int) -> tuple[int, int]:
     """(cards of this kind running at game time `now`, when one fewer will be: 0 if none run). A card runs 30 days;
     the cards of a kind run one after another, so the count is the 30-day blocks left, rounded up."""

@@ -11,6 +11,8 @@ data, merged as the union of everything stated):
   that simply lacks it (e.g. a roster has no items, spells or campaign progress);
 * keyed lists are merged entry by entry (units / spells by definition id, items by id, campaign progress by
   battle, ...): entries of either snapshot are kept, an entry in both is merged with the same rule;
+* a running period (VIP, a quest reward multiplier: PERIODS) is never shortened: the snapshot whose period ends
+  later keeps it, so an old source's long-expired VIP does not end VIP cards bought on this server;
 * a unit whose gear tier changed without the newer snapshot stating its gear slots gets them cleared (they
   belonged to the old tier); a unit only partly stated (a roster hero new to the account) is completed as a fresh
   unit of that rarity / level / tier; abilities are raised to what the rarity / tier unlocks. Stats and power are
@@ -53,6 +55,13 @@ KEYED: dict[tuple[str, str], Callable[[Any], Any]] = {
     ("Player", "squad_selections"): lambda s: (s.game_mode, s.slot),
     ("Player", "activities"): lambda a: a.definition_id,
     ("Player", "club_inventory_item_trackers"): lambda t: t.id,
+}
+# Periods granted until a time (end field, the fields that go with it): the snapshot whose period ends later wins
+# them together, whichever snapshot is newer. VIP cards are stored apart (vip.py) and only ever extend VIP; an old
+# source carries a long-expired VIP.
+PERIODS: dict[str, tuple[str, ...]] = {
+    "vip_expire_timestamp": (),
+    "quest_reward_multiplier_expiry": ("quest_reward_multiplier",),
 }
 # Repeated scalars that are things owned: the union of both (never lost by a source that lists fewer).
 UNION: set[tuple[str, str]] = {("Player", "variant_ids")}
@@ -102,6 +111,10 @@ def merge_players(gd: Gamedata, older: pb.Player, newer: pb.Player) -> pb.Player
     before = {u.definition_id: (u.rarity, u.gear_tier) for u in out.unit_inventory}
     newer_units = {u.definition_id: u for u in newer.unit_inventory}
     merge_into(out, newer)
+    for end, companions in PERIODS.items():
+        if getattr(older, end) > getattr(out, end):
+            for name in (end, *companions):
+                setattr(out, name, getattr(older, name))
     rules = rules_for(gd)
     units = gd.by_id("unit")
     for u in out.unit_inventory:

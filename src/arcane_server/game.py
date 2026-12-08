@@ -988,6 +988,11 @@ class Game:
                         self.db.save_player(p)
                         blob = p.SerializeToString()
                     self.db.mark_conformed(public_id, key, blob)
+                from arcane_server import vip
+
+                if vip.repair(self, public_id, p):  # (normalize_player then unlocks the VIP feature again)
+                    self.db.save_player(p)
+                    self.db.mark_conformed(public_id, key, p.SerializeToString())  # (still conformed)
             self._players[public_id] = p
         return p
 

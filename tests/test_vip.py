@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import dataclasses
 
-from arcane_server import vip
-from arcane_server.app import GAME
+from arcane_server import accounts, vip
+from arcane_server import game as g
+from arcane_server.app import GAME, create_app
 from arcane_server.handlers import inbox_store
 from arcane_server.inventory import grant_item
 from arcane_server.proto import serverproto_pb2 as pb
+from conftest import GameClient
 
 GEMS = 31
 DAY = 86400
@@ -179,3 +181,62 @@ async def test_no_vip_tab_without_cards(client):
     g.settings = dataclasses.replace(g.settings, toggles=dataclasses.replace(g.settings.toggles, vip_forever=True))
     store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
     assert inbox_store.VIP_TAB_ID not in {t.id for t in store.tabs}
+
+
+async def _buy_standard(client) -> int:
+    """Buy one standard card; returns its end (game time)."""
+    std = (await _cards(client))["STORE_ITEM_VIP_STANDARD_NAME"]
+    grant_item(player_of(client), GEMS, 1000)
+    await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=std.id), pb.BuyStoreItemResponse)
+    return player_of(client).vip_expire_timestamp
+
+
+def _vip_shown(player: pb.Player, now: int) -> bool:
+    """What the client goes by: VIP perks in the refresh views need the VIP feature unlocked, the VIP badge the
+    expiry."""
+    return g.lockable_feature_ids()[g.VIP_FEATURE] in player.unlocked_features and player.vip_expire_timestamp > now
+
+
+async def test_an_import_never_ends_vip_bought_here(client):
+    """After importing an old club file over an account with VIP cards, the cards still showed as held (2 / 2, not
+    buyable) but VIP was gone: the source, taken as newer (no date), stated a long-expired VIP and a feature list
+    without VIP."""
+    game = game_of(client)
+    end = await _buy_standard(client)
+    src = pb.Player()
+    src.CopyFrom(player_of(client))
+    src.username, src.vip_expire_timestamp = "from the old file", 1_670_000_000
+    vip_id = g.lockable_feature_ids()[g.VIP_FEATURE]
+    kept = [f for f in src.unlocked_features if f != vip_id]
+    del src.unlocked_features[:]
+    src.unlocked_features.extend(kept)
+    r = accounts.import_players(game.db, game.gamedata, [accounts.Snapshot(src)], replace=True, save=game.put_player,
+                                load=game.peek_player, club_store=game)
+    assert r.outcomes[client.public_id] == "merged_newer"  # undated: counts as newest, its values win
+    player = (await client.call("player", pb.PlayerRequest(), pb.PlayerResponse)).player
+    assert player.username == "from the old file"
+    assert player.vip_expire_timestamp == end and _vip_shown(player, inbox_store._now())
+    assert _held((await _cards(client))["STORE_ITEM_VIP_STANDARD_NAME"])[:2] == (1, 2)
+
+
+async def test_vip_lowered_by_an_older_import_is_restored_on_load(client, aiohttp_client, settings):
+    """Accounts an import broke before the fix: the next server start raises VIP to the last card's end and the VIP
+    feature comes back, without the player doing anything."""
+    game = game_of(client)
+    end = await _buy_standard(client)
+    await client.ws.close()
+    p = game.db.load_player(client.public_id)
+    p.vip_expire_timestamp = 1_670_000_000
+    vip_id = g.lockable_feature_ids()[g.VIP_FEATURE]
+    kept = [f for f in p.unlocked_features if f != vip_id]
+    del p.unlocked_features[:]
+    p.unlocked_features.extend(kept)
+    game.db.save_player(p)  # as the broken import left it
+
+    restarted = await aiohttp_client(create_app(settings))  # same DB, new process
+    again = await GameClient(restarted, client.anon_id).login()
+    assert again.public_id == client.public_id
+    player = (await again.call("player", pb.PlayerRequest(), pb.PlayerResponse)).player
+    assert player.vip_expire_timestamp == end and _vip_shown(player, inbox_store._now())
+    assert restarted.server.app[GAME].db.load_player(client.public_id).vip_expire_timestamp == end  # stored
+    await again.ws.close()

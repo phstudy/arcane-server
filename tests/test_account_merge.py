@@ -81,6 +81,23 @@ def test_newer_wins_where_it_states_older_kept_where_it_does_not(gd):
     assert older.level == 70 and len(older.unit_inventory) == 2
 
 
+def test_a_running_period_is_never_shortened_by_a_newer_snapshot(gd):
+    """VIP and a quest reward multiplier run until a time: the snapshot whose period ends later keeps it (with its
+    multiplier), whichever is newer; an old source's long-expired VIP does not end VIP bought here."""
+    stored = pb.Player(id="P1", username="here", vip_expire_timestamp=1_900_000_000, quest_reward_multiplier=3,
+                       quest_reward_multiplier_expiry=1_900_000_500)
+    archived = pb.Player(id="P1", username="archived", vip_expire_timestamp=1_670_000_000, quest_reward_multiplier=2,
+                         quest_reward_multiplier_expiry=1_670_000_500)
+    for older, newer in ((stored, archived), (archived, stored)):
+        m = account_merge.merge_players(gd, older, newer)
+        assert m.username == newer.username  # everything else: the newer wins
+        assert (m.vip_expire_timestamp, m.quest_reward_multiplier, m.quest_reward_multiplier_expiry) == (
+            1_900_000_000, 3, 1_900_000_500)
+    m = account_merge.merge_players(gd, stored, pb.Player(id="P1", vip_expire_timestamp=2_000_000_000))
+    assert m.vip_expire_timestamp == 2_000_000_000  # a later end is taken
+    assert (m.quest_reward_multiplier, m.quest_reward_multiplier_expiry) == (3, 1_900_000_500)
+
+
 def test_merge_is_a_no_op_for_identical_snapshots(gd, club_json):
     p = accounts.read_players(club_json, None, True)[0]
     assert account_merge.merge_players(gd, p, p) == p
