@@ -327,3 +327,45 @@ async def test_the_adjustment_never_runs_while_the_client_is_talking(aiohttp_cli
     # every player was adjusted with no RPC in flight, but the one already in the worker thread when it came
     assert worked and sum(worked) <= 1
     await c.ws.close()
+
+
+async def test_an_rpc_counts_as_talk_only_while_it_is_answered(aiohttp_client, settings, monkeypatch):
+    """Every way an RPC can end leaves no RPC counted as being answered: the server answering one on a player's behalf
+    (battle_settlement: rpc.run_handler without the AFTER_RPC hooks), a handler that fails, one cancelled by a
+    disconnect. A leaked count parked the adjustment for good (`_quiet` waits until none is being answered)."""
+    import dataclasses as dc
+
+    from arcane_server import rpc
+    from arcane_server.rpc import Session
+
+    server = await aiohttp_client(create_app(_mode(settings, "current")))
+    game = server.app[GAME]
+    c = await GameClient(server, "test-" + uuid.uuid4().hex).login()
+    await c.ws.close()
+    session = Session(c.public_id, game)
+    monkeypatch.setitem(pg._TALK, "active", 0)
+    req = pb.HomeRequest().SerializeToString()
+    await rpc.run_handler(session, "home", req)  # answered on the player's behalf
+    assert pg._TALK["active"] == 0
+    spec = rpc.REGISTRY["home"]
+    entered = asyncio.Event()
+
+    async def failing(_session, _req):
+        raise ValueError("boom")
+
+    async def stuck(_session, _req):
+        entered.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setitem(rpc.REGISTRY, "home", dc.replace(spec, handler=failing))
+    assert (await rpc.run_handler(session, "home", req)).response_code == pb.ERROR
+    assert pg._TALK["active"] == 0
+    monkeypatch.setitem(rpc.REGISTRY, "home", dc.replace(spec, handler=stuck))
+    task = asyncio.ensure_future(rpc.run_handler(session, "home", req))
+    await entered.wait()
+    assert pg._TALK["active"] == 1  # being answered: the adjustment waits
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert pg._TALK["active"] == 0
+    await asyncio.wait_for(pg._quiet(), 5)

@@ -7,6 +7,7 @@ Handlers are registered with `@rpc("name", RequestType)` and return a response p
 from __future__ import annotations
 
 import logging
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
@@ -84,6 +85,11 @@ AFTER_RPC: list[Callable[[Session, str], None]] = []
 # reported (conversions, wire time), so it can still add to the response's InventoryDelta. Items granted while the
 # handler ran are counted in `inventory.granted()` (handlers/leaderboards.py: the character-upgrade contests).
 WATCHERS: list[Callable[[Session], Callable[[Message], None] | None]] = []
+# Entered around every handler run (a client's RPC and the server's own answers: battle_settlement.py) and exited
+# however it ends (answered, failed, cancelled by a disconnect): what must hold only while an RPC is being answered
+# (population_growth: the adjustment waits meanwhile). A start / end pair split over WATCHERS and AFTER_RPC leaked the
+# start whenever the end hook did not run.
+ANSWERING: list[Callable[[Session], AbstractContextManager[None]]] = []
 # Responses the server made before the client asked (battle_settlement.py: a remote battle's result, settled when the
 # battle server reported the end): (session, rpc name, request payload) -> that response, or None to run the handler.
 # AFTER_RPC hooks and the session's queued dynamic messages still apply to a replayed response.
@@ -177,9 +183,17 @@ async def dispatch(session: Session, req: pb.RequestEnvelope) -> pb.ResponseEnve
 
 
 async def run_handler(session: Session, rpc_name: str, payload: bytes, correlation_id: int = -1) -> pb.ResponseEnvelope:
-    """One RPC's handler with its WATCHERS, as `dispatch` runs it, but without the AFTER_RPC hooks; the dynamic
-    messages the handler queued stay on session.pending_dynamic. Also for the server answering an RPC on a player's
-    behalf before their client asks (battle_settlement.py; correlation id -1 in the log)."""
+    """One RPC's handler with its WATCHERS, inside its ANSWERING contexts, as `dispatch` runs it, but without the
+    AFTER_RPC hooks; the dynamic messages the handler queued stay on session.pending_dynamic. Also for the server
+    answering an RPC on a player's behalf before their client asks (battle_settlement.py; correlation id -1 in the
+    log)."""
+    with ExitStack() as answering:
+        for enter in ANSWERING:
+            answering.enter_context(enter(session))
+        return await _run_handler(session, rpc_name, payload, correlation_id)
+
+
+async def _run_handler(session: Session, rpc_name: str, payload: bytes, correlation_id: int) -> pb.ResponseEnvelope:
     res = pb.ResponseEnvelope()
     spec = REGISTRY.get(rpc_name)
     if spec is None and rpc_name not in UNREACHABLE:

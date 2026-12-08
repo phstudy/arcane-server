@@ -53,7 +53,7 @@ from google.protobuf import json_format
 
 from arcane_server import clock, population
 from arcane_server.proto import serverproto_pb2 as pb
-from arcane_server.rpc import AFTER_RPC, WATCHERS
+from arcane_server.rpc import AFTER_RPC, ANSWERING
 
 if TYPE_CHECKING:
     from arcane_server.gamedata import Gamedata
@@ -498,14 +498,15 @@ _LAST_LOGIN: list[str] = [""]  # who logged in last (mode "current" follows them
 _TALK = {"active": 0, "last": 0.0, "waiting": False, "held": 0}
 
 
-def _rpc_started(_session: Any) -> None:
-    """WATCHERS: an RPC is being answered (the adjustment waits)."""
+@contextmanager
+def _answering(_session: Any):
+    """ANSWERING: an RPC is being answered (the adjustment waits), until it ends however it ends."""
     _TALK["active"] += 1
-
-
-def _rpc_ended() -> None:
-    _TALK["active"] = max(0, _TALK["active"] - 1)
-    _TALK["last"] = time.monotonic()
+    try:
+        yield
+    finally:
+        _TALK["active"] = max(0, _TALK["active"] - 1)
+        _TALK["last"] = time.monotonic()
 
 
 def waiting() -> bool:
@@ -623,7 +624,6 @@ def _consider(game) -> None:
 
 def after_rpc(session: Session, rpc_name: str) -> None:
     """On a login: follow the human (`follow`)."""
-    _rpc_ended()
     if rpc_name == "player":
         follow(session.game, session.public_id, session.player)
 
@@ -654,4 +654,4 @@ def follow(game, public_id: str, player: pb.Player) -> None:
 
 
 AFTER_RPC.append(after_rpc)
-WATCHERS.append(lambda session: _rpc_started(session))
+ANSWERING.append(_answering)
