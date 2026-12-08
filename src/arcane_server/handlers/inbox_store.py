@@ -246,6 +246,7 @@ def send_inbox_message(
     sender_key: str = "INBOX_MESSAGE_SENDER_ADMIN",
     attachments: Iterable[tuple[int, int]] = (),
     ttl_s: int = 7 * DAY,
+    expires_at: int | None = None,
     template_id: int = 0,
     message_id: str | None = None,
     additional_parameters: Iterable[str] = (),
@@ -254,7 +255,9 @@ def send_inbox_message(
     already exists for this player is left untouched (idempotent one-off messages).
 
     The client shows string.Format(localized subject / body, additional_parameters): every {n} of the texts needs its
-    parameter (a missing one shows the raw "{0}"), so a mismatch is refused here (`check_parameters`)."""
+    parameter (a missing one shows the raw "{0}"), so a mismatch is refused here (`check_parameters`).
+    `expires_at` (game time) sets the expiry itself instead of `ttl_s` (at least a second from now): pass it for a
+    message that ends with something else, never `ttl_s=<end> - now` (the clock may tick between the two reads)."""
     params = list(additional_parameters)
     check_parameters(game, subject_key, body_key, params)
     now = _now()
@@ -262,7 +265,7 @@ def send_inbox_message(
     msg = pb.InboxMessage(
         id=mid,
         sent_timestamp=now,
-        expiry_timestamp=now + ttl_s if ttl_s else 0,
+        expiry_timestamp=max(now + 1, expires_at) if expires_at is not None else now + ttl_s if ttl_s else 0,
         body_key=body_key,
         sender_key=sender_key,
         subject_key=subject_key,

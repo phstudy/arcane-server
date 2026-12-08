@@ -155,14 +155,14 @@ def deliver(session: Session) -> None:
     ttl = session.game.settings.toggles.flash_gift_ttl_s
     for x in open_drops(now, ttl):
         send_inbox_message(session.game, session.public_id, subject_key=x.drop.subject_key, body_key=x.drop.body_key,
-                           attachments=[x.gift], ttl_s=max(1, max(x.until, x.at + ttl) - now),
+                           attachments=[x.gift], expires_at=max(x.until, x.at + ttl),
                            message_id=f"giftdrop:{x.drop.key}:{x.at}")
     tomorrow = datetime.fromtimestamp(now, PACIFIC).date() + timedelta(days=1)
     for g in DROPS:
         if g.soon is not None and (g.first[0], g.first[1]) == (tomorrow.month, tomorrow.day):
             begin = _at(tomorrow, 0)
             send_inbox_message(session.game, session.public_id, subject_key=g.soon[0], body_key=g.soon[1],
-                               ttl_s=max(1, begin - now), message_id=f"giftdrop:{g.key}:soon:{begin}")
+                               expires_at=begin, message_id=f"giftdrop:{g.key}:soon:{begin}")
 
 
 def content_problems(game: Game) -> list[str]:

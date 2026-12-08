@@ -84,7 +84,7 @@ def deliver(session: Session) -> None:
     now = inbox_store._now()
     for m in due(session, now):
         inbox_store.send_inbox_message(session.game, session.public_id, subject_key=m.subject, body_key=m.body,
-                                       sender_key=m.sender, ttl_s=m.expires - now, message_id=m.id,
+                                       sender_key=m.sender, expires_at=m.expires, message_id=m.id,
                                        additional_parameters=m.params)
 
 

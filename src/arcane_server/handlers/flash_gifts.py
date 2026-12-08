@@ -142,7 +142,7 @@ def deliver(session: Session) -> None:
     for x in open_drops(now, ttl):
         send_inbox_message(session.game, session.public_id, subject_key=x.celebration.subject_key,
                            body_key=x.celebration.body_key, attachments=[x.gift],
-                           ttl_s=max(1, x.at + ttl - now),
+                           expires_at=x.at + ttl,
                            message_id=f"flash:{x.at}")
 
 

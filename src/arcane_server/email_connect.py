@@ -258,7 +258,7 @@ def deliver(session: Session) -> None:
     now = clock.now()
     mid, gift, expires = bonus_due(now)
     inbox_store.send_inbox_message(session.game, session.public_id, subject_key=BONUS_MAIL[0], body_key=BONUS_MAIL[1],
-                                   attachments=[gift], ttl_s=max(1, expires - now), message_id=mid)
+                                   attachments=[gift], expires_at=expires, message_id=mid)
 
 
 def _keys(game: Game) -> list[tuple[str, str, int]]:

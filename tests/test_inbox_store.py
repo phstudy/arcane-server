@@ -931,3 +931,30 @@ async def test_passholder_xp_packs_once_per_season(client, monkeypatch):
     for it in packs.values():
         assert limits(items[it.id]) == [(P.XP_PACK_GRANULARITY, 0, 1)]
         await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=it.id), pb.BuyStoreItemResponse)
+
+
+async def test_a_message_ending_at_a_set_time_expires_exactly_then(client, server, monkeypatch):
+    """send_inbox_message(expires_at=END) keeps END even when the clock ticks while sending (it used to be ttl_s=END - now
+    read once by the caller and once inside: a second later at a tick, which made the raid mail test flaky)."""
+    game = server.app[GAME]
+    ticks = iter(range(1_800_000_000, 1_800_000_100))
+    monkeypatch.setattr(inbox_store, "_now", lambda: next(ticks))
+    end = 1_800_086_400
+    mid = inbox_store.send_inbox_message(game, client.public_id, subject_key="RAID_INBOXMESSAGE_URSULA_STARTED_SUBJECT",
+                                         body_key="RAID_INBOXMESSAGE_URSULA_STARTED_BODY", expires_at=end)
+    (stored,) = inbox_store._conn(game).execute(
+        "SELECT message FROM inbox_message WHERE public_id=? AND id=?", (client.public_id, mid)).fetchone()
+    assert pb.InboxMessage.FromString(stored).expiry_timestamp == end
+
+
+def test_no_message_computes_its_ttl_from_an_end_time():
+    """Rule as a check: a message that ends at a set time passes expires_at=<end>, not ttl_s=<end> - now."""
+    import re
+
+    from arcane_server.config import PROJECT_ROOT
+
+    bad = [f"{p.relative_to(PROJECT_ROOT)}:{i}" for p in (PROJECT_ROOT / "src").rglob("*.py")
+           for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+           if re.search(r"ttl_s=[^<]*-\s*now\b", line)]
+    assert not bad, ("pass expires_at=<end> to send_inbox_message instead of ttl_s=<end> - now: the clock can tick "
+                     f"between the caller's now and the one inside, and the message ends a second late: {bad}")
