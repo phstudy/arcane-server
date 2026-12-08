@@ -1,10 +1,11 @@
-## What's new in 0.11.1
+## What's new in 0.11.2
 
-- Daily login: a limited-time login calendar you have finished no longer reopens the daily login popup every time
-  you return home. ([#16](https://github.com/phstudy/arcane-server/issues/16))
+- VIP: after importing an old account or club file, VIP cards you had bought still showed as held (no more could be
+  bought) while VIP itself was gone and refreshes had no VIP bonus. An import no longer shortens VIP, and accounts
+  already affected get their VIP back, until their cards end, the next time the updated server starts.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.11.1.
+opens. Hosts: update to 0.11.2.
 
 ## Arcane Play: download and play
 
