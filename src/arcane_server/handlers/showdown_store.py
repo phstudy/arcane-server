@@ -195,10 +195,10 @@ async def buy(session: Session, req: pb.BuyStoreItemRequest) -> pb.BuyStoreItemR
 
 
 def content_problems(game: Game) -> list[str]:
-    """Every pack's unit, tokens, texts and art exist, ids do not clash with the store's, every season's roster has
+    """Every pack's unit, tokens, texts and art exist, its card lists what it highlights, ids do not clash with the store's, every season's roster has
     packs, and the tab id is the client's."""
     from arcane_server.handlers import summoner_showdown as ss
-    from arcane_server.handlers.inbox_store import _store_index
+    from arcane_server.handlers.inbox_store import _store_index, unlisted_highlights
     from arcane_server.handlers.leaderboards import _loc_keys
 
     problems = []
@@ -210,6 +210,8 @@ def content_problems(game: Game) -> list[str]:
         where = f"Showdown pack {p.key}"
         if p.unit not in units or not units[p.unit].get("promotionMaterial"):
             problems.append(f"{where}: unit {p.unit} has no tokens")
+        else:
+            problems += [f"{where}: {m}" for m in unlisted_highlights(store_item(game, p, 0, 0))]
         problems += [f"{where}: unknown localization key {k}" for k in (p.key, p.subtitle) if k and k not in keys]
         if p.art.split("/")[0] not in bundles:
             problems.append(f"{where}: missing bundle {p.art.split('/')[0]}")

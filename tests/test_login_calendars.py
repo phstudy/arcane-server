@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timezone
 
 import pytest
-from client_model import claimable_daily_reward, home_opens_daily_login
+from client_model import claimable_daily_reward, home_opens_daily_login, store_bottom_label, store_preview_label
 
 from arcane_server import schedule
 from arcane_server.handlers import login_calendars as lc
@@ -88,6 +88,10 @@ async def test_free_calendar_preview_take_and_claim_day_by_day(clock, client, ga
     bought = await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=HAUNTED.store_item_id),
                                pb.BuyStoreItemResponse)
     assert bought.daily_reward_id == HAUNTED.reward_id and not bought.inventory_delta.items
+    # taken: the card leaves the store (its days are claimed in the daily login popup). Kept as OUT OF STOCK, its FREE
+    # button would stay (the client disables it only on a cooldown) and every tap would be refused.
+    assert await _store_item(client, HAUNTED.store_item_id) is None
+    assert not any(it.id == HAUNTED.store_item_id for t in bought.refreshed_store.tabs for it in t.items)
     again = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=HAUNTED.store_item_id))
     assert again.response_code == pb.BAD_REQUEST
     p = await _player(client)
@@ -260,3 +264,39 @@ def test_every_calendar_mail_text_exists(server):
     game = server.server.app[GAME]
     assert [k for k in feature_mail.declared(game) if k[0] == "login_calendar"]
     assert not [p for p in feature_mail.content_problems(game) if p.startswith("login_calendar")]
+
+
+def test_every_calendar_card_shows_what_its_days_give(server):
+    """The store card's previews: under each highlighted item the client prints its range in item_counts; a calendar
+    gives every day's reward, so each item shows its total over the calendar, guaranteed (no CHANCE tag). An item
+    missing from item_counts printed "18,446,744,073,709,551,615 - 0"."""
+    from arcane_server.app import GAME
+
+    gd = server.app[GAME].gamedata
+    for c in lc.CALENDARS:
+        it = lc.store_item(gd, lc._sale(c, 2023))
+        totals: dict[int, int] = {}
+        for r in gd.by_id("dailyReward")[c.reward_id]["tiers"][0]["rewards"]:
+            totals[int(r["itemId"])] = totals.get(int(r["itemId"]), 0) + int(r["count"])
+        assert it.highlighted_items and set(it.highlighted_items) == set(totals), c.key
+        assert {x: store_preview_label(it, x) for x in it.highlighted_items} == {x: f"{n:,}" for x, n in totals.items()}
+        assert all(x.guaranteed for x in it.item_counts), c.key
+        assert store_bottom_label(it) == "1 / 1 AVAILABLE", c.key
+
+
+def test_a_card_that_highlights_an_unlisted_item_fails_the_startup_check(server, monkeypatch):
+    from arcane_server.app import GAME
+    from arcane_server.handlers import inbox_store
+
+    real = lc.store_item
+
+    def without_counts(gd, s):
+        it = real(gd, s)
+        del it.item_counts[:]
+        return it
+
+    monkeypatch.setattr(lc, "store_item", without_counts)
+    problems = lc.content_problems(server.app[GAME])
+    assert any("is not in item_counts" in m for m in problems)
+    assert inbox_store.unlisted_highlights(pb.StoreItem(id=1, highlighted_items=[5], item_counts=[
+        pb.ItemCountRange(item_id=5, count_min=1, count_max=1)])) == []

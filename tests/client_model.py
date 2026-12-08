@@ -87,6 +87,32 @@ def stamps_view_shown(kill_switch: bool, stamp_status: pb.BasicStampProgressInfo
             and hud_items < 4)
 
 
+def store_preview_label(it: pb.StoreItem, item_id: int) -> str:
+    """A store card's content preview count under a highlighted item (StoreItemContentPreview.SetData 0x18C28BC): the
+    range of that item over the card's item_counts (TextUtil.SetRange: "lo - hi", or "n" when they are equal). An item
+    the card does not list keeps the search's start values: ulong max and 0 ("18,446,744,073,709,551,615 - 0", as seen
+    on a phone)."""
+    lo, hi = 2**64 - 1, 0
+    for c in it.item_counts:
+        if c.item_id == item_id:
+            lo, hi = min(lo, c.count_min), max(hi, c.count_max)
+    return f"{lo:,}" if lo == hi else f"{lo:,} - {hi:,}"
+
+
+def store_bottom_label(it: pb.StoreItem) -> str | None:
+    """A store card's bottom label (StoreItemWidget.SetPurchaseLimits 0x15A659C), from the last purchase_data entry:
+    available = remaining_purchases - count; below 1 "OUT OF STOCK", which does not disable the buy button
+    (StoreItemBuyButtons.ConfigureForItem: only a cooldown does)."""
+    if not it.purchase_limits.purchase_data or it.is_purchase_limits_hidden:
+        return None
+    d = it.purchase_limits.purchase_data[-1]
+    available = d.remaining_purchases - d.count
+    if available < 1:
+        return "OUT OF STOCK"
+    return f"{available} / {d.remaining_purchases} " + ("DAILY LIMIT" if d.granularity == pb.DAY_PURCHASE_LIMIT_GRANULARITY
+                                                        else "AVAILABLE")
+
+
 def deep_linked_tab(store: pb.StoreResponse, sublocation: str) -> pb.StoreTab | None:
     """A guide's STORE_TAB deep link names the store tab by id (deepLinkSublocation); None when the store the server
     sent has no such tab (the store then opens on its first tab: the guide's next step talks about a tab that is not

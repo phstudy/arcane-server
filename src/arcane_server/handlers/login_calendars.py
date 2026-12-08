@@ -242,25 +242,39 @@ def preview_ids(player: pb.Player, now: int) -> list[int]:
 # --- store ------------------------------------------------------------------------------------------------------
 
 
-def store_item(gd: "Gamedata", s: Sale, bought: bool) -> pb.StoreItem:
+def _limits(taken: bool) -> pb.PurchaseLimits:
+    limits = pb.PurchaseLimits(limit_elapsed_timestamp=NO_LIMIT_TS)
+    limits.purchase_data.add(granularity=LIMIT_GRANULARITY, count=1 if taken else 0, remaining_purchases=1)
+    return limits
+
+
+def store_item(gd: "Gamedata", s: Sale) -> pb.StoreItem:
+    """The calendar's store card, while it can be taken. Under each highlighted item the client prints that item's
+    range in item_counts (an item missing there prints garbage), so every rewarded item is listed with its total over
+    the calendar, guaranteed: each day's reward is given."""
     c = s.calendar
     it = pb.StoreItem(id=c.store_item_id, name_key=c.name_key, subtitle_key=c.subtitle_key, main_image=c.image,
                       sticker_key=STICKER, store_pack_type=PACK_TYPE, daily_reward_id=c.reward_id, expiry=s.end)
-    it.highlighted_items.extend(dict.fromkeys(int(r["itemId"]) for r in reversed(_rewards(gd, c))))
+    totals: dict[int, int] = {}
+    for r in reversed(_rewards(gd, c)):
+        totals[int(r["itemId"])] = totals.get(int(r["itemId"]), 0) + int(r["count"])
+    it.highlighted_items.extend(totals)
+    for item, n in totals.items():
+        it.item_counts.add(item_id=item, count_min=n, count_max=n, guaranteed=True)
     if c.usd:
         it.cost.CopyFrom(pb.ItemCount(item_id=GEMS, count=c.price))
     else:
         it.is_free = True
-    it.purchase_limits.limit_elapsed_timestamp = NO_LIMIT_TS
-    it.purchase_limits.purchase_data.add(granularity=LIMIT_GRANULARITY, count=1 if bought else 0,
-                                         remaining_purchases=1)
+    it.purchase_limits.CopyFrom(_limits(False))
     return it
 
 
 def items(session: Session, now: int) -> list[pb.StoreItem]:
+    """The calendars the player can take now. A taken one leaves the store: its days are claimed in the daily login
+    popup, and an OUT OF STOCK card would keep its buy button (the client disables it only on a cooldown)."""
     gd, p = session.game.gamedata, session.player
-    return [store_item(gd, s, owned_this_sale(entry(p, s.calendar.reward_id), s))
-            for s in active(now) if eligible(gd, p, s.calendar)]
+    return [store_item(gd, s) for s in active(now)
+            if eligible(gd, p, s.calendar) and not owned_this_sale(entry(p, s.calendar.reward_id), s)]
 
 
 def is_item(store_item_id: int) -> bool:
@@ -307,7 +321,7 @@ async def buy(session: Session, req: pb.BuyStoreItemRequest) -> pb.BuyStoreItemR
     _set_preview(e, s)
     e.is_preview = False
     session.save()
-    res.purchase_limits.CopyFrom(store_item(gd, s, True).purchase_limits)
+    res.purchase_limits.CopyFrom(_limits(True))
     res.next_free_store_item_timestamp = p.next_free_store_item_timestamp
     res.refreshed_store.CopyFrom(st.player_store(session, now))
     return res
@@ -339,7 +353,7 @@ _register_mail()
 
 
 def content_problems(game: "Game") -> list[str]:
-    """Every calendar: a PURCHASABLE dailyReward row, its texts, its store art."""
+    """Every calendar: a PURCHASABLE dailyReward row, its texts, its store art, a store card listing what it highlights."""
     from arcane_server.handlers.leaderboards import _loc_keys
 
     problems = []
@@ -359,6 +373,10 @@ def content_problems(game: "Game") -> list[str]:
                 problems.append(f"login calendar {c.key}: missing localization {k}")
         if c.image.split("/")[0] not in bundles:
             problems.append(f"login calendar {c.key}: asset bundle of {c.image} is not served")
+        if rewards:
+            from arcane_server.handlers.inbox_store import unlisted_highlights
+
+            problems += [f"login calendar {c.key}: {m}" for m in unlisted_highlights(store_item(gd, _sale(c, 2023)))]
     for k in (STICKER,):
         if k not in keys:
             problems.append(f"login calendars: missing localization {k}")

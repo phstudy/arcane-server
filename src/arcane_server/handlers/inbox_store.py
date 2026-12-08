@@ -1129,6 +1129,15 @@ def _event_window(game: Game | None, group: int, now: int):
     return next((w for w in events.catalog(game).windows(now) if w.group_id == group), None)
 
 
+def unlisted_highlights(it: pb.StoreItem) -> list[str]:
+    """A card's highlighted items its item_counts do not list: the client prints each highlighted item's range in
+    item_counts under its icon, and one it does not find as "18,446,744,073,709,551,615 - 0" (its search's start
+    values). Every store card built here goes through this check (content_problems of each module)."""
+    listed = {c.item_id for c in it.item_counts}
+    return [f"store item {it.id} ({it.name_key}): highlighted item {x} is not in item_counts (list it with its count)"
+            for x in dict.fromkeys(it.highlighted_items) if x not in listed]
+
+
 def content_problems(game: Game) -> list[str]:
     """Startup check of content/store/event_store.json: its tab and anchor item exist (content store, or content
     listed before it), its id is new, its price, contents and highlighted items are gamedata items, a real-money price
@@ -1170,6 +1179,7 @@ def content_problems(game: Game) -> list[str]:
             out.append(f"{where}: no price")
         if not it.item_counts:
             out.append(f"{where}: no contents")
+        out += unlisted_highlights(it)
         listed = {(x.item_id, n) for x in it.item_counts for n in range(x.count_min, x.count_max + 1)}
         for k, slot in enumerate(stated_odds().get(it.id, [])):
             if abs(sum(o.weight for o in slot.options) - 1) > 1e-6:
