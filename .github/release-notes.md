@@ -1,12 +1,18 @@
-## What's new in 0.12.1
+## What's new in 0.13.0
 
-- Inferno campaign: on nodes that need characters of two categories (1-D/E/F, 2-K/L/M), a squad whose required
-  character also belongs to one of those categories is now checked the way the game checks it: that character must
-  meet the node's star level and gear tier too. Together with arcane-patcher 0.8.0, whose apps open BATTLE on these
-  nodes whenever a squad can be made. ([#18](https://github.com/phstudy/arcane-server/issues/18))
+**The computer can play stronger**
+- A new setting, `ARCANE_AI_LEVEL`, picks how the computer plays its side: `original` (the game's own AI), `ml`, `mid`
+  or `high`. It plays campaign, event, tower and club dungeon enemies, and the defending squad of PvP battles; raid
+  and expedition bosses play as before.
+- The offline app plays at `mid` once its server is updated. A hosted server and Arcane Play stay at `original`
+  unless you set it ([Settings](https://github.com/phstudy/arcane-server/blob/main/docs/settings.md)).
+- Measured with the same maxed squad on both sides, the PvP defender wins 49% (`original`), 62% (`ml`), 68% (`mid`)
+  and 80% (`high`) of battles. In PvE battles, a player 25 levels below the enemies wins 74%, 68%, 65% and 63%.
+- Hosts: `mid` and `high` on the battle server need its JavaScript engine (`uv sync --extra lookahead`; Arcane Play
+  and the Docker image have it). Without it the battle server refuses to start at those levels.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.12.1.
+opens. Hosts: update to 0.13.0.
 
 ## Arcane Play: download and play
 
