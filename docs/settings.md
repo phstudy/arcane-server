@@ -16,7 +16,7 @@ standard rules for a shared server.
 | `server_played_friends` | `True` | `False` | server-played players are seeded as friends, accept, invite and send gifts (friends.py) |
 | `no_cooldowns` | `False` | `False` | no cooldown between event battles, KOTH attacks, club item requests, after a won raid tier; no 2 h KOTH defensive shield (events, pvp, clubs, raids) |
 | `skip_tutorial` | `False` | `False` | new accounts start with the tutorial already skipped, as after skip_tutorial (tutorial.py) |
-| `server_played_club_members` | `True` | `False` | server-played club members donate, answer requests, earn raid tickets, hit raid bosses (clubs, raids) |
+| `server_played_club_members` | `True` | `False` | server-played club members donate, answer requests, earn raid tickets, hit raid bosses, play the club expedition board (toward marked rooms, else the floor boss, left at 10% for the player) (clubs, raids, expeditions) |
 | `club_war_always_on` | `True` | `False` | a club war is always running, starting in BATTLE, its opener registered; off: Monday and Thursday 10:00 Pacific, members register with REGISTER for each war (club_war) |
 | `club_war_clubs` | `2` | `2` | clubs per Club Conquest war: 2 (the 1v1 format, 2021-11 to the end) or 3 (the older format); a war keeps the format it started with (club_war) |
 | `club_war_min_members` | `False` | `True` | a club takes part in a Club Conquest only with gamedata minClubMembers (10) registered players at matchmaking, else it sits the war out (the client's CLUB_WAR_REGISTER_NOT_ENOUGH_MEMBERS notice); off: any club takes part (club_war) |

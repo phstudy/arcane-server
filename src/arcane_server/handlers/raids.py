@@ -909,20 +909,12 @@ def health_scale(game: Game, club_id: str) -> float:
     return max(MIN_HEALTH_SCALE, min(1.0, n / FULL_CLUB))
 
 
-def _ai_members(game: Game, club_id: str) -> list[str]:
-    """Club members the server plays in raids (damage, ticket income): none with
-    config.Toggles.server_played_club_members off."""
-    if not game.settings.toggles.server_played_club_members:
-        return []
-    return [m.public_id for m in clubs.club_members(game, club_id) if clubs._is_ai(game, m.public_id)]
-
-
 def _apply_ai_damage(game: Game, club_id: str, st: dict[str, Any], frac: float, rng: random.Random,
                      target: int | None = None) -> None:
     """Remove `frac` of the overall raid health (in overall-health units), credited to the AI members (none in a
     solo club: the boss just weakens). `target`: the club's flagged battle (non-sequential raids: the club
     leader's, which the client flags as the club target): the members take it down first, then spread out."""
-    ai = _ai_members(game, club_id)
+    ai = clubs.server_played_members(game, club_id)
     frac = min(frac, overall_health(st) - AI_HEALTH_FLOOR)  # the final blow is the player's
     if frac <= 0 or not game.settings.toggles.server_played_club_members:
         return
@@ -1003,7 +995,7 @@ def _mail(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], kind: st
             if p is None or not item_count(p, info.heroic_trophy):
                 attachments = ((info.heroic_trophy, 1),)
         send_inbox_message(game, m.public_id, subject_key=subject, body_key=body, sender_key=RAID_MAIL_SENDER,
-                           attachments=attachments, ttl_s=max(1, expires - now),
+                           attachments=attachments, expires_at=expires,
                            message_id=f"raid:{st['attempt_id']}:{kind}")
 
 
@@ -1775,7 +1767,7 @@ def accrue_member_tickets(game: Game, club_id: str, now: int) -> None:
     days = (now - rec["t"]) / 86400
     if days < 1 / 1440:  # at most once a minute
         return
-    ai = _ai_members(game, club_id)
+    ai = clubs.server_played_members(game, club_id)
     frac = rec.get("frac", {})
     for item, c in club_currencies(game.gamedata).items():
         total = days * sum(_member_ticket_rate(pid, item, int(c["maxPersonalDailyLimit"])) for pid in ai)

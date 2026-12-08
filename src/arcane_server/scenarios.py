@@ -214,6 +214,24 @@ def _expedition_treasure_room(game: Game, public_id: str, p: dict[str, Any]) -> 
     return f"expedition tier {p['difficulty']}: floor {p['floor']} treasure room {room} reached in club {club_id}"
 
 
+def _expedition_members(game: Game, public_id: str, p: dict[str, Any]) -> str:
+    from arcane_server.handlers import clubs, expeditions
+
+    player = _player(game, public_id, "EXPEDITIONS")
+    club_id = _club(game, player)
+    if not clubs.server_played_members(game, club_id):  # a club of its own: the first members an open club recruits
+        clubs._simulate_recruitment(game, clubs.load_club(game, club_id), clubs.now_s())
+    members = len(clubs.server_played_members(game, club_id))
+    if not members:
+        raise ScenarioError("the club has no server-played members (server_played_club_members is off, or the club "
+                            "is not open)")
+    won = expeditions.scenario_members_progress(game, club_id, player, p["difficulty"] - 1, p["floor"] - 1, p["hours"],
+                                                expeditions._now())
+    game.save(public_id)
+    return (f"expedition tier {p['difficulty']} in club {club_id}: its {members} server-played members played floor "
+            f"{p['floor']} for {p['hours']} hours and won {won} battles there")
+
+
 def _unit_star_up(game: Game, public_id: str, p: dict[str, Any]) -> str:
     from arcane_server.inventory import grant_item, item_count
     from arcane_server.unit_stats import MAX_RARITY, rules_for
@@ -478,6 +496,16 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in (
         _expedition_treasure_room,
         {**_expedition_params(), "spent": Param("how many of the account's strongest units were used in the "
                                                 "expedition today; default 0", _parse_int(0, 500), lambda _p: 0)}),
+    Scenario(
+        "expedition-members",
+        "the club's expedition of this season at the tier, the floors before cleared, started `hours` ago and played "
+        "since by the club's server-played members (an own club first gets the members an open club recruits): the "
+        "rooms they won, the boss they brought down (never below 10%), their XP on the leaderboards",
+        "Home > Club adventures > Club Expedition > ENTER FLOOR n: completed rooms on the board; a won battle room's "
+        "battles name the member who won them; LEADERBOARD lists the members' XP",
+        _expedition_members,
+        {**_expedition_params(), "hours": Param("how long the expedition has run, in game hours; default 24",
+                                                _parse_int(1, 14 * 24), lambda _p: 24)}),
     Scenario(
         "unit-star-up",
         "the character tokens and gold for one more star of a unit (default: the strongest that can still go up)",

@@ -1018,6 +1018,14 @@ def _is_ai(game: Game, public_id: str) -> bool:
     return acc is None or acc.anon_id.startswith("unclaimed:")
 
 
+def server_played_members(game: Game, club_id: str) -> list[str]:
+    """The club members the server plays in club modes (raids, expeditions): none with
+    config.Toggles.server_played_club_members off (multiplayer)."""
+    if not game.settings.toggles.server_played_club_members:
+        return []
+    return [m.public_id for m in club_members(game, club_id) if _is_ai(game, m.public_id)]
+
+
 def club_view(session: Session) -> ClubContext:
     """The caller's club after simulating the other members, with its roster filled in."""
     ctx = require_club(session)

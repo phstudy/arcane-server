@@ -28,7 +28,10 @@ expeditionPointsPerDeployPower, the energy's energyConstants), so it is rebuilt 
   rewards; they are granted automatically and reported once in ExpeditionStatus.milestone_rewards (the client
   applies that delta).
 
-Single-player: only the player progresses the board; other members appear on the leaderboard with simulated XP.
+Server-played members (Toggles.server_played_club_members, single-player): they progress the board too, pushing
+toward the rooms the club has marked (mark_room), else along the cheapest way to the floor's boss, which they leave at
+AI_BOSS_FLOOR for the player to finish; then the floor's beacons, then its other rooms. Their XP, battle wins and boss
+damage are what they did (advance()).
 
 Storage (main SQLite DB): expedition(club_id, season, data JSON) — club-wide board progress plus a "players"
 section with each member's XP, chests, pending rewards, deployed units and battle in progress.
@@ -38,6 +41,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import random
 import sqlite3
 import uuid
@@ -155,9 +159,19 @@ CLUB_MILESTONES_T9 = (
     (80000, [(GAMMA_RUNE, 25)], "store_pouch_2x_ability_gamma/pouch_2x_ability_gamma"),
     (100000, [(KIDA_TOKEN, 40)], "store_char_2x_kida/char_2x_kida"),
 )
-# Simulated club members (Toggles.server_played_club_members): Club Expedition XP each earns over a whole season at
-# most (members measured on the device had 545-1,150 a day into the week; estimate)
-AI_SEASON_XP = 2500
+# Server-played members (Toggles.server_played_club_members) play the board themselves (estimates): each looks in
+# every AI_VISIT_S (seeded per member and season, the first visit AI_FIRST_VISIT_S after the start) and spends the
+# expedition energy the gamedata gives them (start count, regeneration, cap) at ENERGY_COST a battle, after filling the
+# beacon chamber on their way with characters they have not used that day.
+AI_VISIT_S = (8 * 3600, 30 * 3600)
+AI_FIRST_VISIT_S = (600, 12 * 3600)
+AI_SQUAD = 5  # characters an AI member brings: its strongest not used today
+AI_WIN_SLOPE = 6.0  # battle room win chance = logistic(AI_WIN_SLOPE * (squad / enemies - 1)): even strength wins half
+AI_BOSS_SHARE = 0.35  # boss health an even-strength squad removes per battle (x0.7-1.3; strong tier 9 squads measured
+# on the device kill a full boss in one battle)
+AI_BOSS_FLOOR = 0.10  # the members stop at 10% of a boss's health: the player deals the final blow and gets the floor
+# chest (raids stop at 1% of a far larger pool, raids.AI_HEALTH_FLOOR)
+AI_MAX_ACTIONS = 30  # actions in one visit at most (beacon deployments + battles)
 
 
 def _now() -> int:
@@ -553,6 +567,42 @@ def completed(st: dict[str, Any], floor: int) -> set[tuple[int, int]]:
     return done
 
 
+def route(floor: int, done: set[tuple[int, int]], goals: list[Room],
+          blocked: frozenset[int] = frozenset()) -> tuple[Room, list[Room]] | None:
+    """The cheapest way from the completed cells to the nearest of `goals`: (that goal, the rooms on the way not
+    completed yet, the goal last). A battle, beacon or boss room costs one, an empty or treasure room nothing (it
+    opens with its neighbour); ties go to fewer cells, then to cell order. Nothing leads past a boss room or through
+    `blocked` room indexes. None when no goal can be reached (completed goals do not count)."""
+    import heapq
+
+    cells = {(r.x, r.y): r for r in floor_board(floor).rooms}
+    ends = {(g.x, g.y) for g in goals} - done
+    best: dict[tuple[int, int], tuple[int, int]] = {c: (0, 0) for c in done}
+    prev: dict[tuple[int, int], tuple[int, int]] = {}
+    heap = [(0, 0, c[1], c[0]) for c in done]
+    heapq.heapify(heap)
+    while heap:
+        cost, n, y, x = heapq.heappop(heap)
+        cur = (x, y)
+        if cur in ends:
+            path = [cur]
+            while prev[path[-1]] not in done:
+                path.append(prev[path[-1]])
+            return cells[cur], [cells[c] for c in reversed(path)]
+        if (cost, n) > best[cur]:
+            continue
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nxt = (x + dx, y + dy)
+            r = cells.get(nxt)
+            if r is None or nxt in done or r.index in blocked or (r.type == BOSS and nxt not in ends):
+                continue
+            step = (cost + (0 if r.type in (EMPTY, CHEST) else 1), n + 1)
+            if nxt not in best or step < best[nxt]:
+                best[nxt], prev[nxt] = step, cur
+                heapq.heappush(heap, (*step, nxt[1], nxt[0]))
+    return None
+
+
 def visibility(r: Room, done: set[tuple[int, int]]) -> int:
     if (r.x, r.y) in done:
         return pb.COMPLETED
@@ -641,6 +691,193 @@ def floor_progress(st: dict[str, Any], floor: int) -> float:
 
 
 # =====================================================================================
+# Server-played members (AI_* constants above)
+# =====================================================================================
+
+
+def season_end(game: Game, st: dict[str, Any]) -> int:
+    origin = int(_const(game, "clubDungeonStartTimestamp", DEFAULT_ORIGIN))
+    return origin + (int(st["season"]) + 1) * season_length(game)
+
+
+def _ai_visits(club_id: str, season: int, pid: str, start: int, after: int, upto: int) -> list[int]:
+    """The game times in (after, upto] a server-played member looks at the expedition: every period (seeded per member
+    and season, AI_VISIT_S), each visit up to a quarter period early or late, the first AI_FIRST_VISIT_S after the
+    club started. Fixed times, so stepping through a season and one long catch-up see the same visits."""
+    rng = _rng("exp-ai-visits", club_id, season, pid)
+    period, first = rng.randint(*AI_VISIT_S), start + rng.randint(*AI_FIRST_VISIT_S)
+    out = []
+    for k in range(max(0, (after - first) // period - 1), max(0, (upto - first) // period + 2)):
+        t = first + k * period + _rng("exp-ai-visit", club_id, season, pid, k).randint(-period // 4, period // 4)
+        if after < t <= upto:
+            out.append(t)
+    return out
+
+
+def _ai_energy(game: Game, player: pb.Player, ps: dict[str, Any], st: dict[str, Any], t: int) -> tuple[int, int]:
+    """A server-played member's expedition energy at `t` and the time its next regeneration counts from: the start
+    count when the club started (as a player gets it, above the cap too), regenerated as the gamedata says (amount
+    per frequency, only up to the member's level cap; a tick not completed yet keeps counting)."""
+    item = energy_item(game)
+    e, at = ps.get("ai_energy") or (int(_const(game, "expeditionStartEnergyCount", 24)), int(st["started_at"]))
+    ec = energy.constants_for(game.gamedata, item) or {}
+    freq, amount = int(ec.get("generatedFrequencySeconds") or 0), int(ec.get("generatedAmount") or 0)
+    cap = energy.regen_cap(game.gamedata, player, item) or int(_const(game, "expeditionStartEnergyCount", 24))
+    if e >= cap or freq <= 0 or amount <= 0:
+        return int(e), t  # nothing regenerates at the cap: the count starts again once energy is spent
+    ticks = max(0, t - at) // freq
+    e, at = e + ticks * amount, at + ticks * freq
+    return (int(cap), t) if e >= cap else (int(e), int(at))
+
+
+def _ai_open(st: dict[str, Any], floor: int, r: Room, done: set[tuple[int, int]]) -> bool:
+    """A room the server-played members still work on: not completed, and a boss above AI_BOSS_FLOOR."""
+    if (r.x, r.y) in done:
+        return False
+    return r.type != BOSS or float(_room_state_ro(st, floor, r.index).get("health", 1.0)) > AI_BOSS_FLOOR + 1e-9
+
+
+def _nearest_step(st: dict[str, Any], floor: int, goals: list[Room], blocked: frozenset[int]) -> Room | None:
+    """The room to work on now toward the nearest of `goals` the members still work on (route)."""
+    done = completed(st, floor)
+    way = route(floor, done, [g for g in goals if _ai_open(st, floor, g, done)], blocked)
+    return way[1][0] if way else None
+
+
+def ai_target(game: Game, st: dict[str, Any], now: int, blocked: frozenset[int] = frozenset()) -> tuple[int, Room] | None:
+    """Where the server-played members fight next: toward the club's marked rooms (the nearest one; the newest floor
+    first; a completed, unreachable or finished room counts as no mark), else on the newest floor along the cheapest
+    way to its boss (down to AI_BOSS_FLOOR), then its beacon chambers, then its other battle rooms. `blocked`: rooms
+    this member cannot take now (a beacon chamber it has no characters left for). (floor, room) or None."""
+    top = unlocked_floor(game, st, now)
+    for f in range(top, -1, -1):
+        board = floor_board(f)
+        marks = [r for x, y in st["marked"].get(str(f), []) if (r := board.at(int(x), int(y))) is not None]
+        if (step := _nearest_step(st, f, marks, blocked)) is not None:
+            return f, step
+    rooms = floor_board(top).rooms
+    for kinds in ((BOSS,), (DEPLOY,), (BATTLE,)):
+        if (step := _nearest_step(st, top, [r for r in rooms if r.type in kinds], blocked)) is not None:
+            return top, step
+    return None
+
+
+def _ai_free_units(ps: dict[str, Any], player: pb.Player, t: int) -> list[pb.Unit]:
+    """The member's characters not used in the expedition today, strongest first."""
+    if ps["units_day"] != day_start(t):
+        ps["units_day"], ps["units"] = day_start(t), []
+    used = set(ps["units"])
+    return sorted((u for u in player.unit_inventory if u.definition_id not in used),
+                  key=lambda u: (-u.power_rating, u.definition_id))
+
+
+def _ai_deploy(game: Game, st: dict[str, Any], floor: int, r: Room, ps: dict[str, Any], player: pb.Player,
+               t: int) -> bool:
+    """Assign the member's strongest unused characters to beacon chamber `r`, never so many weak ones that the
+    chamber's DEPLOY_MAX_UNITS places could no longer reach its target (each place left still holds one character of
+    the floor's enemy strength). False if it assigned nobody."""
+    difficulty = int(st["difficulty"])
+    target, ref = deploy_target(game, difficulty, floor), _ref_score(game, difficulty, floor)
+    rs = room_state(st, floor, r.index)
+    score, places = int(rs.get("score", 0)), DEPLOY_MAX_UNITS - int(rs.get("deployed", 0))
+    scores = collection_power.scores_for(game.gamedata)
+    picked: list[tuple[int, int]] = []
+    for u in _ai_free_units(ps, player, t):
+        if score >= target or places <= 0:
+            break
+        s = scores.unit(u)
+        if target - score - s > (places - 1) * ref:
+            break  # the rest are weaker still
+        picked.append((u.definition_id, s))
+        score, places = score + s, places - 1
+    if not picked:
+        return False
+    power = sum(s for _, s in picked)
+    rs["score"], rs["deployed"] = score, int(rs.get("deployed", 0)) + len(picked)
+    ps["units"].extend(u for u, _ in picked)
+    ps["xp"] += int(power * float(_const(game, "expeditionPointsPerDeployPower", 0.0125)))
+    if score >= target:
+        rs["done"] = True
+    return True
+
+
+def _ai_battle(game: Game, st: dict[str, Any], floor: int, r: Room, pid: str, ps: dict[str, Any], player: pb.Player,
+               t: int, rng: random.Random) -> None:
+    """One battle of the member in room `r`: its strongest AI_SQUAD unused characters against the floor's enemies.
+    A battle room battle is won with a logistic chance on the strength ratio (BATTLE_XP, else LOSS_XP); a boss loses
+    AI_BOSS_SHARE x ratio of its health, never below AI_BOSS_FLOOR (BATTLE_XP, the damage on the boss leaderboard)."""
+    difficulty = int(st["difficulty"])
+    scores = collection_power.scores_for(game.gamedata)
+    squad = _ai_free_units(ps, player, t)[:AI_SQUAD]
+    ratio = sum(scores.unit(u) for u in squad) / max(1, _ref_score(game, difficulty, floor) * AI_SQUAD)
+    if game.settings.toggles.expedition_battle_unit_cooldown:
+        ps["units"].extend(u.definition_id for u in squad)
+    rs = room_state(st, floor, r.index)
+    if r.type == BOSS:
+        pct = float(rs.get("health", 1.0))
+        dealt = min(pct - AI_BOSS_FLOOR, AI_BOSS_SHARE * ratio * rng.uniform(0.7, 1.3))
+        if dealt <= 0:
+            return
+        rs["health"] = pct - dealt
+        key = f"{floor}:{r.x}:{r.y}"
+        hp = boss_unit(game, int(st["season"]), difficulty, floor).health
+        ps["damage"][key] = int(ps["damage"].get(key, 0)) + round(dealt * hp)
+        ps["xp"] += BATTLE_XP
+        return
+    won = rs.setdefault("battles", [])
+    battle = next(b for b in range(BATTLES_PER_ROOM) if b not in won)
+    if rng.random() < 1 / (1 + math.exp(-AI_WIN_SLOPE * (ratio - 1))):
+        won.append(battle)
+        rs.setdefault("by", {})[str(battle)] = pid
+        ps["xp"] += BATTLE_XP
+        if len(won) >= BATTLES_PER_ROOM:
+            rs["done"] = True
+    else:
+        ps["xp"] += LOSS_XP
+
+
+def _ai_visit(game: Game, club_id: str, st: dict[str, Any], pid: str, t: int) -> None:
+    """A server-played member's visit at `t`: fill the beacon chambers on its way, fight with all its energy."""
+    player = clubs.member_player(game, pid)
+    if player is None or not player.unit_inventory:
+        return
+    ps = player_state(st, pid)
+    have, regen_from = _ai_energy(game, player, ps, st, t)
+    blocked: frozenset[int] = frozenset()
+    for k in range(AI_MAX_ACTIONS):
+        target = ai_target(game, st, t, blocked)
+        if target is None:
+            break
+        floor, r = target
+        if r.type == DEPLOY:
+            if not _ai_deploy(game, st, floor, r, ps, player, t):
+                blocked |= {r.index}
+            continue
+        if have < ENERGY_COST or not _ai_free_units(ps, player, t):
+            break  # no energy, or every character used today: no squad to fight with (a player's is refused too)
+        have -= ENERGY_COST
+        _ai_battle(game, st, floor, r, pid, ps, player, t, _rng("exp-ai-battle", club_id, st["season"], pid, t, k))
+    ps["ai_energy"] = [have, regen_from]
+
+
+def advance(game: Game, club_id: str, st: dict[str, Any], upto: int) -> bool:
+    """Play the server-played members' visits up to `upto` (game time; at most the season's end) in time order.
+    Returns True if anything was played (the state needs storing)."""
+    if not st["started"]:
+        return False
+    members = clubs.server_played_members(game, club_id)
+    after, upto = int(st.get("ai_at") or st["started_at"]), min(upto, season_end(game, st))
+    if not members or upto <= after:
+        return False
+    season, start = int(st["season"]), int(st["started_at"])
+    visits = sorted((t, pid) for pid in members for t in _ai_visits(club_id, season, pid, start, after, upto))
+    for t, pid in visits:
+        _ai_visit(game, club_id, st, pid, t)
+    st["ai_at"] = upto  # also without visits: how far the state is played is part of the state
+    return True
+
+
+# =====================================================================================
 # Response builders
 # =====================================================================================
 
@@ -680,25 +917,11 @@ def milestone_table(game: Game, now: int, st: dict[str, Any] | None, ps: dict[st
     return t
 
 
-def _ai_xp(club_id: str, season: int, pid: str, frac: float) -> int:
-    skill = 0.2 + _rng("exp-skill", club_id, season, pid).random()
-    return int(frac * skill * AI_SEASON_XP) // 5 * 5
-
-
 def member_xp(game: Game, club_id: str, st: dict[str, Any], now: int) -> list[tuple[int, str]]:
-    """(this season's Club Expedition XP, player) of every club member: humans' earned XP; the server-played members'
-    simulated (Toggles.server_played_club_members; growing over the season once the expedition has started)."""
-    _, start, end = season_of(game, now)
-    frac = min(1.0, max(0.0, (now - start) / max(1, end - start))) if st["started"] else 0.0
-    played = game.settings.toggles.server_played_club_members
-    rows = []
-    for m in clubs.club_members(game, club_id):
-        if clubs._is_ai(game, m.public_id):
-            score = _ai_xp(club_id, int(st["season"]), m.public_id, frac) if played else 0
-        else:
-            score = int(st["players"].get(m.public_id, {}).get("xp", 0))
-        rows.append((score, m.public_id))
-    return rows
+    """(this season's Club Expedition XP, player) of every club member: what each earned, the server-played members
+    included (advance())."""
+    return [(int(st["players"].get(m.public_id, {}).get("xp", 0)), m.public_id)
+            for m in clubs.club_members(game, club_id)]
 
 
 def club_xp(game: Game, club_id: str, st: dict[str, Any], now: int) -> int:
@@ -865,6 +1088,8 @@ def _ctx(session: Session, require: bool = True) -> Ctx | None:
         club_id = m.club_id
     season, _, _ = season_of(game, now)
     st = load(game, club_id, season)
+    if advance(game, club_id, st, now):
+        store(game, club_id, st)
     ps = player_state(st, player.id)
     if _sync_season_points(player, ps):
         session.save()
@@ -956,6 +1181,22 @@ def scenario_floor_chest(game: Game, club_id: str, player: pb.Player, difficulty
     store(game, club_id, st)
 
 
+def scenario_members_progress(game: Game, club_id: str, player: pb.Player, difficulty: int, floor: int, hours: int,
+                              now: int) -> int:
+    """Quick-entry scenario (scenarios.py): the club's expedition at `difficulty`, the floors before `floor` cleared,
+    started `hours` ago (not before this season's start) and played since by its server-played members (advance()).
+    Returns how many battles they have won on `floor`."""
+    st = _scenario_season(game, club_id, player, difficulty, floor, now)
+    st["started_at"] = max(season_of(game, now)[1], now - hours * 3600)
+    st.pop("ai_at", None)
+    st["rooms"].pop(str(floor), None)  # a fresh floor: applying it again replays, it does not pile up
+    for pid in clubs.server_played_members(game, club_id):
+        st["players"].pop(pid, None)
+    advance(game, club_id, st, now)
+    store(game, club_id, st)
+    return sum(len(rs.get("battles", [])) for rs in st["rooms"].get(str(floor), {}).values())
+
+
 def scenario_treasure_room(game: Game, club_id: str, player: pb.Player, difficulty: int, floor: int,
                            now: int, spent: int = 0) -> int:
     """Quick-entry scenario (scenarios.py): the club's expedition at `difficulty` with the battle / beacon rooms on the
@@ -966,31 +1207,20 @@ def scenario_treasure_room(game: Game, club_id: str, player: pb.Player, difficul
     ps = player_state(st, player.id)
     strongest = sorted(player.unit_inventory, key=lambda u: (-u.power_rating, u.definition_id))[:spent]
     ps["units_day"], ps["units"] = day_start(now), [u.definition_id for u in strongest]
-    board = floor_board(floor)
     claimed = set(player_state(st, player.id)["chests"])
-    cells = {(r.x, r.y): r for r in board.rooms}
-    prev: dict[tuple[int, int], tuple[int, int] | None] = {ENTRANCE: None}
-    queue, target = [ENTRANCE], None
-    while queue and target is None:
-        cur = queue.pop(0)
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            nxt = (cur[0] + dx, cur[1] + dy)
-            r = cells.get(nxt)
-            if r is None or nxt in prev or r.type == BOSS:
-                continue
-            prev[nxt] = cur
-            if r.type == CHEST and f"{floor}:{r.index}" not in claimed:
-                target = r
-                break
-            queue.append(nxt)
-    if target is None:
+    done = completed(st, floor)
+    chests = [r for r in floor_board(floor).rooms if r.type == CHEST and f"{floor}:{r.index}" not in claimed]
+    reached = [r for r in chests if (r.x, r.y) in done]
+    way = None if reached else route(floor, done, chests)
+    if not reached and way is None:
         raise ValueError(f"floor {floor} has no treasure room left to open")
-    step = prev[(target.x, target.y)]
-    while step is not None and step != ENTRANCE:
-        r = cells[step]
-        if r.type in (BATTLE, DEPLOY):
-            room_state(st, floor, r.index)["done"] = True
-        step = prev[step]
+    if way is None:
+        target = reached[0]
+    else:
+        target = way[0]
+        for r in way[1]:
+            if r.type in (BATTLE, DEPLOY):
+                room_state(st, floor, r.index)["done"] = True
     store(game, club_id, st)
     return target.index
 
@@ -1209,7 +1439,7 @@ async def deploy_units(session: Session, req: pb.ExpeditionDeployUnitsRequest) -
 
 @rpc("get_expedition_leaderboard", pb.GetExpeditionLeaderboardRequest)
 async def get_expedition_leaderboard(session: Session, req: pb.GetExpeditionLeaderboardRequest) -> pb.GetExpeditionLeaderboardResponse:
-    """Club members by Club Expedition XP this season (other members' XP is simulated)."""
+    """Club members by Club Expedition XP this season."""
     c = _ctx(session, require=False)
     res = pb.GetExpeditionLeaderboardResponse(leaderboard_expiry_time=_now() + LEADERBOARD_CACHE_S)
     if c is None:
@@ -1227,7 +1457,7 @@ async def get_expedition_leaderboard(session: Session, req: pb.GetExpeditionLead
 async def get_expedition_boss_leaderboard(
     session: Session, req: pb.GetExpeditionBossLeaderboardRequest
 ) -> pb.GetExpeditionBossLeaderboardResponse:
-    """Damage dealt to one boss by club members (only the player fights on this server)."""
+    """Damage dealt to one boss by club members (the server-played ones' too)."""
     c = _ctx(session, require=False)
     res = pb.GetExpeditionBossLeaderboardResponse(leaderboard_expiry_time=_now() + LEADERBOARD_CACHE_S)
     if c is None:
@@ -1528,6 +1758,7 @@ def resolve_expired(session: Session, now: int) -> list[tuple[int, pb.InventoryD
         return []
     ps["resolved"] = True
     _, _, end = season_of(game, now - season_length(game))
+    advance(game, m.club_id, st, end)
     have = club_xp(game, m.club_id, st, end)
     due = [i for i, (need, _, _) in enumerate(club_milestones(int(st["difficulty"])))
            if i not in ps["milestones"] and need <= have]

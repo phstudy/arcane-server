@@ -259,11 +259,14 @@ def _expedition(conn: sqlite3.Connection, tz: _Tz) -> None:
     """Season numbers were game time already; the start and the players' unit days were real."""
     for cid, season, raw in conn.execute("SELECT club_id, season, data FROM expedition").fetchall():
         st = json.loads(raw)
-        if st.get("started_at"):
-            st["started_at"] = ts(st["started_at"])
+        for key in ("started_at", "ai_at"):
+            if st.get(key):
+                st[key] = ts(st[key])
         for pid, ps in st.get("players", {}).items():
             if ps.get("units_day"):
                 ps["units_day"] = day(ps["units_day"], tz(pid))
+            if ps.get("ai_energy"):
+                ps["ai_energy"][1] = ts(ps["ai_energy"][1])
         conn.execute("UPDATE expedition SET data=? WHERE club_id=? AND season=?",
                      (json.dumps(st, separators=(",", ":")), cid, season))
 

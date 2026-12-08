@@ -156,12 +156,35 @@ async def _club_war_registration_lands(c: GameClient, game) -> None:
     assert list(war.registered_player_ids) == [game.player(c.public_id).id]
 
 
+async def _members_lands(c: GameClient, game) -> None:
+    from arcane_server.handlers import clubs
+
+    s = await _expedition_status(c)
+    assert s.started and s.floor_progress[0] > 0
+    club_id = clubs.membership(game, c.public_id).club_id
+    ai = set(clubs.server_played_members(game, club_id))
+    layout = (await c.call("get_floor_layout", pb.ExpeditionFloorLayoutRequest(level=0),
+                           pb.ExpeditionFloorLayoutResponse)).layout
+    winners = set()
+    for r in layout.rooms:
+        if r.type == pb.BATTLE and r.visibility != pb.LOCKED:
+            info = await c.call("get_room_info", pb.ExpeditionGetRoomInfoRequest(level=0, x=r.x, y=r.y),
+                                pb.ExpeditionGetRoomInfoResponse)
+            winners |= {b.completed_player.id for b in info.battle_room.battles if b.completed}
+    assert winners and winners <= ai
+    lb = await c.call("get_expedition_leaderboard", pb.GetExpeditionLeaderboardRequest(),
+                      pb.GetExpeditionLeaderboardResponse)
+    assert any(e.player.id in ai and e.current_score > 0 for e in lb.leaderboard)
+
+
+
 # Every scenario: a spec to apply (its required params) and what the client then finds. A new scenario adds its row.
 LANDS = {
     "raid-reward": ("raid-reward:raid=jafar", _raid_lands),
     "raid-in-progress": ("raid-in-progress:raid=titans,tier=2,health=40,defeated=1", _in_progress_lands),
     "expedition-floor-chest": ("expedition-floor-chest:difficulty=3,floor=2", _floor_chest_lands),
     "expedition-treasure-room": ("expedition-treasure-room:spent=3", _treasure_room_lands),
+    "expedition-members": ("expedition-members:difficulty=2,hours=48", _members_lands),
     "unit-star-up": ("unit-star-up", _star_up_lands),
     "campaign-squad": ("campaign-squad:units=horned_king,gear=3", _campaign_squad_lands),
     "unit-view": ("unit-view:unit=ariel,tier=2", _unit_view_lands),

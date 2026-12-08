@@ -713,7 +713,7 @@ async def test_members_earn_tickets_over_time(member, server):
     rec["t"] = now - 86400
     clubs.kv_put_json(game, CLUB_ID, "raid_ticket_income", rec)
     await member.call("get_raid_status", pb.GetRaidStatusRequest(), pb.GetRaidStatusResponse)
-    n_ai = len(raids._ai_members(game, CLUB_ID))
+    n_ai = len(clubs.server_played_members(game, CLUB_ID))
     assert n_ai > 10
     got = {t: _tickets(game, CLUB_ID, t) - before[t] for t in before}
     assert 0.4 * 1000 * n_ai <= got[URSULA_TICKET] <= 1000 * n_ai
