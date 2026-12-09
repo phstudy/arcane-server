@@ -1,11 +1,16 @@
-## What's new in 0.13.1
+## What's new in 0.13.2
 
-- Store, login calendars: the card shows how many of each item the calendar gives (it showed
-  "18,446,744,073,709,551,615 - 0" with a CHANCE tag). A calendar you have taken leaves the store; its days are
-  claimed in the daily login popup as before (it stayed as OUT OF STOCK with a FREE button that did nothing).
+- News: the page opens at once, also the first time after starting or updating the server; its pictures load
+  in as they are ready, and the server prepares the rest in the background. In the offline app the pictures are
+  kept across server updates.
+- Inbox: more of the original's announcement mails arrive on the original's dates, every year: store ad chests,
+  flash sales and bundles, the October and December login calendar outfits, the Friendly Brawls UNLEASH discounts,
+  limited-time quests, the Gear Tab and the Realm of Infinite Desires raid launch; Fairest in the Land sends its "Evil
+  Queen is now available" mail halfway through and Pirates of the Caribbean its Buccaneer's Chest mail. Most of what
+  these mails announce is not in the game here: only the mail arrives.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.13.1.
+opens. Hosts: update to 0.13.2.
 
 ## Arcane Play: download and play
 
