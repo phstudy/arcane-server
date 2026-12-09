@@ -347,6 +347,13 @@ def _register_mail() -> None:
     from arcane_server.handlers import feature_mail
 
     feature_mail.register("login_calendar", _due_mail, _mail_keys, feature=FEATURE)
+    # The monthly DAILY LOGIN calendar's announcements of 2023-24 (the October calendar's Palace Gown Tiana outfit,
+    # the December calendar's Santa Jack outfit): in the inbox all that month, every year. The served monthly
+    # calendar is the November 2020 one (no outfit): only the mail.
+    feature_mail.register_dated("daily_login_calendar", (
+        feature_mail.Dated("DAILY_LOGIN_INBOX_OUTFIT_PALACE_GOWN_TIANA", (10, 1), (10, 31)),
+        feature_mail.Dated("DAILY_LOGIN_INBOX_OUTFIT_SANTA_JACK", (12, 1), (12, 31)),
+    ), feature="DAILY_LOGIN")
 
 
 _register_mail()

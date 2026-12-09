@@ -335,3 +335,8 @@ async def test_announcement_mail(client, cat, monkeypatch):
     assert await subjects(w.begin - 3600) == ["INBOX_EVENT_202302_EVILQUEEN_EVENT_PREVIEW_SUBJECT"]
     assert "INBOX_EVENT_202302_EVILQUEEN_EVENT_ACTIVE_SUBJECT" in await subjects(w.begin + 60)
     assert "INBOX_EVENT_202302_EVILQUEEN_EVENT_LASTCHANCE_SUBJECT" in await subjects(w.end - 3600)
+    # "Evil Queen is now available": the REMINDER, from the middle of the run (its second part opened mid-run)
+    book2 = "INBOX_EVENT_202302_EVILQUEEN_BOOK2_EVENT_ACTIVE_SUBJECT"
+    mid = w.begin + (w.end + 1 - w.begin) // 2
+    assert book2 not in await subjects(mid - 3600)
+    assert (await subjects(mid + 60)).count(book2) == 1

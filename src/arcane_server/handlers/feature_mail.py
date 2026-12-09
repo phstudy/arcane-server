@@ -12,6 +12,11 @@ A feature registers a Source with `register`:
 Due mail is delivered when the inbox is looked at (inbox_store runs `deliver` with its INBOX_HOOKS; the modules that
 register sources import inbox_store, so it calls this module rather than being hooked from it), at that time.
 
+A mail the original sent on a date of the 2023-24 calendar rather than with a run the server computes (a store sale,
+an ad chest, a limited-time quest set: Dated) is declared as a table of Dated rows by the module of the feature it
+announces and registered with `register_dated`: in the inbox every year over the window its source names, whole days
+in Pacific time (the schedule's time zone, as festivals and login calendars), and gone when the window ends.
+
 Mail sent when something happens rather than on a schedule (a raid started, won or run out, Club Conquest rewards, a
 trophy, a VIP card bought again) is sent where it happens with send_inbox_message and an id of its own; its feature
 registers its keys with `due=None`, so the startup check and the coverage tool see them too.
@@ -21,7 +26,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
+
+from arcane_server.clock import zone
 
 if TYPE_CHECKING:
     from arcane_server.game import Game
@@ -50,6 +58,10 @@ class Source:
 
 SOURCES: dict[str, Source] = {}
 
+DATED_TZ = "America/Los_Angeles"  # the schedule's time zone
+DATED: dict[str, tuple[Dated, ...]] = {}  # source name -> its Dated rows (register_dated)
+UNSTATED_DAYS = 7  # a Dated mail whose source names only its first day stays this long (login_calendars.SALE_DAYS)
+
 
 def pair(prefix: str) -> tuple[str, str]:
     """(subject key, body key) of a text pair <prefix>_SUBJECT / <prefix>_BODY."""
@@ -59,6 +71,45 @@ def pair(prefix: str) -> tuple[str, str]:
 def register(name: str, due: Callable[[Session, int], Iterable[Mail]] | None,
              keys: Callable[[Game], Iterable[tuple[str, str, int]]], feature: str = "") -> None:
     SOURCES[name] = Source(name, due, keys, feature)
+
+
+@dataclass(frozen=True)
+class Dated:
+    """A mail <prefix>_SUBJECT / _BODY in the inbox every year from `first` through `last` ((month, day), whole days in
+    DATED_TZ; `last` before `first`: the window runs into the next year). No attachment (every one the original sent
+    this way carried nothing)."""
+    prefix: str
+    first: tuple[int, int]
+    last: tuple[int, int]
+
+    @property
+    def keys(self) -> tuple[str, str]:
+        return pair(self.prefix)
+
+    def window(self, now: int) -> tuple[int, int] | None:
+        """(begin, end exclusive) in game time of the window game time `now` is in, or None."""
+        tz = zone(DATED_TZ)
+        today = datetime.fromtimestamp(now, tz).date()
+
+        def midnight(d: date) -> int:
+            return int(datetime(d.year, d.month, d.day, tzinfo=tz).timestamp())
+
+        for year in (today.year - 1, today.year):
+            first = date(year, *self.first)
+            last = date(year + (self.last < self.first), *self.last)
+            if first <= today <= last:
+                return midnight(first), midnight(last + timedelta(days=1))
+        return None
+
+
+def register_dated(name: str, mails: Iterable[Dated], feature: str = "") -> None:
+    """Register a module's Dated mails as one source (message id `<name>:<prefix>:<window begin>`)."""
+    rows = DATED[name] = tuple(mails)
+
+    def due_(session: Session, now: int) -> list[Mail]:
+        return [Mail(f"{name}:{m.prefix}:{w[0]}", *m.keys, w[1]) for m in rows if (w := m.window(now))]
+
+    register(name, due_, lambda game: [(*m.keys, 0) for m in rows], feature)
 
 
 def _unlocked(session: Session) -> set[str]:

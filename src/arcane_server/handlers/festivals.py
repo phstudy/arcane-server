@@ -29,7 +29,7 @@ Not known, so custom: coin amounts per chest, pack prices and pack contents
 Mail (feature_mail, the client's texts; sent from the start of the window the body names until it ends): the
 anniversary and Paw Party Club Expedition bonuses ("March 25 - 31", "August 21 - 27") and the Haunted Arena packs
 (INBOX_EVENT_202110_HAUNTED_START_*: "from October 06 - 31 ... in the Store"). The Winter Celebration's mail announces
-Winter Daily Quests, which are not served: none.
+Winter Daily Quests: inbox_store's.
 
 Windows are whole days in Pacific time (the schedule's time zone), every year. Same in every profile.
 """

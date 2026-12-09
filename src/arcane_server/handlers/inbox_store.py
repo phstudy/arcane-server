@@ -2034,3 +2034,19 @@ async def stamp_status(session: Session, req: pb.StampStatuRequest) -> pb.StampS
         res.stamp_progress.CopyFrom(progress)
     return res
 
+
+
+def _register_quest_mail() -> None:
+    from arcane_server.handlers import feature_mail
+
+    # The limited-time daily quest mails over the windows of the 2023-24 calendar (the anniversary quests "March 10 -
+    # 31", the Pixar Fest ones "September 10 - 19", the Winter Daily Quests from December 1 all month long), every
+    # year. Those quest sets are not served (only DAILY_QUESTS above): only the mail.
+    feature_mail.register_dated("daily_quests", (
+        feature_mail.Dated(content_data.client_key("anniversary_quests_mail"), (3, 10), (3, 31)),
+        feature_mail.Dated("INBOX_EVENT_202309_PIXARFEST_QUESTS", (9, 10), (9, 19)),
+        feature_mail.Dated("INBOX_EVENT_202012_WINTERDAILYQUEST", (12, 1), (12, 31)),
+    ))
+
+
+_register_quest_mail()

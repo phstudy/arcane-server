@@ -2067,6 +2067,11 @@ def _register_mail() -> None:
     from arcane_server.handlers import feature_mail
 
     feature_mail.register("raid", None, lambda game: sorted({(*k, 0) for m in RAID_MAIL.values() for k in m.values()}))
+    # The Realm of Infinite Desires launch (2023-12-19, raids.JAFAR; the raid itself stays open all year): in the inbox
+    # with its launch gift drop and calendar (gift_drops "jafar_raid": December 19 - January 01), every year.
+    feature_mail.register_dated("raid_launch", (
+        feature_mail.Dated("INBOX_EVENT_202312_JAFAR_RAID_LAUNCH", (12, 19), (1, 1)),
+    ), feature="RAIDS")
 
 
 _register_mail()

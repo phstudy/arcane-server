@@ -296,6 +296,12 @@ def _register_mail() -> None:
     feature_mail.register("bonus_loot", _due_mail,
                           lambda game: [(*c.mail, 0) for c in CELEBRATIONS if c.mail is not None],
                           feature="BONUS_LOOT_UI")
+    # The Incredibles 2 5th anniversary (June 15 of the 2023 calendar): its "2x Token Drops on select Incredibles
+    # character nodes" mail on that day. No 2x drop runs then here (the Incredibles drop is the Pixar Fest one, 9/18):
+    # only the mail.
+    feature_mail.register_dated("bonus_loot_mail", (
+        feature_mail.Dated("INBOX_EVENT_202302_PIXAR_INCREDIBLES_2XDROP", (6, 15), (6, 15)),
+    ), feature="BONUS_LOOT_UI")
 
 
 _register_mail()

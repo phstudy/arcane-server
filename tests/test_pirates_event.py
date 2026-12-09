@@ -310,8 +310,12 @@ async def test_mail_across_a_run(client, cat, monkeypatch):
         for mod in (ev, inbox_store):
             monkeypatch.setattr(mod, "_now", lambda: at)
         res = await client.call("get_inbox_messages", pb.InboxMessagesRequest(), pb.InboxMessagesResponse)
-        return sorted(m.subject_key for m in res.messages if m.subject_key.startswith("INBOX_EVENT_202312_PIRATES"))
+        return sorted(m.subject_key for m in res.messages
+                      if m.subject_key.startswith(("INBOX_EVENT_202312_PIRATES", "INBOX_EVENT_202308_PIRATES")))
 
+    chest = "INBOX_EVENT_202308_PIRATES_CHEST_SUBJECT"  # the Buccaneer's Chest of the run's event store (STORE kind)
     assert await subjects(w.begin - 3600) == ["INBOX_EVENT_202312_PIRATES_2_PREVIEW_SUBJECT"]
-    assert "INBOX_EVENT_202312_PIRATES_2_ACTIVE_SUBJECT" in await subjects(w.begin + 60)
+    assert {"INBOX_EVENT_202312_PIRATES_2_ACTIVE_SUBJECT", chest} <= set(await subjects(w.begin + 60))
     assert "INBOX_EVENT_202312_PIRATES_2_LASTCHANCE_SUBJECT" in await subjects(w.end - 3600)
+    assert (await subjects(w.end - 60)).count(chest) == 1  # once per run
+    assert chest not in await subjects(w.end + 3600)  # gone with the run

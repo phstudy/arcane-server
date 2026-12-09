@@ -589,3 +589,19 @@ def battle_result(session: Session, reported_id: str) -> pb.MultiplayerBattleRes
     if opp is not None:
         res.opponent.CopyFrom(pvp.profile_simple(opp))
     return res
+
+
+def _register_mail() -> None:
+    from arcane_server.handlers import feature_mail
+
+    # The UNLEASH discount mails over the windows their bodies name (2023-11 "at half the cost - only 25 Gems! from
+    # November 21 - 28", 2024-02 "for FREE from February 13 - 20"), every year. UNLEASH costs BOLSTER_COST all year
+    # here: only the mail. Not sent: 2024-05 "for FREE from May 01 onwards" (part of the end-of-service notices,
+    # which are not sent).
+    feature_mail.register_dated("social_pvp", (
+        feature_mail.Dated("INBOX_EVENT_202402_UNLEASH_DISCOUNT", (2, 13), (2, 20)),
+        feature_mail.Dated("INBOX_EVENT_202311_UNLEASH_DISCOUNT", (11, 21), (11, 28)),
+    ), feature="SOCIAL_PVP")
+
+
+_register_mail()

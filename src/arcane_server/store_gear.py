@@ -10,6 +10,10 @@ one a day): the store's STORE_ITEM_DAILY_GEAR_DEFENSE_SPEED and seven more pushe
 tenacity / speed bundles Monday - Wednesday, the offense / defense / potency bundles Thursday - Sunday (player-local
 weekday), in the store tab of the store one. They leave the special offer rotation (special_offers.py). T7 / T8
 bundles of the schedule: not reproducible (contents unknown).
+
+Mail (feature_mail.Dated): "Gear Offers Update!" (INBOX_EVENT_202307_STORETAB_UPDATE, "All of your gear material needs
+are available under the new Gear Tab in the Store") from the tab's launch (2023-07-18) for feature_mail.UNSTATED_DAYS
+days, every year. There is no separate Gear tab here (the bundles stay in the store tab).
 """
 
 from __future__ import annotations
@@ -64,3 +68,14 @@ def extra_bundles() -> tuple[pb.StoreItem, ...]:
             it.purchase_limits.purchase_data.add(granularity=_OCCASION, remaining_purchases=int(o.get("purchase_limit") or 1))
             out.append(it)
     return tuple(out)
+
+
+def _register_mail() -> None:
+    from arcane_server.handlers import feature_mail
+
+    feature_mail.register_dated("store_gear", (
+        feature_mail.Dated("INBOX_EVENT_202307_STORETAB_UPDATE", (7, 18), (7, 18 + feature_mail.UNSTATED_DAYS - 1)),
+    ), feature="STORE")
+
+
+_register_mail()

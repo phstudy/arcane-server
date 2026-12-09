@@ -27,6 +27,7 @@ from arcane_server.handlers import (  # noqa: F401
     raids,
     social_pvp,
     special_offers,
+    store_mail,
     summoner_showdown,
     units,
 )

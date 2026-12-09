@@ -850,6 +850,7 @@ NO_ITEMS_MODULES: dict[str, str] = {
     "units": "spends items on upgrades; grants only the excess-token conversion of what another source gave",
     "social_pvp": "friendly brawls: no rewards (refunds the bolster cost only)",
     "event_mail": "announcement mail without attachments",
+    "store_mail": "announcement mail without attachments",
     "feature_mail": "the mail of other systems' rewards (raids, Club Conquest, calendars): granted by their sources",
     "item_find": "lists the sources; grants nothing",
 }

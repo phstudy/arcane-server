@@ -5,7 +5,9 @@ feature_mail.py (delivered when the inbox is looked at, once per run of the grou
 The client shows them as ordinary admin inbox messages (subject / body localization keys, no attachments);
 when they were due is not known. Here (estimate): PREVIEW in the day before a run starts, START while
 it runs, REMINDER (the "continues" mails) from the middle of the run until its last day starts, LAST_CHANCE in
-its last day; each expires when the run ends; POST_EVENT (the event-ended mail) in the day after it ends, kept a week.
+its last day; each expires when the run ends; POST_EVENT (the event-ended mail) in the day after it ends, kept a week;
+STORE (the run's event-store chest: "Use the Pirate's Gold to open the Buccaneer's Chest", sent with the run's start
+on the 2023-24 run, 2023-08-30) like START.
 Message ids `event:<group>:<run>:<kind>` make every mail one-off per run (`events.run_key`).
 
 Content is the one place a group's mail is declared, as "mail": {kind: [subject key, body key]}: a rebuilt event's
@@ -17,7 +19,8 @@ preview body announces the NEW tower of 2021. Which keys: the newest-dated versi
 served events are their 2023-24 runs). Two known mismatches: The Path of Peril's LAST_CHANCE body is a copy of
 another event's last-chance text and its OFFER body is the Path of Peril last-chance text under a special-offers
 subject, so its last-chance mail pairs the LAST_CHANCE subject with the OFFER body; the EVENT_202302_EVILQUEEN_EVENT_*
-texts announce the Peculiar Party event, not Fairest in the Land.
+texts announce the Peculiar Party event, not Fairest in the Land. Fairest in the Land's REMINDER is the "Evil Queen is
+now available" mail (its second part opened mid-run in 2023-02; here every tier is open from the start).
 """
 
 from __future__ import annotations
@@ -43,7 +46,7 @@ class Mail:
     body_key: str
 
 
-KINDS = ("preview", "start", "reminder", "last_chance", "post_event")
+KINDS = ("preview", "start", "reminder", "last_chance", "post_event", "store")
 POST_EVENT_TTL = 7 * DAY
 
 
@@ -87,7 +90,7 @@ MAIL: dict[int, tuple[Mail, ...]] = _load_mail()
 def _in_part(kind: str, w: ev.Window, now: int) -> bool:
     """Whether game time `now` (inside run `w`) is in the part of the run a mail of `kind` is sent in: START the
     whole run, REMINDER from its middle until its last day starts (none in a run of two days or less), LAST_CHANCE
-    its last day."""
+    its last day; STORE (like START) the whole run."""
     if kind == "last_chance":
         return now > w.end - DAY
     if kind == "reminder":
