@@ -285,7 +285,7 @@ def _calendar_mail(game):
     from arcane_server.handlers import login_calendars
 
     for c in login_calendars.CALENDARS:
-        if c.mail is None:
+        if c.mail is None and not c.evergreen:  # (an always-on one has no sale start to announce)
             yield f"login calendar {c.key}", "no announcing mail"
 
 
@@ -337,6 +337,16 @@ DOCUMENTED_GAPS: dict[tuple[str, str, str], str] = {
     ("login calendar", "mail", "login calendar friendly_brawls"): "the client has no mail text for it",
     ("login calendar", "mail", "login calendar stitch_day"):
         "its only mail (INBOX_EVENT_202106_STITCHDAY_*) points to a Stitch Day Bundle the store does not sell",
+    ("login calendar", "mail", "login calendar anniversary_y1_hades"):
+        "the client has no mail text for it (its 2021 anniversary mail is about a talisman)",
+    ("login calendar", "mail", "login calendar calhoun_wedding"): "the client has no mail text for it",
+    ("login calendar", "mail", "login calendar free_gems_25"): "the client has no mail text for it",
+    ("login calendar", "mail", "login calendar free_energy_25"): "the client has no mail text for it",
+    ("login calendar", "mail", "login calendar free_runes_25"): "the client has no mail text for it",
+    ("login calendar", "mail", "login calendar free_ultimate_25"): "the client has no mail text for it",
+    ("login calendar", "mail", "login calendar bermuda_merlin"): "the client has no mail text for it",
+    ("login calendar", "mail", "login calendar winter_vacation_genie"):
+        "the client has no mail text for it (its 2021 winter mails are about Mistletokens)",
     ("exchange", "content", "exchange 8553112811987766 (SHIPMENT_TITLE_GRAND_CAMPAIGN)"):
         "a name only: no item or screen links to it and its offers are in no source",
     ("exchange", "content", "exchange 6575431073559429 (SHIPMENT_TITLE_LTA)"):

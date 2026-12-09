@@ -357,6 +357,8 @@ def login_calendar_source(game: "Game", lo: int, hi: int) -> list[Item]:
     out = []
     for s in lc.sales_between(lo, hi):
         c = s.calendar
+        if c.evergreen:
+            continue  # always in the store: nothing to schedule
         rewards = [int(r["itemId"]) for r in lc._rewards(game.gamedata, c)]
         out.append(Item("login_calendar", f"login_calendar:{c.key}:{s.begin}", c.name_key, s.begin, s.end,
                         desc=c.subtitle_key, rewards=tuple(dict.fromkeys(rewards[-1:] + rewards[:1])),

@@ -17,6 +17,25 @@ from typing import Any
 
 _SHARED: dict[tuple[str, int, int], Gamedata] = {}
 
+# Rewards the server pays as a different item than the client's row names. The 2021 Mistletokens (the Vacation Genie
+# winter calendar, one 2020-21 passholder season) look exactly like the festival ones but nothing here spends them;
+# the winter festival's coin (handlers/festivals.py "winter") is what its shop takes.
+REWARD_ITEM_REPLACEMENTS = {7260808292467772: 3774104913733131}
+# The tables whose reward entries carry those items (tests/test_login_calendars.py checks no other table does); the
+# served .bin gets the same (served_gamedata.replace_reward_items).
+_REWARD_TABLES = ("dailyReward", "passportSeason")
+
+
+def _replace_reward_items(node: Any) -> Any:
+    if isinstance(node, dict):
+        out = {k: _replace_reward_items(v) for k, v in node.items()}
+        if out.get("itemId") in REWARD_ITEM_REPLACEMENTS:
+            out["itemId"] = REWARD_ITEM_REPLACEMENTS[out["itemId"]]
+        return out
+    if isinstance(node, list):
+        return [_replace_reward_items(v) for v in node]
+    return node
+
 
 class Gamedata:
     def __init__(self, json_path: Path, locked_features: frozenset[str] = frozenset()):
@@ -38,7 +57,11 @@ class Gamedata:
     @cached_property
     def raw(self) -> dict[str, Any]:
         with self.path.open(encoding="utf-8") as f:
-            return json.load(f)
+            raw = json.load(f)
+        for name in _REWARD_TABLES:  # REWARD_ITEM_REPLACEMENTS
+            if name in raw:
+                raw[name] = _replace_reward_items(raw[name])
+        return raw
 
     def table(self, name: str) -> list[dict[str, Any]]:
         """A top-level vector, e.g. table("unit"), table("campaign"). Empty list if absent."""

@@ -54,6 +54,7 @@ class Source:
     due: Callable[[Session, int], Iterable[Mail]] | None  # None: sent where it happens (keys only)
     keys: Callable[[Game], Iterable[tuple[str, str, int]]]
     feature: str = ""  # LockableFeature name the player must have unlocked ("" = always)
+    dated: bool = False  # due on dates of the game calendar (every year), not on what the player does
 
 
 SOURCES: dict[str, Source] = {}
@@ -69,8 +70,8 @@ def pair(prefix: str) -> tuple[str, str]:
 
 
 def register(name: str, due: Callable[[Session, int], Iterable[Mail]] | None,
-             keys: Callable[[Game], Iterable[tuple[str, str, int]]], feature: str = "") -> None:
-    SOURCES[name] = Source(name, due, keys, feature)
+             keys: Callable[[Game], Iterable[tuple[str, str, int]]], feature: str = "", dated: bool = False) -> None:
+    SOURCES[name] = Source(name, due, keys, feature, dated)
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,7 @@ def register_dated(name: str, mails: Iterable[Dated], feature: str = "") -> None
     def due_(session: Session, now: int) -> list[Mail]:
         return [Mail(f"{name}:{m.prefix}:{w[0]}", *m.keys, w[1]) for m in rows if (w := m.window(now))]
 
-    register(name, due_, lambda game: [(*m.keys, 0) for m in rows], feature)
+    register(name, due_, lambda game: [(*m.keys, 0) for m in rows], feature, dated=True)
 
 
 def _unlocked(session: Session) -> set[str]:

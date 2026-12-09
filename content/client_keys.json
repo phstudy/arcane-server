@@ -21,5 +21,12 @@
  "anniversary_calendar_mail_body": "INBOX_EVENT_202403_DSAANNIVERSARY_ALADDIN_CALENDAR_BODY",
  "anniversary_ad_chest_mail": "INBOX_EVENT_202303_DSA_ANNIVERSARY",
  "anniversary_flash_sale_mail": "INBOX_EVENT_202403_DSA_FLASH",
- "anniversary_quests_mail": "INBOX_EVENT_202303_DSA_ANNIVERSARY_QUESTS"
+ "anniversary_quests_mail": "INBOX_EVENT_202303_DSA_ANNIVERSARY_QUESTS",
+ "anniversary_y1_calendar_art": "store_2x_character_dsa_hades_calendar/2x_character_dsa_hades_calendar",
+ "anniversary_y2_calendar_art": "store_char_2x_outfit_dsa_merida_calendar/char_2x_outfit_dsa_merida_calendar",
+ "anniversary_y2_calendar_mail_subject": "INBOX_EVENT_202203_DSAANNIVERSARY_CALENDAR_SUBJECT",
+ "anniversary_y2_calendar_mail_body": "INBOX_EVENT_202203_DSAANNIVERSARY_CALENDAR_BODY",
+ "anniversary_y3_calendar_art": "store_char_2x_syndrome_dsa_anniversary/char_2x_syndrome_dsa_anniversary",
+ "anniversary_y3_calendar_mail_subject": "INBOX_EVENT_202303_DSAANNIVERSARY_SYNDROME_CALENDAR_SUBJECT",
+ "anniversary_y3_calendar_mail_body": "INBOX_EVENT_202303_DSAANNIVERSARY_SYNDROME_CALENDAR_BODY"
 }

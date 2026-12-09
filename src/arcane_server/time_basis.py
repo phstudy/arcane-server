@@ -300,6 +300,7 @@ TABLES: dict[str, Converter | None] = {
     "admin_audit": _REAL,  # audit log
     "pending_battle": _REAL,  # battles in flight: expiry is an infrastructure TTL
     "tutorial_state": None,  # no times
+    "daily_login_month": None,  # the player's game-calendar month (a "YYYY-MM" string, game time already)
     "map_chest_repair": None,  # account ids only
     "lta_state": None,  # keyed by round index
     "passport_state": None,  # keyed by run number

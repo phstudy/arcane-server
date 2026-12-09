@@ -21,6 +21,7 @@ import json
 import weakref
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from calendar import monthrange
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from typing import TYPE_CHECKING, Any
@@ -441,7 +442,7 @@ def login_calendars_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
 
     for s in lc.sales_between(lo, hi):
         rewards = [(int(r["itemId"]), int(r.get("count", 0))) for r in lc._rewards(game.gamedata, s.calendar)]
-        yield from _pairs("login_calendars", rewards, s.begin, s.end, 1, (), "calendar")
+        yield from _pairs("login_calendars", rewards, s.begin, s.end, s.calendar.limit, (), "calendar")
 
 
 def stamps_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
@@ -687,11 +688,19 @@ def lifetime_quests_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
 
 
 def daily_login_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
-    """The monthly daily-login calendar (home.py): reward n on the n-th login of a game month."""
+    """The monthly daily-login calendars (home.py): reward n on the n-th login of a game month, each month its own
+    calendar (the one for a player without its outfit, and the owners' one)."""
     from arcane_server.handlers import home
 
-    months = max(1, (hi - lo) // (30 * DAY) + 1)
-    yield from _pairs("daily_login", ((r.item_id, r.count) for r in home.login_calendar().rewards), lo, hi, months)
+    d = datetime.fromtimestamp(lo, UTC).date().replace(day=1)
+    while (begin := int(datetime(d.year, d.month, 1, tzinfo=UTC).timestamp())) < hi:
+        d0, d = d, (d + timedelta(days=32)).replace(day=1)
+        end = int(datetime(d.year, d.month, 1, tzinfo=UTC).timestamp())
+        year, month = d0.year, d0.month
+        key = home.month_calendar(year, month)
+        for k in filter(None, (key, home.outfit_alternative(key))):
+            cal = home.login_calendar(k, monthrange(year, month)[1])
+            yield from _pairs("daily_login", ((r.item_id, r.count) for r in cal.rewards), max(lo, begin), min(hi, end))
 
 
 def streak_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:

@@ -23,6 +23,7 @@ import enum
 import functools
 import re
 from collections.abc import Callable
+from datetime import date, timedelta
 
 from google.protobuf.descriptor import Descriptor, FieldDescriptor
 from google.protobuf.message import Message
@@ -93,7 +94,7 @@ FIELDS: dict[str, Kind] = {
     "UpdatePlayerTimeSettingsResponse.time_settings_changed_count": N,
     "UpdatePlayerTimeSettingsResponse.koth_payout_timestamp": T,
     "GenerateBonusEnergyResponse.bonus_generate_end_timestamp": T,
-    "CalendarDate.day": N,  # a date of the game calendar
+    "CalendarDate.day": N,  # a date of the game calendar (stored ones move with the conversion: _store)
     "CalendarDate.month": N,
     "CalendarDate.year": N,
     "DailyLoginStatus.days_claimed_this_month": N,
@@ -434,13 +435,30 @@ def from_client(msg: Message) -> None:
 
 def store_to_real(msg: Message) -> None:
     """Stored game state (a pb.Player, a pb.Club) to real time, in place: exports carry real time."""
-    _walk(msg, _ts_out, lambda v: v)
+    _store(msg, _ts_out)
 
 
 def store_to_game(msg: Message) -> None:
     """Stored state written in real time (imports, archived snapshots, databases from before game time) to game
     time, in place. Durations are not stored."""
-    _walk(msg, _ts_in, lambda v: v)
+    _store(msg, _ts_in)
+
+
+def _store(msg: Message, ts: Callable[[int], int]) -> None:
+    """The timestamps converted, and a player's calendar date (Player.current_calendar_date, NOT_TIME on the wire:
+    already the game calendar's) moved with them: the stored day's noon converted lands on the converted date, which
+    is the date moved by the conversion's offset rounded to whole days (time_basis.iso_day's rule, no time zone
+    needed). Left as it was, a converted day_end_timestamp can fall inside the current day, no daily reset rewrites
+    the date, and the client titles the login calendar with the other calendar's month."""
+    days = 0
+    if isinstance(msg, pb.Player) and msg.current_calendar_date.year and EARLIEST <= msg.day_end_timestamp < SENTINEL:
+        noon = int(msg.day_end_timestamp) - 43200
+        days = round((ts(noon) - noon) / 86400)
+    _walk(msg, ts, lambda v: v)
+    if days:
+        d = msg.current_calendar_date
+        new = date(int(d.year), int(d.month), int(d.day)) + timedelta(days=days)
+        msg.current_calendar_date.CopyFrom(pb.CalendarDate(year=new.year, month=new.month, day=new.day))
 
 
 def payload_to_client(msg_type: type[Message], payload: bytes) -> bytes:

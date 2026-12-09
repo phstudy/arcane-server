@@ -19,14 +19,17 @@ Contracts with other areas (looked up at call time, so each area stays independe
 
 from __future__ import annotations
 
+import sqlite3
+from calendar import monthrange
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from functools import cache
 from typing import Awaitable, Callable
 
 from google.protobuf.message import Message
 
 from arcane_server import content_data, clock, live_content
-from arcane_server.inventory import grant_item
+from arcane_server.inventory import grant_item, item_count
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import REGISTRY, RpcError, Session, rpc
 from arcane_server.rpc_catalog import CATALOG
@@ -83,15 +86,99 @@ STANDARD_TOWER_ID = events_mod.STANDARD_TOWER_ID
 
 
 # --- monthly daily-login calendar -------------------------------------------------------------
-# One claim per day; the n-th claim of a calendar month grants calendar reward n. Rewards are the
-# November 2020 calendar of the server content (home/daily_login_calendar.json), reused every month.
+# One claim per day; the n-th claim of a calendar month grants that month's calendar reward n. The calendars are the
+# original's, each named for its theme (content/home/monthly_login_calendars.json "calendars"); GENERAL is the
+# November 2020 one (content/home/daily_login_calendar.json). Every year each month serves one of the calendars of its
+# month ("months", one a year in turn; a month without one: GENERAL), fitted to the month's length (`_fit`; the client
+# draws one cell per reward). An outfit calendar (its last day is the outfit's tokens) is served only to a player who
+# does not own that outfit yet; an owner gets "if_outfit_owned"'s calendar instead. The client asks for the calendar
+# every time its popup opens (get_daily_login) and titles it with the player's month.
 
 LOGIN_CALENDAR_ID = 807740430305654
+GENERAL = "general"
+GOLD, LOYALTY_COIN = 13, 6490301028561825
 
 
 @cache
-def _calendar_bytes() -> bytes:
-    return content_data.message("home/daily_login_calendar.json", "calendar", pb.DailyLogin).SerializeToString()
+def _calendar_doc() -> dict:
+    return content_data.doc("home/monthly_login_calendars.json")
+
+
+@cache
+def _calendar_bytes() -> dict[str, bytes]:
+    out = {k: content_data.parse(c, pb.DailyLogin).SerializeToString() for k, c in _calendar_doc()["calendars"].items()}
+    out[GENERAL] = content_data.message("home/daily_login_calendar.json", "calendar", pb.DailyLogin).SerializeToString()
+    return out
+
+
+def calendar_keys() -> frozenset[str]:
+    """Every calendar a month can serve ("YYYY-MM": the month it ran)."""
+    return frozenset(_calendar_bytes())
+
+
+def month_calendar(year: int, month: int) -> str:
+    """The calendar `month` of `year` serves to a player without its outfit."""
+    keys = _calendar_doc()["months"].get(str(month))
+    return keys[year % len(keys)] if keys else GENERAL  # a month with two: the first in even years
+
+
+def outfit_alternative(key: str) -> str | None:
+    """The calendar an owner of `key`'s outfit gets instead, None for a calendar without an outfit."""
+    return _calendar_doc()["if_outfit_owned"].get(key)
+
+
+def outfit_token(key: str) -> tuple[int, int]:
+    """(outfit token, tokens the calendar gives: the unlock amount) of an outfit calendar."""
+    rewards = pb.DailyLogin.FromString(_calendar_bytes()[key]).rewards
+    token = rewards[-1].item_id
+    return token, sum(r.count for r in rewards if r.item_id == token)
+
+
+def owns_outfit(player: pb.Player, key: str) -> bool:
+    token, unlock = outfit_token(key)
+    return item_count(player, token) >= unlock
+
+
+def _fit(rewards: list[pb.ItemCount], days: int) -> list[pb.ItemCount]:
+    """A calendar for a month of `days` days. The original's 31-day months add a Loyalty Coin before the last day
+    (2022-03: day 29 gold 15,000, day 30 Loyalty Coin, day 31 the last reward); a shorter month keeps the last four
+    days (the last token, the 30 gems, gold 15,000, the last reward) and drops the days before them (no February
+    calendar is in any source: an estimate)."""
+    if len(rewards) < days:
+        return rewards[:-1] + [pb.ItemCount(item_id=LOYALTY_COIN, count=1)] * (days - len(rewards)) + rewards[-1:]
+    if len(rewards) > days:
+        return rewards[:days - 4] + rewards[-4:]
+    return rewards
+
+
+def login_calendar(key: str, days: int | None = None) -> pb.DailyLogin:
+    """The calendar `key` as served (fitted to a month of `days` days when given)."""
+    cal = pb.DailyLogin.FromString(_calendar_bytes()[key])
+    if days is not None:
+        fitted = _fit(list(cal.rewards), days)
+        del cal.rewards[:]
+        cal.rewards.extend(fitted)
+    cal.vip_multiplier = VIP_LOGIN_MULTIPLIER
+    cal.can_claim_rva_bonus = True
+    cal.rva_multiplier = RVA_LOGIN_MULTIPLIER
+    return cal
+
+
+def calendar_mail(key: str) -> tuple[str, str] | None:
+    """(subject key, body key) of the inbox mail announcing calendar `key` all its month, None without one."""
+    keys = _calendar_doc()["mail"].get(key)
+    return (keys[0], keys[1]) if keys else None
+
+
+def calendar_mails() -> list[tuple[str, str]]:
+    return [(k[0], k[1]) for k in _calendar_doc()["mail"].values()]
+
+
+def calendar_key_for(player: pb.Player | None, year: int, month: int) -> str:
+    """The calendar `player` gets in `month` of `year` (None: the one for a player without its outfit)."""
+    key = month_calendar(year, month)
+    alt = outfit_alternative(key)
+    return alt if alt and player is not None and owns_outfit(player, key) else key
 
 
 # Since 2023-10-04 the VIP card triples the Login Calendar rewards (in 2020 it doubled them).
@@ -104,17 +191,55 @@ VIP_LOGIN_MULTIPLIER = 3
 RVA_LOGIN_MULTIPLIER = 2
 
 
-def login_calendar() -> pb.DailyLogin:
-    cal = pb.DailyLogin.FromString(_calendar_bytes())
-    cal.vip_multiplier = VIP_LOGIN_MULTIPLIER
-    cal.can_claim_rva_bonus = True
-    cal.rva_multiplier = RVA_LOGIN_MULTIPLIER
-    return cal
-
-
-def _month(ts: int) -> tuple[int, int]:
+def game_month(ts: int) -> tuple[int, int]:
+    """(year, month) of the game month `ts` falls in (the requesting player's timezone)."""
     local = local_day(ts, current_timezone())[2]
     return local.year, local.month
+
+
+def month_window(ts: int) -> tuple[int, int]:
+    """(begin, end exclusive) of the game month `ts` falls in (the requesting player's timezone)."""
+    local = local_day(ts, current_timezone())[2]
+    first = local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    nxt = (first + timedelta(days=32)).replace(day=1)
+    return int(first.timestamp()), int(datetime(nxt.year, nxt.month, 1, tzinfo=first.tzinfo).timestamp())
+
+
+def month_days(ts: int) -> int:
+    """Days of the game month `ts` falls in: the slots of its calendar."""
+    return monthrange(*game_month(ts))[1]
+
+
+_SCHEMA = "CREATE TABLE IF NOT EXISTS daily_login_month (public_id TEXT PRIMARY KEY, month TEXT NOT NULL, key TEXT NOT NULL)"
+_READY: dict[int, sqlite3.Connection] = {}
+
+
+def _conn(game: g.Game) -> sqlite3.Connection:
+    conn = game.db.conn
+    if _READY.get(id(conn)) is not conn:
+        conn.execute(_SCHEMA)
+        _READY[id(conn)] = conn
+    return conn
+
+
+def calendar_key_at(session: Session, ts: int) -> str:
+    """The calendar the player gets in the game month `ts` falls in: chosen the first time it is asked for in that
+    month and kept all month (an outfit bought mid-month does not swap the calendar under the days claimed)."""
+    year, month = game_month(ts)
+    tag = f"{year:04d}-{month:02d}"
+    conn = _conn(session.game)
+    row = conn.execute("SELECT month, key FROM daily_login_month WHERE public_id=?", (session.public_id,)).fetchone()
+    if row and row[0] == tag and row[1] in calendar_keys():
+        return row[1]
+    key = calendar_key_for(session.player, year, month)
+    conn.execute("INSERT INTO daily_login_month(public_id, month, key) VALUES (?,?,?) ON CONFLICT(public_id) DO "
+                 "UPDATE SET month=excluded.month, key=excluded.key", (session.public_id, tag, key))
+    return key
+
+
+def calendar_at(session: Session, ts: int) -> pb.DailyLogin:
+    """The player's calendar of the game month `ts` falls in (the requesting player's timezone)."""
+    return login_calendar(calendar_key_at(session, ts), month_days(ts))
 
 
 def roll_daily_login(player: pb.Player, now: int) -> None:
@@ -124,20 +249,16 @@ def roll_daily_login(player: pb.Player, now: int) -> None:
     today's flags; a new month restarts the calendar. `starting_day_today` is the 1-based calendar day
     today's claim is (or was) for.
 
-    Once every slot is claimed (the 31st of a month: the calendar has 30) today counts as claimed, bonus included,
-    on the last slot: the game opens the calendar on every HOME and badges it while today is not claimed, and there
-    was nothing left to claim.
+    Every calendar has a slot for each day of its month (`_fit`), so a player can always claim today's (the 31st
+    of a 30-slot calendar was unclaimable and popped up on every HOME).
     """
     st = player.daily_login_status
     last = st.today_bonus_eligibility_timestamp
-    if last and _month(last) != _month(now):
+    if last and game_month(last) != game_month(now):
         st.days_claimed_this_month = 0
     if st.today_claimed and day_start(last) != day_start(now):
         st.today_claimed = False
         st.today_bonus_granted = False
-    if not st.today_claimed and st.days_claimed_this_month >= len(login_calendar().rewards):
-        st.today_claimed = st.today_bonus_granted = True
-        st.starting_day_today = st.days_claimed_this_month
     if not st.today_claimed:
         st.starting_day_today = st.days_claimed_this_month + 1
     st.definition_id = LOGIN_CALENDAR_ID
@@ -473,9 +594,10 @@ async def refresh_tower(session: Session, req: pb.RefreshTowerRequest) -> pb.Ref
 
 @rpc("get_daily_login", pb.GetDailyLoginRequest)
 async def get_daily_login(session: Session, req: pb.GetDailyLoginRequest) -> pb.GetDailyLoginResponse:
-    roll_daily_login(session.player, _now())
+    now = _now()
+    roll_daily_login(session.player, now)
     session.save()
-    return pb.GetDailyLoginResponse(data=login_calendar())
+    return pb.GetDailyLoginResponse(data=calendar_at(session, now))
 
 
 @rpc("claim_daily_login", pb.ClaimDailyLoginRequest)
@@ -486,7 +608,7 @@ async def claim_daily_login(session: Session, req: pb.ClaimDailyLoginRequest) ->
     st = player.daily_login_status
     if st.today_claimed:
         raise RpcError(pb.BAD_REQUEST, "daily login already claimed today")
-    rewards = login_calendar().rewards
+    rewards = calendar_at(session, now).rewards
     if st.days_claimed_this_month >= len(rewards):
         raise RpcError(pb.BAD_REQUEST, "daily login calendar finished for this month")
     delta = _delta([rewards[st.days_claimed_this_month]], session)
@@ -508,7 +630,7 @@ def buyable_expired_login_day(player: pb.Player, now: int) -> int:
     st = player.daily_login_status
     day = int(st.days_claimed_this_month) + 1
     today = local_day(now, current_timezone())[2].day
-    return day if day != st.starting_day_today and day <= min(today, len(login_calendar().rewards)) else 0
+    return day if day != st.starting_day_today and day <= min(today, month_days(now)) else 0
 
 
 @rpc("buy_expired_daily_login", pb.BuyExpiredDailyLoginRequest)
@@ -521,7 +643,7 @@ async def buy_expired_daily_login(session: Session, req: pb.BuyExpiredDailyLogin
     st = player.daily_login_status
     if not buyable_expired_login_day(player, now):
         raise RpcError(pb.BAD_REQUEST, "no missed check-in day to buy back")
-    rewards = login_calendar().rewards
+    rewards = calendar_at(session, now).rewards
     if st.days_claimed_this_month >= len(rewards):
         raise RpcError(pb.BAD_REQUEST, "daily login calendar finished for this month")
     cost = session.game.gamedata.single("constants").get("dailyLoginExpiredBuybackCost") or {"itemId": 31, "count": 50}
@@ -548,7 +670,7 @@ async def claim_daily_login_bonus(session: Session, req: pb.ClaimDailyLoginBonus
         raise RpcError(pb.BAD_REQUEST, "claim today's daily login first")
     if st.today_bonus_granted:
         raise RpcError(pb.BAD_REQUEST, "daily login bonus already claimed today")
-    cal = login_calendar()
+    cal = calendar_at(session, now)
     day = st.days_claimed_this_month - 1
     if not 0 <= day < len(cal.rewards):
         raise RpcError(pb.BAD_REQUEST, "no daily login reward to double")

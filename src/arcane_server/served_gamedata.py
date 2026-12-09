@@ -14,6 +14,8 @@ with the server's rewrites applied.
 - Lockable features: the ones game.served_legacy_features names (the club dungeon, Toggles.club_dungeon) get their
   legacy entry (constants.lockableFeaturesLegacy: its unlock rule, name and texts) in the table in force
   (`serve_legacy_features`); the server reads the same (Gamedata.with_legacy_features).
+- Rewards paid as another item (gamedata.REWARD_ITEM_REPLACEMENTS): every ItemCount naming one names its
+  replacement, as the server's gamedata does (`replace_reward_items`).
 - Campaign map chests: every map's rewardAsset is the 3D chest its tile draws (map_chests.serve_tile_chests: a 2D
   store option draws nothing there, so a claimed chest of such a map was missing).
 - Stamp cards: stamps.killSwitch off (handlers/stamps.py `enable_in_gamedata`; the 2024-08 gamedata has the feature
@@ -36,6 +38,7 @@ from typing import TYPE_CHECKING
 
 from arcane_server import battle_script, clock, flatbuf, map_chests, news, smart_ai
 from arcane_server.game import lockable_feature_ids, served_legacy_features
+from arcane_server.gamedata import REWARD_ITEM_REPLACEMENTS
 from arcane_server.handlers import passport, stamps
 from arcane_server.wire_time import Kind
 
@@ -76,6 +79,7 @@ def served_gamedata(game: "Game", base_url: str, version: str | None = None, now
                                              f":clock:{c.anchor_real}:{c.anchor_game}:{c.speed}:news:{base_url}:stamps:on"
                                              f":joinlock:{'off' if lock_off else 'on'}:legacy:{','.join(legacy)}:tilechests:1"
                                              f":script:{battle_script.fixes_version()}"
+                                             f":rewarditems:{sorted(REWARD_ITEM_REPLACEMENTS.items())}"
                                              + (f":ai:{level}" if level != "original" else "")))
     if ver not in cache:
         buf = bytearray(cat.gamedata)  # the original .bin
@@ -86,6 +90,7 @@ def served_gamedata(game: "Game", base_url: str, version: str | None = None, now
             zero_join_lock(buf)
         serve_legacy_features(buf, frozenset(legacy))
         map_chests.serve_tile_chests(buf)
+        replace_reward_items(buf)
         if level == "original":
             battle_script.serve_fixed_script(buf)
         else:
@@ -287,6 +292,12 @@ def _scaled(v: int | float) -> int | float:
 
 def _real(v: int) -> int:
     return clock.to_real(v) if v > 0 else v
+
+
+def replace_reward_items(buf: bytearray) -> None:
+    """Rewards paid as another item (gamedata.REWARD_ITEM_REPLACEMENTS): the client's rows name what the server pays."""
+    for pos in flatbuf.tables_of(buf, "StaticGamedata", frozenset({"ItemCount"}))["ItemCount"]:
+        flatbuf.map_scalar(buf, pos, "ItemCount", "itemId", lambda v: REWARD_ITEM_REPLACEMENTS.get(v, v))
 
 
 def scale_times(buf: bytearray) -> None:

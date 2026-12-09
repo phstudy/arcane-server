@@ -51,14 +51,17 @@ def by_name(store: pb.StoreResponse, name_key: str) -> pb.StoreItem:
 def quiet(monkeypatch, server):
     """Pin the store / inbox / event clocks to an hour without an event that sells (The Path of Peril, Mother Knows
     Best, ...) or a festival's packs on sale, and send no event announcement mail (nearly every story event has some,
-    and two always run; tests/test_event_mail.py covers it): what these tests count must not depend on the day they
-    run."""
+    and two always run; tests/test_event_mail.py covers it) nor dated announcement mail (November's login calendar
+    mail runs all month; tests/test_dated_mail.py covers them): what these tests count must not depend on the day
+    they run."""
     import time
 
-    from arcane_server.handlers import event_mail, festivals
+    from arcane_server.handlers import event_mail, feature_mail, festivals
     from arcane_server.handlers import events as ev
 
     monkeypatch.setattr(event_mail, "MAIL", {})
+    monkeypatch.setattr(feature_mail, "SOURCES",
+                        {k: v for k, v in feature_mail.SOURCES.items() if not v.dated})
     cat = ev.catalog(server.server.app[GAME])
     busy = set(inbox_store._event_groups().values())
     start = int(time.time())

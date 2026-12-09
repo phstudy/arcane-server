@@ -160,6 +160,8 @@ def test_every_player_owned_inventory_item_has_a_source_within_two_years(server)
     category and reason."""
     from sourceless_items import SOURCELESS_ITEMS
 
+    from arcane_server.gamedata import REWARD_ITEM_REPLACEMENTS
+
     game = server.server.app[GAME]
     granted = {g.item for g in _two_years(game)}
     items = {int(i["id"]): i for i in game.gamedata.table("inventoryItem")}
@@ -179,7 +181,7 @@ def test_every_player_owned_inventory_item_has_a_source_within_two_years(server)
 
     missing: dict[int, str] = {}
     for iid, i in items.items():
-        if iid in obtainable:
+        if iid in obtainable or iid in REWARD_ITEM_REPLACEMENTS:  # paid as its replacement, never itself
             continue
         nk = i.get("nameKey", "")
         en = names.get(nk, "")

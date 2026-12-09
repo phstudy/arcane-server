@@ -246,3 +246,32 @@ async def test_7x_client_sees_only_real_timestamps(aiohttp_client, fast_settings
             leaks[name] = found
     assert not leaks
     await c.ws.close()
+
+
+def test_a_converted_account_shows_the_game_calendar_date():
+    """A seed / import / pre-game-time database holds the real calendar date; converted to game time, its
+    day_end_timestamp can fall inside the current game day, and the stored date must still become the game date
+    (the client titles the monthly login calendar with Player.current_calendar_date: a November
+    calendar under a DECEMBER title)."""
+    from arcane_server import game as g
+    from arcane_server import time_basis, wire_time
+    from arcane_server.gamedata import Gamedata
+
+    gd = Gamedata(load_settings().gamedata_json)
+
+    real_now = int(datetime(2026, 12, 9, 10, 0, tzinfo=clock.zone("Asia/Taipei")).timestamp())
+    game_now = int(datetime(2026, 11, 6, 10, 0, tzinfo=clock.zone("Asia/Taipei")).timestamp())
+    p = pb.Player(level=10)
+    g.normalize_player(gd, p, real_now, "Asia/Taipei")  # the seed, written in real time
+    assert (p.current_calendar_date.month, p.current_calendar_date.day) == (12, 9)
+    clock.install(GameClock(real_now, game_now, 1))
+    try:
+        time_basis.player_to_game(p)
+        g.normalize_player(gd, p, game_now, "Asia/Taipei")
+        d = p.current_calendar_date
+        assert (d.year, d.month, d.day) == (2026, 11, 6)
+        assert p.day_end_timestamp == clock.local_day(game_now, "Asia/Taipei")[1]
+        wire_time.store_to_real(p)  # an export: back to the real calendar
+        assert (p.current_calendar_date.month, p.current_calendar_date.day) == (12, 9)
+    finally:
+        clock.install(GameClock(5, 5, 1))

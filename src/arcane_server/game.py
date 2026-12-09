@@ -708,7 +708,6 @@ def normalize_player(gd: Gamedata, p: pb.Player, now: int, tz: str | None = None
     if p.day_end_timestamp <= now or p.day_end_timestamp > day_end + 86400:
         rolled = True
         roll_time_settings_period(gd, p, int(p.day_end_timestamp) - 1, now)
-        prev = p.current_calendar_date
         p.day_end_timestamp = day_end
         p.current_calendar_date.CopyFrom(pb.CalendarDate(year=local.year, month=local.month, day=local.day))
         _reset_energy_daily(gd, p, day_start)
@@ -718,9 +717,7 @@ def normalize_player(gd: Gamedata, p: pb.Player, now: int, tz: str | None = None
             p.pvp_score.daily_battle_reset_time = day_end
         dls = p.daily_login_status
         dls.today_claimed = False
-        dls.today_bonus_granted = False
-        if (prev.year, prev.month) != (local.year, local.month):
-            dls.days_claimed_this_month = 0
+        dls.today_bonus_granted = False  # a new month restarts the calendar: handlers/home.roll_daily_login
         if p.koth_payout_timestamp and p.koth_payout_timestamp <= now:
             p.koth_payout_timestamp = next_koth_payout(gd, now, tz, p.koth_payout_custom_time_offset)
     if p.level == 0:

@@ -12,7 +12,7 @@ from arcane_server.handlers import leaderboards
 from arcane_server.handlers import passport as P
 from arcane_server.inventory import grant_item, item_count
 from arcane_server.proto import serverproto_pb2 as pb
-from arcane_server.served_gamedata import served_gamedata
+from arcane_server.served_gamedata import replace_reward_items, served_gamedata
 
 GRAND = 7495537894870835
 GEMS = 31
@@ -180,11 +180,15 @@ async def test_served_gamedata_has_exactly_one_active_season_and_rotates(client,
     starts = sorted(win[s.id][0] for s in cat.seasons)
     assert starts[0] == slot.begin and all(b > slot.begin for b in starts[1:])
     # only the timestamps changed (and the news URLs: served_gamedata.py, tests/test_news.py; the map chests' rewardAsset
-    # references: map_chests.serve_tile_chests; the battle script's slot: battle_script)
+    # references: map_chests.serve_tile_chests; the battle script's slot: battle_script; rewards paid as another item:
+    # served_gamedata.replace_reward_items)
+    replaced = bytearray(cat.gamedata)
+    replace_reward_items(replaced)
+    item_rewrites = sum(a != b for a, b in zip(cat.gamedata, replaced))
     tile_rewrites = sum(1 for c in g.gamedata.table("campaign") for m in c.get("maps") or []
                         if m.get("rewardAsset") and m["rewardAsset"] not in map_chests.TILE_CHESTS)
     rest = battle_script.without_fixed_script(served.data, cat.gamedata)
-    assert sum(a != b for a, b in zip(cat.gamedata, rest)) <= 8 * len(cat.seasons) + 4 * 16 + 4 * tile_rewrites
+    assert sum(a != b for a, b in zip(cat.gamedata, rest)) <= 8 * len(cat.seasons) + 4 * 16 + 4 * tile_rewrites + item_rewrites
     # next run: new version, the next season active, consistent with the old layout's window for it
     nxt = served_gamedata(g, base, now=slot.end + 1)
     assert nxt.version != served.version
