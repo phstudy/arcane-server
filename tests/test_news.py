@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -196,6 +197,24 @@ async def test_personalized_for_the_one_player_connected_from_that_address(clien
     assert "Unlocks at level 22" in html
 
 
+def test_every_image_has_every_day_s_summoner_challenge(server):
+    """every_image (what the offline build pre-extracts and the server extracts in the background) holds the art of
+    every day's Summoner Challenges over its whole range (each day's item shows its first challenge's art), while the
+    page itself lists only today's and tomorrow's."""
+    from datetime import timedelta
+
+    g = server.app[GAME]
+    first = datetime.fromtimestamp(clock.DEFAULT_EPOCH, UTC).date()
+    last = first + timedelta(days=news.ALL_IMAGES_YEARS * 365 - 1)
+    days = [first + timedelta(days=k) for k in range((last - first).days + 1)]
+    want = {events._daily_event(events.daily_event_ids(d)[0], 0).image for d in days}
+    assert len(want) > 2 and want <= news.every_image(g)
+    with clock.player_timezone("UTC"):
+        daily = [it for it in schedule.page_items(g, NOW) if it.kind == "daily"]
+    today = datetime.fromtimestamp(NOW, UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    assert [it.begin for it in daily] == [int(today.timestamp()), int((today + timedelta(days=1)).timestamp())]
+
+
 def test_every_image_the_schedules_show_has_a_family(server):
     """news_art.FAMILIES is the one list of the client's image slots: every image the page can ever show belongs to
     one whose kinds include the item's kind (an unknown id: find the prefab that shows it, add it there)."""
@@ -247,7 +266,7 @@ def test_display_size_stretches_back_without_growing_a_side():
 async def test_art_has_its_slot_shape(client):
     """Extracted art is the texture stretched back to the shape the client shows it at (its family's display
     size: Unity stored it resized to a power of two), never cropped or padded, and the page's width / height
-    attributes are the file's. The Summoner Challenges coins (1024 x 512 texture, shown 785.9 x 359.6) come out
+    attributes have the file's shape (news_art.layout_size). The Summoner Challenges coins (1024 x 512 texture, shown 785.9 x 359.6) come out
     round, Hero's Duty's Ralph (1024 x 1024, shown 555 x 880) narrow."""
     if not news_art.extractor_available():
         pytest.skip("UnityPy not installed")
@@ -258,8 +277,9 @@ async def test_art_has_its_slot_shape(client):
                      "icons_scheduled_events_passport_bruno/passport_homescreen_bruno",  # 1024 x 1024, 552.96 x 1021
                      "raids_ursula/raid_banner",  # 2048 x 1024, shown 2048 x 880
                      "store_chest_2x_haunted/chest_2x_haunted"):  # 1024 x 1024, shown 650 x 709
-        assert news_art.image(g, image_id) is not None
-        w, h = news_art.size(g, image_id)
+        data = news_art.image(g, image_id)
+        assert data is not None
+        w, h = news_art.image_size(data[:30])
         assert w <= news_art.MAX_WIDTH and h <= news_art.MAX_HEIGHT
         aspect = news_art.FAMILIES[news_art.family(image_id)].aspect
         assert abs(w / aspect - h) <= 1 and abs(h * aspect - w) <= max(1, aspect), (image_id, w, h)  # px rounding
@@ -507,14 +527,11 @@ def test_art_cache_writes_from_several_processes_at_once(tmp_path):
     assert [p.name for p in target.parent.iterdir()] == ["texture.webp"]  # no temporary files left
 
 
-async def test_offline_phone_extracts_news_art_without_unitypy(client, tmp_path, monkeypatch):
+async def test_offline_phone_extracts_news_art_without_unitypy(client, monkeypatch):
     """The Android offline runtime has lz4 + stdlib only (no UnityPy, no Pillow) and no pre-extracted art cache.
     The News page must still render <img> tags and serve valid images for every texture format and bundle version."""
     import builtins
 
-    g = game(client)
-    monkeypatch.setattr(news_art, "art_dir", lambda _s: tmp_path / "news_art")
-    monkeypatch.setattr(news_art, "_SIZES", {})
     monkeypatch.setattr(news_art, "_MISSING", set())
 
     real_import = builtins.__import__
@@ -545,7 +562,7 @@ async def test_offline_phone_extracts_news_art_without_unitypy(client, tmp_path,
         assert resp.status == 200, image_id
         assert resp.headers["Content-Type"].startswith("image/png")
         assert body[:8] == b"\x89PNG\r\n\x1a\n" and len(body) > 500
-        dims = news_art.size(g, image_id)
+        dims = news_art.image_size(body[:30])
         assert dims is not None
         w, h = dims
         aspect = news_art.FAMILIES[news_art.family(image_id)].aspect

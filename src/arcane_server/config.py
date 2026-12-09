@@ -231,6 +231,8 @@ class Settings:
     max_battles: int = 16
     # Startup content checks (startup.py): "stamp" skips them when a validated stamp covers the inputs; "always".
     content_checks: str = "stamp"
+    # Extract the News page's art in the background after startup (news.warm_art); tests turn it off (conftest).
+    news_art_warm: bool = True
     # The built browser client served at /play (its index.html and assets); None: not served.
     web_client_dir: Path | None = None
     # The server-played population (population.py): the seed a new database generates it from; None: a random one;

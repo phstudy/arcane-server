@@ -233,6 +233,7 @@ async def _start_warming(app: web.Application, phases: startup.Phases) -> None:
         phases.done("caches warmed (background)")
 
     app[WARM]["future"] = loop.run_in_executor(None, run)
+    await news.start_warming_art(app, ready(app))  # the News page's art, once RPCs no longer wait for the caches
 
 
 async def ready(app: web.Application) -> None:
@@ -489,6 +490,7 @@ def create_app(settings: Settings, phases: startup.Phases | None = None) -> web.
     app.on_startup.append(lambda a: _start_warming(a, phases))
     app.on_shutdown.append(_announce_maintenance)
     app.on_shutdown.append(_stop_population_adjustment)
+    app.on_shutdown.append(news.stop_warming_art)
     websockets.install(app)  # after the maintenance message: then the players' sockets close
     app.on_cleanup.append(lambda _: _close(db))
     c = clock.current()

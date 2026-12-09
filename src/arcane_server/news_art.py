@@ -2,21 +2,24 @@
 banners, passholder previews, store packs), taken from the content set's asset bundles.
 
 An image id is the client's "<bundle>/<texture>" (the same ids the server sends in its responses). Its file is a
-small WebP under `art_dir(settings)` (var/cache/news_art/<client>/v<ART_VERSION>/<bundle>/<texture>.webp; var/cache
-is a cache), at the aspect ratio the client shows it at (`FAMILIES`), scaled down, never cropped or padded;
-`size` reads its pixel size back for the page's width / height attributes.
+small image under `art_dir(settings)` (cache/news_art/<client>/v<ART_VERSION>/<bundle>/<texture>.webp beside the
+database: regenerable), at the aspect ratio the client shows it at (`FAMILIES`), scaled down, never cropped or padded.
 
 Unity stored the textures resized to power-of-two sizes (1024 x 1024, 2048 x 1024, ...) and the client stretches them
 back through its UI layout: the shape is the layout size of the image that shows them, not the texture's. Every
 image the schedules can show belongs to one family of `FAMILIES` (the one list: client slot, display size, ids);
-`family` fails on an id no family claims (tests/test_news.py runs it over every image the schedules show). Hosted servers extract a texture the first time the page needs it (UnityPy, the `art` extra) and keep the
-file; nothing is extracted at startup. When UnityPy/Pillow are not installed (such as the Android offline build), a
-built-in pure-Python fallback reads the bundle with lz4 and decodes ETC1/ETC2 textures directly to PNG.
+`family` fails on an id no family claims (tests/test_news.py runs it over every image the schedules show). The page
+lays an image out from its family's shape (`layout_size`), so it never waits for a file: the art route extracts an
+image the first time it is asked for (`fetch`), and the server extracts the rest in the background after startup
+(news.warm_art), one image at a time on `EXECUTOR`. Extraction uses UnityPy/Pillow (the `art` extra) when installed;
+without them (such as the Android offline build) a built-in pure-Python fallback reads the bundle with lz4 and
+decodes ETC1/ETC2 textures directly to PNG.
 """
-
 from __future__ import annotations
 
+import asyncio
 import io
+import json
 import logging
 import os
 import re
@@ -25,12 +28,12 @@ import tempfile
 import threading
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from arcane_server import bundle_crc
-from arcane_server.config import VAR_DIR
 
 if TYPE_CHECKING:
     from arcane_server.config import Settings
@@ -47,6 +50,10 @@ QUALITY = 70
 _SAFE = re.compile(r"^[A-Za-z0-9_.-]+$")
 _LOCK = threading.Lock()  # one extraction at a time (a bundle is loaded whole)
 _MISSING: set[tuple[str, str]] = set()  # (client, image id) not extractable: don't retry per request
+# Every extraction of a running server, one at a time: the art route's and the background warmer's share one queue,
+# so a viewer's image waits for at most the image being extracted, and no other executor thread waits on _LOCK.
+EXECUTOR = ThreadPoolExecutor(1, thread_name_prefix="news-art")
+WARMED = ".warmed.json"  # in art_dir: the inputs (news.warm_key) whose every image the warmer went through
 
 
 @dataclass(frozen=True)
@@ -133,8 +140,18 @@ def display_size(
     return max(1, round(w * k)), max(1, round(h * k))
 
 
+def layout_size(image_id: str) -> tuple[int, int]:
+    """Pixel size the page lays an image out at: its family's display shape scaled into MAX_WIDTH x MAX_HEIGHT. The
+    file has that shape too (display_size), so the layout is the same before and after the file exists."""
+    return display_size((4 * MAX_WIDTH, 4 * MAX_HEIGHT), FAMILIES[family(image_id)].aspect)
+
+
 def art_dir(settings: "Settings") -> Path:
-    return VAR_DIR / "cache" / "news_art" / settings.client / f"v{ART_VERSION}"
+    """The cache beside the database, the one place every way of running the server keeps across updates: the phone
+    runs a downloaded server release from a new folder per version (its code folder's var/ starts empty after each
+    update) but keeps the database where the app put it (ARCANE_DB); a hosted server and the desktop program keep the
+    database in var/ (or ARCANE_VAR_DIR), so the cache stays in their var/cache."""
+    return settings.db_path.parent / "cache" / "news_art" / settings.client / f"v{ART_VERSION}"
 
 
 def split(image_id: str) -> tuple[str, str] | None:
@@ -204,6 +221,35 @@ def image(game: "Game", image_id: str) -> bytes | None:
                 return None
             store(p, data)
     return p.read_bytes()
+
+
+async def fetch(game: "Game", image_id: str) -> bytes | None:
+    """`image` on EXECUTOR (an extraction takes up to a second, several on a phone): off the event loop."""
+    return await asyncio.get_running_loop().run_in_executor(EXECUTOR, image, game, image_id)
+
+
+def warmed(settings: "Settings", key: str) -> bool:
+    """The warmer already went through every image for these inputs (news.warm_key)."""
+    try:
+        return key in json.loads((art_dir(settings) / WARMED).read_text(encoding="utf-8")).get("keys", [])
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+WARMED_KEYS_KEPT = 8  # inputs remembered (game speeds / server versions sharing one cache)
+
+
+def mark_warmed(settings: "Settings", key: str) -> None:
+    p = art_dir(settings) / WARMED
+    try:
+        keys = json.loads(p.read_text(encoding="utf-8")).get("keys", [])
+    except (OSError, ValueError, AttributeError):
+        keys = []
+    keys = [k for k in keys if k != key] + [key]
+    try:
+        store(p, json.dumps({"keys": keys[-WARMED_KEYS_KEPT:]}).encode())
+    except OSError as e:  # a read-only cache: fine, the next start goes through the images again (finding the files)
+        log.warning("news art: cannot write %s: %s", p, e)
 
 
 def store(p: Path, data: bytes) -> None:
@@ -541,24 +587,8 @@ def content_type(data: bytes) -> str:
     return "image/png" if data.startswith(_PNG_SIG) else "image/webp"
 
 
-_SIZES: dict[Path, tuple[int, int]] = {}
-
-
-def size(game: "Game", image_id: str) -> tuple[int, int] | None:
-    """(width, height) in pixels of an extracted image (read from its WebP or PNG header), None if it has no file yet."""
-    p = path_of(game.settings, image_id)
-    if p is None or not p.is_file() or not game.settings.toggles.serve_client_files:
-        return None
-    if p not in _SIZES:
-        dims = image_size(p.read_bytes()[:30])
-        if dims is None:
-            return None
-        _SIZES[p] = dims
-    return _SIZES[p]
-
-
 def image_size(head: bytes) -> tuple[int, int] | None:
-    """Pixel size from a cached WebP or PNG file's first 30 bytes."""
+    """Pixel size from a cached WebP or PNG file's first 30 bytes (tests check the files' shape with it)."""
     if len(head) >= 24 and head[:8] == _PNG_SIG and head[12:16] == b"IHDR":
         return struct.unpack_from(">II", head, 16)
     return webp_size(head)

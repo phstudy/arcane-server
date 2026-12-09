@@ -60,6 +60,7 @@ class Kind:
     feature: str  # gamedata lockableFeatures feature that gates it
     category: str  # CATEGORIES: the news page tab it is listed in
     link: str = ""  # the client's DeepLinkLocation (name) a running item opens; "": not a link (Item.link_sub: where)
+    shown_days: int = 0  # the news page lists it only for this many player days from today (page_items); 0: all
 
 
 KINDS: dict[str, Kind] = {
@@ -67,7 +68,7 @@ KINDS: dict[str, Kind] = {
     "trial": Kind("SCHEDULED_EVENTS", "events", "ScheduledEvents"),
     "tower": Kind("TOWER", "events", "ScheduledEvents"),
     "contest": Kind("LEADERBOARD_CHALLENGE", "events", "ScheduledEvents"),
-    "daily": Kind("DAILY_EVENTS", "events", "DailyEvents"),
+    "daily": Kind("DAILY_EVENTS", "events", "DailyEvents", shown_days=2),  # today's and tomorrow's
     "permanent_event": Kind("SCHEDULED_EVENTS", "events", "ScheduledEvents"),
     "showdown": Kind("LIMITED_TIME_ARENA", "pvp", "ScheduledEvents"),
     "pvp": Kind("PVP", "pvp", "Pvp"),
@@ -150,11 +151,13 @@ def permanent_events_source(game: "Game", lo: int, hi: int) -> list[Item]:
 
 
 def daily_source(game: "Game", lo: int, hi: int) -> list[Item]:
-    """Summoner Challenges of today and tomorrow (the player's game day, like the client's daily reset)."""
+    """Summoner Challenges of every player game day in [lo, hi) (the player's day, like the client's daily reset; the
+    page lists today's and tomorrow's: KINDS shown_days)."""
     from arcane_server.handlers import events
 
+    tz = clock.current_timezone()
     days: dict[int, list] = {}
-    for e in events.daily_events(lo, days=2):
+    for e in events.daily_events(lo, days=(local_date(hi - 1, tz) - local_date(lo, tz)).days + 1):
         days.setdefault(e.begin_timestamp, []).append(e)
     return [Item("daily", f"daily:{b}", "HOME_DAILY_EVENTS", b, evs[0].end_timestamp + 1,
                  parts=tuple(e.name for e in evs), image=evs[0].image)
@@ -401,6 +404,22 @@ SOURCES: dict[str, Source] = {
 def horizon_end(now: int, game_seconds: int = HORIZON) -> int:
     """The end of what the news page lists: `game_seconds` after `now`."""
     return now + game_seconds
+
+
+def page_items(game: "Game", now: int) -> list[Item]:
+    """What the news page lists at game time `now`: the items of [now, horizon_end(now)), a kind with shown_days only
+    those starting within that many player days from today (the player's timezone, clock.current_timezone)."""
+    tz = clock.current_timezone()
+    today = local_date(now, tz)
+
+    def listed(it: Item) -> bool:
+        n = KINDS[it.kind].shown_days
+        if not n:
+            return True
+        d = today + timedelta(days=n)
+        return it.begin < int(datetime(d.year, d.month, d.day, tzinfo=clock.zone(tz)).timestamp())
+
+    return [it for it in items(game, now, horizon_end(now)) if listed(it)]
 
 
 def items(game: "Game", lo: int, hi: int) -> list[Item]:

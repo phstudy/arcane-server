@@ -246,8 +246,8 @@ address and the page answers loopback host names only.
 | `ARCANE_DATA_DIR` | `data/` | client data (`content/<release>/`) |
 | `ARCANE_POPULATION_SEED` | random | the seed a new database generates its server-played clubs and players from; `off`: none |
 | `ARCANE_CLIENT` | `v29` | the client release (`content/clients/<release>.json`) |
-| `ARCANE_DB` | `var/arcane.sqlite3` | the database |
-| `ARCANE_VAR_DIR` | `var/` | what the servers write: the database (unless `ARCANE_DB`), the battle host, the battle secret, caches |
+| `ARCANE_DB` | `var/arcane.sqlite3` | the database; the News page's image cache is kept beside it (`cache/news_art/`) |
+| `ARCANE_VAR_DIR` | `var/` | what the servers write: the database (unless `ARCANE_DB`), the battle host, the battle secret |
 | `ARCANE_PROFILE` | `single` | `single` or `multiplayer`: the defaults of the toggles below |
 | `ARCANE_PUBLIC_BASE_URL` | from the request | the address clients reach the server at |
 | `ARCANE_CLIENT_PACKAGE` | from the release | the app the News page's links open |

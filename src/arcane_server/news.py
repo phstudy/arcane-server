@@ -24,13 +24,14 @@ the phone itself). The browser's time zone comes from the page's own script (?tz
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import html
 import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Awaitable, Iterable
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from functools import cache
@@ -47,6 +48,7 @@ from arcane_server.content import ClientRelease
 from arcane_server.schedule import Item
 
 if TYPE_CHECKING:
+    from arcane_server.config import Settings
     from arcane_server.game import Game
     from arcane_server.proto import serverproto_pb2 as pb
 
@@ -56,6 +58,7 @@ PATH = "/news"
 ART_PATH = f"{PATH}/art"
 FALLBACK_RELOAD_S = 600  # the page also reloads this often (a schedule change the item list did not foresee)
 MAX_RELOAD_S = 6 * 3600
+ART_WARMER = web.AppKey("news_art_warmer", asyncio.Task)  # warm_art, from startup on
 
 
 def page_url(base_url: str, language: str = "") -> str:
@@ -221,8 +224,8 @@ def _to_real(it: Item) -> Item:
 
 
 def page_images(game: "Game", now: int) -> set[str]:
-    """Image ids the page at game time `now` shows (the handler extracts missing ones off the event loop first)."""
-    return {it.image for it in schedule.items(game, now, schedule.horizon_end(now)) if it.image}
+    """Image ids the page at game time `now` shows (the background warmer extracts these first)."""
+    return {it.image for it in schedule.page_items(game, now) if it.image}
 
 
 def build(game: "Game", language: str, now: int, tz: str | None, player_id: str | None) -> dict[str, Any]:
@@ -232,7 +235,7 @@ def build(game: "Game", language: str, now: int, tz: str | None, player_id: str 
     t = Texts(game, language)
     player = game.peek_player(player_id) if player_id else None
     with clock.player_timezone(tz):
-        game_items = schedule.items(game, now, schedule.horizon_end(now))
+        game_items = schedule.page_items(game, now)
         items = [_to_real(it) for it in game_items]
         rules = how_it_works(game, [it for it in items if not it.permanent], now, tz, t)
     now = clock.to_real(now)
@@ -286,13 +289,14 @@ def deep_link(package: str, it: Item) -> str:
 
 def _view(game: "Game", it: Item, t: Texts, now: int, tz: str | None, player: "pb.Player | None") -> dict[str, Any]:
     names = game.gamedata.by_id("inventoryItem")
-    size = news_art.size(game, it.image) if it.image else None
+    shown = bool(it.image) and news_art.available(game, it.image)  # its file, or the art route can extract it
+    size = news_art.layout_size(it.image) if shown else None
     v = {"item": it, "kind": t(it.kind), "name": t.loc(it.name) or t(it.kind), "desc": t.loc(it.desc),
          "begin": it.begin, "end": it.end, "badge": it.badge,
          "when": "" if it.permanent else f"{_fmt_time(it.begin, tz, t)} – {_fmt_time(it.end, tz, t)}",
          "parts": [p for p in dict.fromkeys(t.loc(k) for k in it.parts) if p and p != t.loc(it.name)],
          "rewards": [x for x in dict.fromkeys(t.loc(names.get(i, {}).get("nameKey", "")) for i in it.rewards) if x],
-         "image": f"{ART_PATH}/{it.image}.webp" if size else "", "size": size, "locked": 0, "progress": None,
+         "image": f"{ART_PATH}/{it.image}.webp" if shown else "", "size": size, "locked": 0, "progress": None,
          "link": ""}
     if player is not None:
         level = unlock_level(game, it)
@@ -398,12 +402,13 @@ def render(page: dict[str, Any]) -> str:
 
 
 def _img(v: dict[str, Any], cls: str = "") -> str:
-    """The item's art at the shape the client shows it at (news_art): width / height attributes from the file (no
-    layout shift)."""
+    """The item's art at the shape the client shows it at (news_art.layout_size: no layout shift, whether or not its
+    file is extracted yet); an image the art route cannot deliver removes itself instead of leaving an empty box."""
     if not v["image"]:
         return ""
-    wh = f' width="{v["size"][0]}" height="{v["size"][1]}"' if v["size"] else ""
-    return f'<img class="{cls}" src="{_e(v["image"])}"{wh} alt="" loading="lazy">'
+    w, h = v["size"]
+    return (f'<img class="{cls}" src="{_e(v["image"])}" width="{w}" height="{h}" alt="" loading="lazy" '
+            'onerror="this.remove()">')
 
 
 def _wide(v: dict[str, Any]) -> bool:
@@ -570,9 +575,6 @@ async def page(request: web.Request) -> web.Response:
     now = clock.now()
     pid = viewer(game, request.remote)
     tz = _zone(request.query.get("tz")) or (game.timezone(pid) if pid else None)
-    missing = {i for i in page_images(game, now) if news_art.size(game, i) is None and news_art.available(game, i)}
-    if missing:  # first view of new art on a hosted server: extract it (seconds) off the event loop
-        await asyncio.get_running_loop().run_in_executor(None, news_art.prebuild, game, missing)
     data = build(game, loc_language(lang), now, tz, pid)
     resp = web.Response(text=render(data), content_type="text/html", charset="utf-8")
     _headers(resp, data["last_modified"])
@@ -601,8 +603,7 @@ async def art(request: web.Request) -> web.Response:
     from arcane_server.app import GAME
 
     image_id = f"{request.match_info['bundle']}/{request.match_info['name']}"
-    # extraction (first request only) takes up to a second: off the event loop
-    data = await asyncio.get_running_loop().run_in_executor(None, news_art.image, request.app[GAME], image_id)
+    data = await news_art.fetch(request.app[GAME], image_id)  # extracted on its first request, off the event loop
     if data is None:
         raise web.HTTPNotFound()
     return web.Response(body=data, content_type=news_art.content_type(data), headers={"Cache-Control": "public, max-age=604800"})
@@ -615,15 +616,84 @@ def setup(app: web.Application) -> None:
 
 
 def all_images(game: "Game", lo: int, hi: int) -> set[str]:
-    """Every image id the schedules show over game time [lo, hi) (the offline build pre-extracts them)."""
+    """Every image id the schedules show over game time [lo, hi)."""
     return {it.image for it in schedule.items(game, lo, hi) if it.image}
 
 
 ALL_IMAGES_YEARS = 5  # game calendar covered by every_image: longer than every schedule's cycle (passholder ~3.7 years)
+IMAGE_WINDOW_S = 30 * 86400  # every_image is listed a month of game time at a time (~15 ms each on x86: warm_art)
+
+
+def image_windows() -> list[tuple[int, int]]:
+    """every_image's game time range, ALL_IMAGES_YEARS from the game epoch, in IMAGE_WINDOW_S pieces."""
+    lo, hi = clock.DEFAULT_EPOCH, clock.DEFAULT_EPOCH + ALL_IMAGES_YEARS * 365 * 86400
+    return [(a, min(hi, a + IMAGE_WINDOW_S)) for a in range(lo, hi, IMAGE_WINDOW_S)]
 
 
 def every_image(game: "Game") -> set[str]:
-    """Every image id the page can ever show: the schedules over ALL_IMAGES_YEARS from the game epoch (the offline
-    build pre-extracts them; tests/test_news.py checks each belongs to a news_art family)."""
-    return all_images(game, clock.DEFAULT_EPOCH, clock.DEFAULT_EPOCH + ALL_IMAGES_YEARS * 365 * 86400)
+    """Every image id the page can ever show: the schedules over image_windows (the offline build pre-extracts them,
+    the server extracts them in the background: warm_art; tests/test_news.py checks each belongs to a news_art
+    family)."""
+    return set().union(*(all_images(game, lo, hi) for lo, hi in image_windows()))
+
+
+# --- background extraction ------------------------------------------------------------------------------------------
+
+
+def warm_key(settings: "Settings") -> str:
+    """What decides the set of images the page can show: the code, the client release, the toggles (the content
+    checks' stamp key, startup.stamp_key)."""
+    from arcane_server import startup
+
+    return startup.stamp_key(settings, startup.code_fingerprint())
+
+
+async def warm_art(game: "Game", ready: Awaitable[Any]) -> None:
+    """After `ready` (the startup caches RPCs wait for: nothing competes with them), extract every image the page can
+    show that has no file yet: the page's current ones first, then every_image's (window by window), one at a time on
+    news_art.EXECUTOR (a viewer's image request waits for one image at most). Every step is a short job in a thread
+    and the next one starts only when the event loop gets back here, so a request the loop is busy with competes with
+    one step at most. Nothing to do when the server serves no client files, cannot extract, or already went through
+    them all for these inputs (news_art.warmed)."""
+    await ready
+    s = game.settings
+    if not (s.news_art_warm and s.toggles.serve_client_files and news_art.extractor_available()):
+        return
+    loop = asyncio.get_running_loop()
+    key = await loop.run_in_executor(None, warm_key, s)
+    if news_art.warmed(s, key):
+        return
+    seen: set[str] = set()
+    done = 0
+    steps = [(page_images, (game, clock.now())), *((all_images, (game, lo, hi)) for lo, hi in image_windows())]
+    for listing, args in steps:
+        ids = await loop.run_in_executor(None, listing, *args)
+        for image_id in sorted(ids - seen):
+            p = news_art.path_of(s, image_id)
+            if p is not None and not p.is_file() and news_art.available(game, image_id):
+                await news_art.fetch(game, image_id)
+                done += 1
+        seen |= ids
+    news_art.mark_warmed(s, key)
+    log.info("news art: %d images extracted in the background (%d known)", done, len(seen))
+
+
+async def start_warming_art(app: web.Application, ready: Awaitable[Any]) -> None:
+    from arcane_server.app import GAME
+
+    task = asyncio.create_task(warm_art(app[GAME], ready))
+    task.add_done_callback(_report)
+    app[ART_WARMER] = task
+
+
+def _report(task: asyncio.Task) -> None:
+    if not task.cancelled() and (e := task.exception()) is not None:
+        log.error("news art: background extraction failed", exc_info=e)
+
+
+async def stop_warming_art(app: web.Application) -> None:
+    if (task := app.get(ART_WARMER)) is not None and not task.done():
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 

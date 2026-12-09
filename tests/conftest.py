@@ -384,6 +384,7 @@ def settings(tmp_path):
     # breaks content with a monkeypatch and expects startup to refuse sets "always"; tests/test_startup.py)
     return dataclasses.replace(s, db_path=tmp_path / "test.sqlite3", seed_player=None, game_epoch=None,
                                content_checks="stamp", population_seed=TEST_POPULATION_SEED,
+                               news_art_warm=False,  # no background extraction (tests/test_news_art_warm.py turns it on)
                                # the population stays as generated (tests/test_population_growth.py turns it on);
                                # clients get the original battle script (tests/test_ai_levels.py serves the others)
                                toggles=dataclasses.replace(s.toggles, skip_tutorial=True, population_growth="off",
