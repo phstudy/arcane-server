@@ -1,16 +1,23 @@
-## What's new in 0.13.2
+## What's new in 0.13.3
 
-- News: the page opens at once, also the first time after starting or updating the server; its pictures load
-  in as they are ready, and the server prepares the rest in the background. In the offline app the pictures are
-  kept across server updates.
-- Inbox: more of the original's announcement mails arrive on the original's dates, every year: store ad chests,
-  flash sales and bundles, the October and December login calendar outfits, the Friendly Brawls UNLEASH discounts,
-  limited-time quests, the Gear Tab and the Realm of Infinite Desires raid launch; Fairest in the Land sends its "Evil
-  Queen is now available" mail halfway through and Pirates of the Caribbean its Buccaneer's Chest mail. Most of what
-  these mails announce is not in the game here: only the mail arrives.
+- Daily login: each month has the original's calendar of that month, the same one every year (March, April, May,
+  July, August, September, October and November; the other months keep the usual one). October's and November's
+  give 100 outfit tokens by the end of the month (Classic Mr. Incredible, Stork Robin Hood); a player who already
+  owns that outfit gets another calendar instead. Every day of the month has its own slot (31 in a long month).
+- Login calendars: the original's free outfit calendars come back every year on their original dates (Hades, Merida,
+  Syndrome, Calhoun, Cobra Bubbles, Shark Maui, Merlin and Vacation Genie outfits). The store always sells the paid
+  7-day calendars (Gold, Energy, Ultimate Chest, Gems, Ascension Energy, Inferno Energy, Ability Runes), up to 3 of
+  each a month, one after another. Four free 25-day calendars come once a year: Gems on February 1, Energy on April 1,
+  Ability Runes on May 1 and Ultimate Chest on August 1.
+- Store: the Sulley, Disco Goofy, King of Fools Quasimodo and Mickey / Minnie park outfit bundles have the original's
+  contents.
+- The Mistletokens from the Vacation Genie calendar and its passholder season can now be spent in the winter
+  festival shop.
+- An imported or carried-over account's first daily login calendar was sometimes titled with the real-world month
+  instead of the game month: they now match.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.13.2.
+opens. Hosts: update to 0.13.3.
 
 ## Arcane Play: download and play
 
