@@ -557,6 +557,98 @@ async def test_battle_server_reports_the_contest_tracker(client, cruella_contest
     assert quest.name == "LCA_CRUELLA_DAMAGE_NAME" and quest.current_value == 23456  # no SHORT_NAME in the client
 
 
+# --- The Sensational Six damage contest with Platinum Minnie (S6_DAMAGE_A): Campaigns AND PvP Arena -------------
+
+
+@pytest.fixture
+def s6_contest(monkeypatch, contests):
+    """The Platinum Minnie Sensational Six damage contest is running (contest clock only)."""
+    from arcane_server.handlers import leaderboards as lc
+
+    n = 0
+    while (run := lc.rotating_run(n)).kind.key != "S6_DAMAGE_A":
+        n += 1
+    monkeypatch.setattr(lc, "_now", lambda: run.start + 3600)
+    return run
+
+
+def s6_squad(client) -> tuple[list[int], list[int]]:
+    """Platinum Minnie (x2 damage), Mickey, Donald, Goofy (granted at 7 stars, level 80, T8 if missing) and one
+    character outside the Sensational Six."""
+    from arcane_server.handlers import leaderboards as lc
+    from arcane_server.unit_stats import rules_for
+
+    p = player(client)
+    s6 = [lc.PLATINUM_MINNIE, lc.MICKEY, lc.DONALD, lc.GOOFY]
+    for uid in s6:
+        if not any(u.definition_id == uid for u in p.unit_inventory):
+            p.unit_inventory.append(rules_for(game(client).gamedata).new_unit(uid, rarity=7, level=80, gear_tier=8))
+    units, spells = squad(p)
+    other = next(u for u in units if u not in lc.S6_UNITS)
+    return s6 + [other], spells
+
+
+async def test_s6_contest_tracker_rides_pvp_battles(local_battles, client, s6_contest):
+    """LCA_S6_DAMAGE_A_DETAILED_DESC: 'dealing damage with Sensational Six Characters in Campaigns and PVP Arena'."""
+    units, spells = s6_squad(client)
+    m = await client.call("pvp_find_match", pb.PvpFindMatchRequest(units=units, spells=spells, leader_unit=units[0]),
+                          pb.PvpFindMatchResponse)
+    k = s6_contest.kind
+    bs = bootstrap(m.bootstrap_bytes)
+    assert (k.quest_id, 7224469643797453) in [(t.activity_id, t.tracker_id) for t in bs.players[0].activity_trackers]
+    assert not bs.players[1].activity_trackers
+
+
+async def test_local_pvp_battle_scores_the_s6_contest(local_battles, client, s6_contest):
+    """Local battles report only the winner: the Sensational Six in the attacking squad are credited an estimated
+    total damage (Platinum Minnie x2), scored by the contest's damage ranges."""
+    import random
+
+    from arcane_server.handlers import leaderboards as lc
+
+    units, spells = s6_squad(client)
+    m = await client.call("pvp_find_match", pb.PvpFindMatchRequest(units=units, spells=spells, leader_unit=units[0]),
+                          pb.PvpFindMatchResponse)
+    res = await client.call("multiplayer_battle_result", pb.MultiplayerBattleResultRequest(battle_id=m.battle_id),
+                            pb.MultiplayerBattleResultResponse)
+    inv = {u.definition_id: u for u in player(client).unit_inventory}
+    rng = random.Random(f"{m.battle_id}:S6_DAMAGE_A")
+    total = sum(lc.estimated_hit(inv[u], rng) * lc.PVP_TOTAL_HITS * (2 if u == lc.PLATINUM_MINNIE else 1)
+                for u in lc.S6_UNITS if u in units)  # drawn in the tracker's order
+    want = next(p for lo, p in lc.S6_RANGES if total >= lo)
+    k = s6_contest.kind
+    assert [e.earned_points for e in res.inventory_delta.earned_lc_points if e.challenge_id == k.def_id] == [want]
+    assert lc._load(game(client), client.public_id, s6_contest).score == want
+    quest = next(a for a in player(client).activities if a.definition_id == k.quest_id)
+    assert quest.current_value == total
+    # without a Sensational Six character: nothing
+    units = [u.definition_id for u in player(client).unit_inventory if u.definition_id not in lc.S6_UNITS][:5]
+    m = await client.call("pvp_find_match", pb.PvpFindMatchRequest(units=units, spells=spells, leader_unit=units[0]),
+                          pb.PvpFindMatchResponse)
+    res = await client.call("multiplayer_battle_result", pb.MultiplayerBattleResultRequest(battle_id=m.battle_id),
+                            pb.MultiplayerBattleResultResponse)
+    assert not [e for e in res.inventory_delta.earned_lc_points if e.challenge_id == k.def_id]
+
+
+async def test_battle_server_reports_the_s6_contest_damage(client, s6_contest):
+    """With a battle server, the engine's tracker value (total damage, Platinum Minnie x2) picks the range."""
+    from arcane_server.handlers import leaderboards as lc
+
+    units, spells = s6_squad(client)
+    m = await client.call("pvp_find_match", pb.PvpFindMatchRequest(units=units, spells=spells, leader_unit=units[0]),
+                          pb.PvpFindMatchResponse)
+    k = s6_contest.kind
+    await client.call("multiplayer_battle_end", pb.MultiplayerBattleEndRequest(
+        battle_id=m.battle_id, winning_team_id=0, end_battle_auth_token=report_token(game(client), m.battle_id),
+        activity_results=[pb.MultiplayerBattleActivity(player_account_id=client.public_id, activity_def_id=k.quest_id,
+                                                       tracker_id=k.tracker, activity_value=30000)]),
+        pb.MultiplayerBattleEndResponse)
+    res = await client.call("multiplayer_battle_result", pb.MultiplayerBattleResultRequest(battle_id=m.battle_id),
+                            pb.MultiplayerBattleResultResponse)
+    assert [e.earned_points for e in res.inventory_delta.earned_lc_points if e.challenge_id == k.def_id] == [400]
+    assert lc._load(game(client), client.public_id, s6_contest).score == 400
+
+
 async def _trophy_mail(client, trophy: int) -> list[pb.InboxMessage]:
     inbox = await client.call("get_inbox_messages", pb.InboxMessagesRequest(), pb.InboxMessagesResponse)
     return [m for m in inbox.messages if [a.id for a in m.attachments] == [trophy]]

@@ -873,3 +873,22 @@ async def test_pvp_damage_contests_are_served_with_the_clients_texts(client, clo
         assert df.HasField("global_rewards") and df.HasField("club_rewards")  # every board (their DETAILED_DESC)
     tech = lc.BY_KEY["TECH_DAMAGE"]
     assert tech.damage_units == (lc.WALLE, lc.EVE, lc.GIZMODUCK) and tech.tracker == 4791560487946791
+
+
+def test_s6_contest_characters_are_the_battle_trackers(client):
+    """S6_DAMAGE_A's characters and Platinum Minnie's x2 (the local PvP estimate) are what its battle tracker class in
+    the client's battle script counts: total damage (Kx), the characters it adds (zx), the multiplier (Xx)."""
+    import re
+
+    from arcane_server import raid_kits
+
+    src = raid_kits.script(game(client).gamedata)
+    k = lc.BY_KEY["S6_DAMAGE_A"]
+    cls = re.search(rf"case {k.tracker}:return new ([\w$]+)\(", src).group(1)
+    body = re.search(rf"[,(]{re.escape(cls)}=function\(t\)\{{.*?\}},n\}}\(Fi\)", src).group(0)
+    num = lambda s: int(s, 0)  # noqa: E731
+    assert ".Kx()" in body  # every hit summed, not the best one
+    assert set(k.damage_units) == {num(x) for x in re.findall(r"\.zx\(([0-9a-fx]+)\)", body)}
+    assert k.damage_bonus == {num(u): int(m) for u, m in re.findall(r"\.Xx\(([0-9a-fx]+),(\d+)\)", body)}
+    assert k.damage_bonus == {lc.PLATINUM_MINNIE: 2} and set(lc.S6_UNITS) == set(k.damage_units)
+    assert {"campaign", "inferno", "ascension", "pvp"} <= set(k.modes)

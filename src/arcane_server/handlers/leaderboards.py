@@ -44,7 +44,11 @@ Reconstructed:
   only who won, so there each of the contest's characters in the attacking squad is credited an estimated best
   hit (estimated_hit: offense x crit power x PVP_HIT_FACTOR x a per-battle draw). Points per character scale like
   the team damage contests (DAMAGE_MILESTONE_TOP / 5 per character). The other PvP-only contests (Jack-Jack, plain
-  Sensational Six) and the PvP half of the Platinum Minnie contest are not run (pre-2023).
+  Sensational Six) are not run.
+- The Platinum Minnie Sensational Six contest (S6_DAMAGE_A, 2023-10..2024-04) counts Campaigns and the PvP Arena
+  (its DETAILED_DESC); its tracker sums every hit of the Sensational Six (S6_UNITS), Platinum Minnie's x2. Local PvP
+  battles: each of them in the attacking squad is credited its estimated hit x PVP_TOTAL_HITS (x2 for Platinum
+  Minnie), and the total picks the range (S6_RANGES), like a reported value.
   Friendly brawls and the Sorcerer's Tournament (gold contests) count the opponent's five units on a win.
 - Server-played players fill every board (single-player and multiplayer alike; boards are expected full):
   their score = the contest's TOP score x (power / strongest power)^1.5 x a per-player skill (0.5-1.1) x the
@@ -174,6 +178,7 @@ class Kind:
     inbox_body: str = ""  # rank mail body key with {board} (default LCA_<inbox_key>_INBOXMESSAGE_{board}_BODY)
     milestone_top: int = 0  # points of the last milestone where a source gives it (else scaled from `top`)
     damage_units: tuple[int, ...] = ()  # PvP damage contests: the characters whose hits count (local estimate)
+    damage_bonus: dict[int, int] = field(default_factory=dict)  # their tracker's damage multipliers (Xx)
     start_mail: str = ""  # "<prefix>": the run's start mail <prefix>_SUBJECT / <prefix>_BODY ("" = none, START_MAIL)
 
     @property
@@ -231,6 +236,13 @@ PVP_MODES = frozenset({"pvp"})
 CRUELLA, MALEFICENT = 3035686526246763, 5595621495782876
 WALLE, EVE, GIZMODUCK = 8848720124054131, 5858420042770967, 6122772866382469
 PVP_HIT_FACTOR = 5  # local battles: estimated best hit = offense x crit power x this x a 0.6-1.0 draw (custom)
+PVP_TOTAL_HITS = 4  # local battles: estimated total damage of a character = its estimated best hit x this (custom)
+# The Sensational Six damage contest's tracker (battleScript, tracker 7224469643797453): total damage of these
+# characters, Platinum Minnie's x2.
+MICKEY, MINNIE, DONALD, DAISY, GOOFY, PLUTO = (3266443875899032, 3217439617028435, 1319488816909964,
+                                               3331593180574271, 1428774108615339, 2760323008706986)
+PLATINUM_MICKEY, PLATINUM_MINNIE, PLATINUM_DONALD = 5186985526122718, 2443688765034248, 2212624114714560
+S6_UNITS = (MICKEY, MINNIE, DONALD, DAISY, GOOFY, PLUTO, PLATINUM_MICKEY, PLATINUM_MINNIE, PLATINUM_DONALD)
 
 
 def _pvp_damage(key: str, tracker: int, units: tuple[int, ...], art: str, visual: str, meta: str, portal: str,
@@ -349,8 +361,8 @@ KINDS: tuple[Kind, ...] = (
          "icons_scheduled_events_event_platinum_minnie/platinum_minnie_event_meta",
          "icons_scheduled_events_event_platinum_minnie/event_portal_platinum_minnie",
          point_key="S6_DAMAGE", inbox_key="S6_DAMAGE", text_key="S6_DAMAGE", tracker=7224469643797453,
-         modes=CAMPAIGN_MODES, token_unit=2443688765034248, frames=(3302551246671009, 8959018678312118),
-         start_mail="LCA_S6_PM_DAMAGE_INBOX"),
+         modes=CAMPAIGN_MODES | PVP_MODES, token_unit=PLATINUM_MINNIE, frames=(3302551246671009, 8959018678312118),
+         damage_units=S6_UNITS, damage_bonus={PLATINUM_MINNIE: 2}, start_mail="LCA_S6_PM_DAMAGE_INBOX"),
     _pvp_damage("CRUELLA_DAMAGE", 6290676694293718, (CRUELLA,), "icons_scheduled_events_event_cruella",
                 "leaderboard_2x_cruella", "leaderboard_meta_cruella", "cruella_event_portal", token_unit=CRUELLA),
     _pvp_damage("MALEFICENT_DAMAGE", 1475219071874510, (MALEFICENT,), "icons_scheduled_events_event_maleficent",
@@ -804,7 +816,8 @@ def pvp_results(session: Session, squad: Iterable[int], reported: Iterable[Itera
                 seed: str) -> list[pb.BattleActivityResult]:
     """The contest tracker results of a PvP Arena battle: what the battle server reported ((activity id, tracker id,
     value) of the attacker), else (local battles) the running PvP damage contests' estimate for the characters of
-    the attacking `squad`, drawn per battle (`seed`)."""
+    the attacking `squad`, drawn per battle (`seed`): each one's best hit, or (the Sensational Six contest, whose
+    tracker sums every hit) its total damage, times its tracker multiplier."""
     if reported is not None:
         return [pb.BattleActivityResult(activity_def_id=a, tracker_def_id=t, activity_value=v) for a, t, v in reported]
     squad = set(squad)
@@ -815,7 +828,8 @@ def pvp_results(session: Session, squad: Iterable[int], reported: Iterable[Itera
         if not k.damage_units or "pvp" not in k.modes:
             continue
         rng = random.Random(f"{seed}:{k.key}")
-        v = sum(estimated_hit(units[u], rng) for u in k.damage_units if u in units)
+        hits = PVP_TOTAL_HITS if k.scoring == "damage_ranges" else 1
+        v = sum(estimated_hit(units[u], rng) * hits * k.damage_bonus.get(u, 1) for u in k.damage_units if u in units)
         if v > 0:
             out.append(pb.BattleActivityResult(activity_def_id=k.quest_id, tracker_def_id=k.tracker, activity_value=v))
     return out
@@ -1557,7 +1571,7 @@ def settle(session: Session, now: int | None = None) -> int:
 # Each contest's start mail (LCA_<contest>_INBOX* texts, Kind.start_mail), a feature_mail source:
 # while a run is on, once per run, until it ends. Sent at the start (when exactly: not known). The Rescue Rangers and
 # Raya contests (2021) have no start text; the Sensational Six contest's is the Platinum Minnie one
-# (LCA_S6_PM_DAMAGE_INBOX, campaigns and PvP arena; only its campaign half runs here).
+# (LCA_S6_PM_DAMAGE_INBOX, campaigns and PvP arena).
 
 
 def _start_mail(session: Session, now: int) -> list:
