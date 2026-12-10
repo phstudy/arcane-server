@@ -1,10 +1,16 @@
-## What's new in 0.13.4
+## What's new in 0.14.0
 
-- Leaderboard contests: the Sensational Six Damage contest (Platinum Minnie) now counts PvP Arena battles too, as in
-  the original game (Campaigns and PvP Arena); before, only Campaigns counted.
+- The computer opponent plays harder at "high": it now looks 4 turns ahead (was 1). Every level uses the same
+  search inside the battle script, so mid and high play the same way on every server and in the offline app.
+- Offline app: built with arcane-patcher 0.9.0 or later, its PvP-kind battles (PvP Arena, King of the Hill, Club
+  Wars, Summoner Showdown) run on a battle server inside the app with the original engine, so leaderboard contests
+  get the real damage of a PvP battle instead of an estimate.
+- Hosts: battle servers no longer need V8 (`--extra lookahead` is gone); the battle engine can also be the engine
+  library loaded in process (`ARCANE_ENGINE_CMD=native:<path>`), and `ARCANE_BATTLE_CHILD=1` starts the battle server
+  with the game server.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.13.4.
+opens (an app built before 0.9.0 keeps its local battles and the estimate). Hosts: update to 0.14.0.
 
 ## Arcane Play: download and play
 
