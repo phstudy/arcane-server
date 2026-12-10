@@ -1,17 +1,20 @@
-## What's new in 0.14.1
+## What's new in 0.15.0
 
-- Store: a card that shows OUT OF STOCK can no longer be tapped to buy. Its buy button counts down to when it can be
-  bought again (the end of the special offer, the sale or the season; Passholder XP packs come back with the next
-  season), and an item you can only ever buy once leaves the store after you buy it. This covers special offers,
-  character packs, Passholder XP packs, Mystic Leap and Sorcery Surge.
-- Special offers: twelve offers showed their picture squeezed in the store's special offers list; they now show the
-  character's own store card picture. Thirteen offers without a wide picture no longer pop up on the home screen,
-  where their picture was stretched; they are still sold in the store's special offers tab.
-- Special offers: the ribbon on 47 offers showed the offer's long name, which ran past the card in some languages; it
-  now reads "LIMITED TIME OFFER" like the original's offers.
+- News: the NEWS badge on the home screen lights up only when something new starts. It no longer comes back every
+  time you return to the home screen, or for the daily events and King of the Hill rounds.
+- Inbox: with "Rewards only" chosen on the setup screen, the inbox lists only mail with a reward you can still claim.
+  Mail you have already claimed, and mail with nothing in it to claim, no longer show up there.
+- Home popups: a new switch turns off the special offer popup and the passholder pass reminder that open when you
+  enter the home screen. The offers and passes are still in the store. In the offline app it is the setup screen's
+  new "Home popups" choice (All, No offers, No pass, None), which comes with arcane-patcher 0.10.0; hosts set
+  `ARCANE_SPECIAL_OFFER_POPUP` and `ARCANE_PASSHOLDER_UPSELL_POPUP`.
+- Special offers: the Swimsuit Scrooge offer shows his own portrait instead of regular Scrooge's.
+- Also since 0.14.0: a store card that shows OUT OF STOCK can no longer be bought (its button counts down to when it
+  comes back, and a one-time item leaves the store once bought), and special offer cards show pictures of the right
+  shape and ribbons that fit the card.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.14.1.
+opens. Hosts: update to 0.15.0.
 
 ## Arcane Play: download and play
 
