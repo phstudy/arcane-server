@@ -4,8 +4,7 @@
 - Offline app: built with arcane-patcher 0.9.0 or later, its PvP-kind battles (PvP Arena, King of the Hill, Club
   Wars, Summoner Showdown) run on a battle server inside the app with the original engine, so leaderboard contests
   get the real damage of a PvP battle instead of an estimate.
-- Hosts: battle servers no longer need V8 (`--extra lookahead` is gone); the battle engine can also be the engine
-  library loaded in process (`ARCANE_ENGINE_CMD=native:<path>`), and `ARCANE_BATTLE_CHILD=1` starts the battle server
+- Hosts: the battle engine can also be the engine library loaded in process (`ARCANE_ENGINE_CMD=native:<path>`), and `ARCANE_BATTLE_CHILD=1` starts the battle server
   with the game server.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
