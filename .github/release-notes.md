@@ -1,14 +1,17 @@
-## What's new in 0.14.0
+## What's new in 0.14.1
 
-- The computer opponent's strength has been adjusted; it plays the same on every server and in the offline app.
-- Offline app: built with arcane-patcher 0.9.0 or later, its PvP-kind battles (PvP Arena, King of the Hill, Club
-  Wars, Summoner Showdown) run on a battle server inside the app with the original engine, so leaderboard contests
-  get the real damage of a PvP battle instead of an estimate.
-- Hosts: the battle engine can also be the engine library loaded in process (`ARCANE_ENGINE_CMD=native:<path>`), and `ARCANE_BATTLE_CHILD=1` starts the battle server
-  with the game server.
+- Store: a card that shows OUT OF STOCK can no longer be tapped to buy. Its buy button counts down to when it can be
+  bought again (the end of the special offer, the sale or the season; Passholder XP packs come back with the next
+  season), and an item you can only ever buy once leaves the store after you buy it. This covers special offers,
+  character packs, Passholder XP packs, Mystic Leap and Sorcery Surge.
+- Special offers: twelve offers showed their picture squeezed in the store's special offers list; they now show the
+  character's own store card picture. Thirteen offers without a wide picture no longer pop up on the home screen,
+  where their picture was stretched; they are still sold in the store's special offers tab.
+- Special offers: the ribbon on 47 offers showed the offer's long name, which ran past the card in some languages; it
+  now reads "LIMITED TIME OFFER" like the original's offers.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens (an app built before 0.9.0 keeps its local battles and the estimate). Hosts: update to 0.14.0.
+opens. Hosts: update to 0.14.1.
 
 ## Arcane Play: download and play
 
