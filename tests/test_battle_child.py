@@ -52,9 +52,9 @@ async def test_stopping_closes_the_childs_stdin_and_it_shuts_down_cleanly(tmp_pa
         "import asyncio, sys\n"
         "from aiohttp import web\n"
         "from arcane_server.parent_watch import stop_with_parent\n"
-        "stop_with_parent()\n"
         "app = web.Application()\n"
         f"app.on_cleanup.append(lambda _: asyncio.to_thread(open({str(marker)!r}, 'w').close))\n"
+        "stop_with_parent(app)\n"
         "web.run_app(app, host='127.0.0.1', port=0, print=None)\n"
     )
     child = battle_child.BattleChild([sys.executable, "-c", code], {**os.environ, STOP_WITH_PARENT: "1"})

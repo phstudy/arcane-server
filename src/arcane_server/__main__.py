@@ -21,7 +21,6 @@ def main() -> None:
 
         sys.exit(client_import.main(sys.argv[1:]))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    stop_with_parent()
     phases = Phases(log, start=_START)
     phases.done("imports")  # cpu = the interpreter's start plus the imports
     settings = load_settings()
@@ -32,6 +31,7 @@ def main() -> None:
         print(f"arcane-server: {e}\nimport the client data first: python -m arcane_server import-client SRC",
               file=sys.stderr)
         sys.exit(1)
+    stop_with_parent(app)
     web.run_app(app, host=settings.host, port=settings.port, access_log=None)
 
 

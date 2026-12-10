@@ -14,7 +14,6 @@ from arcane_server.parent_watch import stop_with_parent
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    stop_with_parent()
     s = load_settings()
     engine = EngineCommand.from_setting(s.engine_cmd)
     problems = settings_problems(s) + engine.problems()
@@ -32,7 +31,9 @@ def main() -> None:
     default_ai = int(gd.single("constants").get("autobattleDefaultAiPlayer") or 0)
     bs = BattleServerSettings(host=s.host, port=s.battle_port, secret=s.battle_secret, game_url=s.game_internal_url,
                               engine=engine, gamedata_json=s.gamedata_json, max_battles=s.max_battles)
-    web.run_app(create_app(bs, scripts, default_ai), host=s.host, port=s.battle_port, access_log=None)
+    app = create_app(bs, scripts, default_ai)
+    stop_with_parent(app)
+    web.run_app(app, host=s.host, port=s.battle_port, access_log=None)
 
 
 if __name__ == "__main__":

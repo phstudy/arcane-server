@@ -475,7 +475,7 @@ WATCHED = ("from aiohttp import web\n"
            "    print('stopped', flush=True)\n"
            "app = web.Application()\n"
            "app.on_shutdown.append(bye)\n"
-           "stop_with_parent()\n"
+           "stop_with_parent(app)\n"
            "web.run_app(app, host='127.0.0.1', port=0, print=lambda *a: print('ready', flush=True))\n")
 
 
@@ -507,18 +507,17 @@ def test_server_env_asks_the_children_to_stop_with_their_supervisor(tmp_path):
     assert env["ARCANE_STOP_WITH_PARENT"] == "1"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the supervisor stops Windows children by closing their stdin")
-@pytest.mark.skipif(os.name == "nt", reason="the POSIX path: the watcher raises SIGTERM (Windows interrupts main)")
+@pytest.mark.skipif(os.name == "nt", reason="a supervisor's SIGTERM: POSIX (Windows children stop by their stdin)")
 def test_stdin_ending_after_the_shutdown_does_not_kill_the_child():
-    """A supervisor's SIGTERM, then its stdin ending (it closed it, or exited): the watcher's SIGTERM must not land
-    after run_app removed its handler, where the default action killed the child (-15). Pinned here: the stdin ends
-    only once the child is in atexit, after run_app's cleanup."""
+    """A supervisor's SIGTERM, then its stdin ending (it closed it, or exited): the watcher's stop must not land
+    after run_app's shutdown began. Pinned here: the stdin ends only once the child is in atexit, after run_app's
+    cleanup."""
     import signal as sig
     import subprocess
 
-    script = WATCHED.replace("stop_with_parent()\n", "import atexit, time\n"
+    script = WATCHED.replace("stop_with_parent(app)\n", "import atexit, time\n"
                              "atexit.register(lambda: (print('exiting', flush=True), time.sleep(1)))\n"
-                             "stop_with_parent()\n")
+                             "stop_with_parent(app)\n")
     env = {**os.environ, "ARCANE_STOP_WITH_PARENT": "1"}
     p = subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env)
@@ -534,10 +533,9 @@ def test_stdin_ending_after_the_shutdown_does_not_kill_the_child():
         p.wait()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the POSIX path: the watcher raises SIGTERM (Windows interrupts main)")
 def test_stdin_ending_while_the_child_starts_still_stops_it_cleanly():
-    """The supervisor gone before run_app installed its handler: the watcher waits for it instead of raising SIGTERM
-    into the default action (-15)."""
+    """The supervisor gone while the child still starts: the watcher stops it once it serves (raised earlier, nothing
+    would catch the stop: an unclean exit, on Windows 0xC000013A), through its shutdown, exit code 0."""
     import subprocess
 
     env = {**os.environ, "ARCANE_STOP_WITH_PARENT": "1"}
@@ -545,7 +543,8 @@ def test_stdin_ending_while_the_child_starts_still_stops_it_cleanly():
                          stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env)
     try:
         p.stdin.close()  # at once: the child is still importing aiohttp
-        assert p.wait(timeout=60) in (0, 1)  # the timeout only bounds a failure
+        assert p.wait(timeout=60) == 0  # the timeout only bounds a failure
+        assert p.stdout.read().split()[-1:] == ["stopped"]  # its shutdown ran (it may stop before "ready")
     finally:
         p.kill()
         p.wait()
