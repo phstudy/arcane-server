@@ -1,7 +1,6 @@
 ## What's new in 0.14.0
 
-- The computer opponent plays harder at "high": it now looks 4 turns ahead (was 1). Every level uses the same
-  search inside the battle script, so mid and high play the same way on every server and in the offline app.
+- The computer opponent's strength has been adjusted; it plays the same on every server and in the offline app.
 - Offline app: built with arcane-patcher 0.9.0 or later, its PvP-kind battles (PvP Arena, King of the Hill, Club
   Wars, Summoner Showdown) run on a battle server inside the app with the original engine, so leaderboard contests
   get the real damage of a PvP battle instead of an estimate.
