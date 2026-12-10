@@ -61,6 +61,7 @@ class Kind:
     category: str  # CATEGORIES: the news page tab it is listed in
     link: str = ""  # the client's DeepLinkLocation (name) a running item opens; "": not a link (Item.link_sub: where)
     shown_days: int = 0  # the news page lists it only for this many player days from today (page_items); 0: all
+    routine: bool = False  # starts again every day: its start is not news (no NEWS badge, news.newest_start)
 
 
 KINDS: dict[str, Kind] = {
@@ -68,11 +69,11 @@ KINDS: dict[str, Kind] = {
     "trial": Kind("SCHEDULED_EVENTS", "events", "ScheduledEvents"),
     "tower": Kind("TOWER", "events", "ScheduledEvents"),
     "contest": Kind("LEADERBOARD_CHALLENGE", "events", "ScheduledEvents"),
-    "daily": Kind("DAILY_EVENTS", "events", "DailyEvents", shown_days=2),  # today's and tomorrow's
+    "daily": Kind("DAILY_EVENTS", "events", "DailyEvents", shown_days=2, routine=True),  # today's and tomorrow's
     "permanent_event": Kind("SCHEDULED_EVENTS", "events", "ScheduledEvents"),
     "showdown": Kind("LIMITED_TIME_ARENA", "pvp", "ScheduledEvents"),
     "pvp": Kind("PVP", "pvp", "Pvp"),
-    "koth": Kind("KOTH", "pvp", "KothLobby"),
+    "koth": Kind("KOTH", "pvp", "KothLobby", routine=True),
     "raid": Kind("RAIDS", "clubs", "Raids"),
     "club_war": Kind("CLUB_WAR", "clubs", "ClubWar"),
     "expedition": Kind("EXPEDITIONS", "clubs", "Expeditions"),

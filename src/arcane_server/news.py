@@ -238,6 +238,7 @@ def build(game: "Game", language: str, now: int, tz: str | None, player_id: str 
         game_items = schedule.page_items(game, now)
         items = [_to_real(it) for it in game_items]
         rules = how_it_works(game, [it for it in items if not it.permanent], now, tz, t)
+    modified = clock.to_real(newest_start(game, now))
     now = clock.to_real(now)
     views = [_view(game, it, t, now, tz, player) for it in items]
     tabs: dict[str, dict[str, list[dict[str, Any]]]] = {c: {"now": [], "next": []} for c in schedule.CATEGORIES}
@@ -256,14 +257,13 @@ def build(game: "Game", language: str, now: int, tz: str | None, player_id: str 
     order = {c: i for i, c in enumerate(schedule.CATEGORIES)}
     strip = [v for v in sorted(timed, key=lambda v: (order[v["item"].category], v["begin"]))
              if v["end"] > day0 and v["begin"] < strip_end]
-    started = [it.begin for it in items if it.begin <= now and not it.permanent]
     nxt = schedule.next_transition(items, now)
     always = sorted((v for v in views if v["item"].permanent), key=lambda v: order[v["item"].category])
     return {"language": t.language, "data_language": t.data_language, "texts": t, "now": now, "tz": tz, "tabs": tabs, "rules": rules,
             "overview": {"running": running, "soon": soon, "strip": strip, "strip_from": day0, "strip_to": strip_end,
                          "always": always},
             "player": player.username if player else "", "next_reload": nxt,
-            "last_modified": max(started) if started else now}
+            "last_modified": modified}
 
 
 DEEP_LINK_HOST = "deeplink"  # the client's deep link host; the scheme is the release's deep_link_scheme
@@ -581,16 +581,35 @@ async def page(request: web.Request) -> web.Response:
     return resp
 
 
+def newest_start(game: "Game", now: int) -> int:
+    """When the page last changed (game time): the start of the newest timed item running at `now`; 0 when none runs.
+    Only a timed item starting changes it: the always-open items (permanent: begin = the asked window's start), the
+    request time and the daily round of a routine kind (schedule.Kind.routine: the daily reset, King of the Hill)
+    do not count, or the NEWS badge would come back on every home visit (it did until 2026-12-10: the HEAD took the
+    permanent items' begin = now)."""
+    started = [it.begin for it in schedule.items(game, now, now + 1)
+               if it.begin <= now and not it.permanent and not schedule.KINDS[it.kind].routine]
+    return max(started, default=0)
+
+
+def head_last_modified(modified: int) -> str:
+    """Last-Modified for the client's HEAD (`modified` real time), written so the client's comparison is exact.
+
+    The client parses the header with .NET's DateTime.TryParse and compares it with the UTC time it saved when the
+    player last opened the page (DateTime.MinValue before the first visit). TryParse turns a string with a zone
+    ("GMT") into device-local time, and DateTime comparison ignores Kind, so an HTTP date would be compared shifted by
+    the device's UTC offset (UTC+8: the badge stays for 8 h after a visit). A date without a zone is parsed as is (no
+    conversion): UTC against UTC."""
+    return datetime.fromtimestamp(modified, UTC).strftime("%Y-%m-%dT%H:%M:%S")
+
+
 async def last_modified(request: web.Request) -> web.Response:
     """The newsletter's Last-Modified URL (HEAD from the client): when the newest running item started."""
     from arcane_server.app import GAME
 
-    game = request.app[GAME]
-    now = clock.now()
-    items = schedule.items(game, now, now + 1)
-    started = [it.begin for it in items if it.begin <= now]
     resp = web.Response(text="")
-    _headers(resp, clock.to_real(max(started) if started else now))
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Last-Modified"] = head_last_modified(clock.to_real(newest_start(request.app[GAME], clock.now())))
     return resp
 
 

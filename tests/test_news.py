@@ -567,3 +567,56 @@ async def test_offline_phone_extracts_news_art_without_unitypy(client, monkeypat
         w, h = dims
         aspect = news_art.FAMILIES[news_art.family(image_id)].aspect
         assert abs(w / aspect - h) <= 1 and abs(h * aspect - w) <= max(1, aspect), (image_id, w, h)
+
+
+# --- the NEWS badge (the client's own check) ------------------------------------------------------------------------
+
+
+def client_badge(last_modified: str, viewed_utc: datetime | None, device_utc_offset_h: int) -> bool:
+    """The client's NEWS badge check: DateTime.TryParse(Last-Modified) > the UTC time it saved when the page was last
+    opened (DateTime.MinValue before the first visit). TryParse converts a
+    string with a zone (GMT, Z, +hh) to the device's local time; one without a zone is taken as is. DateTime
+    comparison looks at the ticks only, not at Kind."""
+    from datetime import timedelta
+    from email.utils import parsedate_to_datetime
+
+    if re.search(r"(GMT|UTC|Z|[+-]\d\d:?\d\d)$", last_modified.strip()):
+        utc = parsedate_to_datetime(last_modified) if "," in last_modified else datetime.fromisoformat(last_modified)
+        ticks = utc.astimezone(UTC).replace(tzinfo=None) + timedelta(hours=device_utc_offset_h)
+    else:
+        ticks = datetime.fromisoformat(last_modified)
+    return ticks > (viewed_utc.replace(tzinfo=None) if viewed_utc else datetime.min)
+
+
+async def test_news_badge_only_when_a_new_item_started(client, monkeypatch):
+    """Opened once, the NEWS badge stays off until a timed item starts that is not a daily round: served again with
+    nothing new it is off, on devices in any time zone (it came back on every HOME: the HEAD counted the always-open
+    items as started now, and the client reads an HTTP date in device-local time)."""
+    g = game(client)
+    upcoming = [it for it in schedule.items(g, NOW, NOW + 86400 * 14) if it.begin > NOW and not it.permanent]
+    news_starts = sorted({it.begin for it in upcoming if not schedule.KINDS[it.kind].routine})
+    # a daily round (daily reset / King of the Hill) with no news starting within 10 minutes of it
+    r = next(it.begin for it in upcoming if schedule.KINDS[it.kind].routine
+             and not any(abs(b - it.begin) <= 600 for b in news_starts))
+    t0 = r - 300
+    first = next(b for b in news_starts if b > r)  # the next news after it
+    real = clock.real_now()
+    clock.install(clock.GameClock(real, t0, 1))
+
+    async def head_at(t: int) -> str:  # real time passes with the game time (1x)
+        monkeypatch.setattr(clock.time, "time", lambda: real + (t - t0))
+        h = await client.http.head("/news")
+        assert h.status == 200
+        return h.headers["Last-Modified"]
+
+    offsets = (-10, 0, 8, 14)
+    lm = await head_at(t0)
+    viewed = datetime.fromtimestamp(real, UTC)  # the player opens the page at t0
+    for offset in offsets:
+        assert client_badge(lm, None, offset), "never opened: the badge shows"
+        assert not client_badge(lm, viewed, offset), f"just opened (UTC{offset:+d}): no badge"
+    lm2 = await head_at(r + 300)
+    assert lm2 == lm, "only a daily round started: the same Last-Modified"
+    assert not any(client_badge(lm2, viewed, o) for o in offsets)
+    lm3 = await head_at(first)  # news started after the visit
+    assert lm3 != lm and all(client_badge(lm3, viewed, o) for o in offsets)
