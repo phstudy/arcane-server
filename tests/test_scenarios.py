@@ -156,6 +156,20 @@ async def _club_war_registration_lands(c: GameClient, game) -> None:
     assert list(war.registered_player_ids) == [game.player(c.public_id).id]
 
 
+async def _special_offer_sold_out_lands(c: GameClient, game) -> None:
+    import time
+
+    from client_model import purchase_limited, store_bottom_label
+
+    store = await c.call("store", pb.StoreRequest(), pb.StoreResponse)
+    [tab] = [t for t in store.tabs if t.item_size == pb.SPECIAL_OFFER_STORE_ITEM_SIZE and t.items
+             and any(store_bottom_label(it) == "OUT OF STOCK" for it in t.items)]
+    it = next(it for it in tab.items if store_bottom_label(it) == "OUT OF STOCK")
+    assert purchase_limited(it.purchase_limits, time.time())
+    res = await c.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=it.id))
+    assert res.response_code != pb.OK
+
+
 async def _members_lands(c: GameClient, game) -> None:
     from arcane_server.handlers import clubs
 
@@ -193,6 +207,7 @@ LANDS = {
     "level-home-club": ("level-home-club:level=90", _level_home_club_lands),
     "benefits": ("benefits", _benefits_lands),
     "club-war-registration": ("club-war-registration", _club_war_registration_lands),
+    "special-offer-sold-out": ("special-offer-sold-out", _special_offer_sold_out_lands),
 }
 
 

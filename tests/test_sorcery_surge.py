@@ -132,7 +132,8 @@ async def test_lifetime_limit(client, clock):
     player(client).level = 50
     res = await buy(client, S2_SUPER)
     assert [d.count for d in res.purchase_limits.purchase_data] == [1]
-    assert [d.count for d in items_by_id(res.refreshed_store)[S2_SUPER.id].purchase_limits.purchase_data] == [1]
+    # bought for good: the card leaves its page (an OUT OF STOCK card would keep a working buy button; store_limits)
+    assert S2_SUPER.id not in items_by_id(res.refreshed_store)
     grant_item(player(client), GEMS, ss.price(game(client).gamedata, S2_SUPER))
     again = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=S2_SUPER.id))
     assert again.response_code != pb.OK

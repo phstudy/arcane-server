@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 
 from google.protobuf import json_format
 
-from arcane_server import clock, store_gear
+from arcane_server import clock, store_gear, store_limits
 from arcane_server.config import PROJECT_ROOT, Toggles
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import AFTER_RPC, RpcError, Session
@@ -142,7 +142,8 @@ def _state(session: Session) -> dict:
 
 def player_items(session: Session, now: int, state: dict | None = None) -> list[pb.StoreItem]:
     state = _state(session) if state is None else state
-    return [player_item(a, state) for a in active(now, session.game.settings.toggles)]
+    # a sold-out offer: buy button on cooldown to the end of its appearance (store_limits)
+    return store_limits.settled((player_item(a, state) for a in active(now, session.game.settings.toggles)), now)
 
 
 def current_item(session: Session, store_item_id: int) -> pb.StoreItem | None:
@@ -263,6 +264,12 @@ def content_problems(game: Game) -> list[str]:
             problems.append(f"{where}: unknown items {unknown}")
         if not it.is_free and (not it.cost.count or it.cost.item_id not in items):
             problems.append(f"{where}: no price")
-        if "home_screen" not in it.special_offer_vgp_placement_triggers:
+        popup_art = (it.main_image_special_offer_override or it.main_image).startswith("store_special_")
+        if popup_art and "home_screen" not in it.special_offer_vgp_placement_triggers:
             problems.append(f"{where}: does not pop up on the home screen")
+        if not popup_art and it.special_offer_vgp_placement_triggers:
+            # the popup draws its art in a 2:1 rect: only the store_special_* art has that shape
+            # (tests/test_store_card_art.py checks the textures)
+            problems.append(f"{where}: pops up without 2:1 popup art (a store_special_* bundle): drop its "
+                            "special_offer_vgp_placement_triggers or name such art")
     return problems

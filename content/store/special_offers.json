@@ -29024,14 +29024,14 @@
    "item": {
     "id": "2211834462842963",
     "name_key": "STORE_ITEM_LC_TRIALS_JACK_SPARROW_NAME",
-    "sticker_key": "UNIT_CATEGORY_PIRATES_OF_THE_CARIBBEAN",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_adventure_jack_sparrow/special_offer_adventure_jack_sparrow",
     "cost": {
      "item_id": "31",
      "count": "5000"
     },
     "subtitle_key": "STORE_ITEM_LC_TRIALS_JACK_SPARROW_SUBTITLE",
-    "box_back_asset": "store_special_offer_adventure_jack_sparrow/special_offer_adventure_jack_sparrow",
+    "box_back_asset": "store_char_2x_jacksparrow/char_2x_jacksparrow",
     "item_counts": [
      {
       "item_id": "37",
@@ -29300,7 +29300,7 @@
    "item": {
     "id": "4933492737271902",
     "name_key": "STORE_ITEM_SHOWDOWN_MONTEREY_JACK_PACK_NAME",
-    "sticker_key": "UNIT_CATEGORY_RESCUE_RANGERS",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_adventure_monterey_jack/special_offer_adventure_monterey_jack",
     "cost": {
      "item_id": "31",
@@ -30211,7 +30211,7 @@
    "item": {
     "id": "8445989246534350",
     "name_key": "STORE_ITEM_TS3_CHUNK_A_NAME",
-    "sticker_key": "UNIT_CATEGORY_TOY_STORY_3",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_chunk/special_offer_chunk",
     "cost": {
      "item_id": "31",
@@ -30452,7 +30452,7 @@
    "item": {
     "id": "8036846915892328",
     "name_key": "STORE_ITEM_LC_KRONK_BUNDLE_NAME",
-    "sticker_key": "UNIT_CATEGORY_THEEMPERORSNEWGROOVE",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_emperor_kronk/special_offer_emperor_kronk",
     "cost": {
      "item_id": "31",
@@ -30597,7 +30597,7 @@
      "count": "2000"
     },
     "subtitle_key": "STORE_ITEM_PLATINUM_MINNIE_ENERGY_SUBTITLE",
-    "box_back_asset": "store_special_offer_energy_platinum_minnie/special_offer_energy_platinum_minnie",
+    "box_back_asset": "store_char_2x_platinum_minnie_energy/char_2x_platinum_minnie_energy",
     "item_counts": [
      {
       "item_id": "8384585280475721",
@@ -31011,7 +31011,7 @@
    "item": {
     "id": "6074670626034687",
     "name_key": "STORE_ITEM_RR_GADGET_NAME",
-    "sticker_key": "UNIT_CATEGORY_RESCUE_RANGERS",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_gadget/special_offer_gadget",
     "cost": {
      "item_id": "31",
@@ -31818,7 +31818,7 @@
    "item": {
     "id": "3993054755357411",
     "name_key": "STORE_ITEM_MTB_HOPPER_NAME",
-    "sticker_key": "UNIT_CATEGORY_A_BUGS_LIFE",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_hopper/special_offer_hopper",
     "cost": {
      "item_id": "31",
@@ -31942,7 +31942,7 @@
    "item": {
     "id": "3549678068771774",
     "name_key": "STORE_ITEM_HORNED_KING_NAME",
-    "sticker_key": "UNIT_CATEGORY_THE_BLACK_CAULDRON",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_horned_king/special_offer_horned_king",
     "cost": {
      "item_id": "31",
@@ -32335,14 +32335,14 @@
    "item": {
     "id": "2472187519344134",
     "name_key": "STORE_ITEM_JACK_SKELLINGTON_NAME",
-    "sticker_key": "UNIT_CATEGORY_NIGHTMARE",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_jack_skellington/special_offer_jack_skellington",
     "cost": {
      "item_id": "31",
      "count": "5000"
     },
     "subtitle_key": "STORE_ITEM_JACK_SKELLINGTON_SUBTITLE",
-    "box_back_asset": "store_special_offer_jack_skellington/special_offer_jack_skellington",
+    "box_back_asset": "store_char_2x_jack_skellington/char_2x_jack_skellington",
     "item_counts": [
      {
       "item_id": "1054913936530539",
@@ -32480,7 +32480,7 @@
      "count": "5000"
     },
     "subtitle_key": "STORE_ITEM_LC_JUDYHOPPS_A_SUBTITLE",
-    "box_back_asset": "store_special_offer_judy_hopps/special_offer_judy_hopps",
+    "box_back_asset": "store_char_2x_hopps/char_2x_hopps",
     "item_counts": [
      {
       "item_id": "775972187148480",
@@ -32611,7 +32611,7 @@
    "item": {
     "id": "1151844665952894",
     "name_key": "STORE_ITEM_MADAM_MIM_NAME",
-    "sticker_key": "UNIT_CATEGORY_SWORD_IN_THE_STONE",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_madam_mim/special_offer_madam_mim",
     "cost": {
      "item_id": "31",
@@ -32887,7 +32887,7 @@
    "item": {
     "id": "5885949872187251",
     "name_key": "STORE_ITEM_MERLIN_NAME",
-    "sticker_key": "UNIT_CATEGORY_SWORD_IN_THE_STONE",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_merlin/special_offer_merlin",
     "cost": {
      "item_id": "31",
@@ -33108,7 +33108,7 @@
    "item": {
     "id": "1825098710508333",
     "name_key": "STORE_ITEM_MILO_THATCH_NAME",
-    "sticker_key": "UNIT_CATEGORY_ATLANTIS",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_milo/special_offer_milo",
     "cost": {
      "item_id": "31",
@@ -33384,7 +33384,7 @@
    "item": {
     "id": "4947348676599245",
     "name_key": "STORE_ITEM_LC_OOGIE_A_NAME",
-    "sticker_key": "UNIT_CATEGORY_NIGHTMARE",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_oogie/special_offer_oogie",
     "cost": {
      "item_id": "31",
@@ -34122,7 +34122,7 @@
      "count": "5000"
     },
     "subtitle_key": "STORE_ITEM_PLATINUM_MINNIE_SUBTITLE",
-    "box_back_asset": "store_special_offer_platinum_minnie/special_offer_platinum_minnie",
+    "box_back_asset": "store_char_2x_platinum_minnie/char_2x_platinum_minnie",
     "item_counts": [
      {
       "item_id": "8384585280475721",
@@ -35282,7 +35282,7 @@
    "item": {
     "id": "6821225633583137",
     "name_key": "STORE_ITEM_SHOWDOWN_HOPPER_PACK_NAME",
-    "sticker_key": "UNIT_CATEGORY_A_BUGS_LIFE",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_tangled_hopper/special_offer_tangled_hopper",
     "cost": {
      "item_id": "31",
@@ -35420,7 +35420,7 @@
    "item": {
     "id": "5508990910023604",
     "name_key": "STORE_ITEM_MTB_MERIDA_MORDU_NAME",
-    "sticker_key": "UNIT_CATEGORY_BRAVE",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_tangled_merida_mordu/special_offer_tangled_merida_mordu",
     "cost": {
      "item_id": "31",
@@ -35704,7 +35704,7 @@
    "item": {
     "id": "6561953592585509",
     "name_key": "STORE_ITEM_LC_TRIALS_HORNED_KING_NAME",
-    "sticker_key": "UNIT_CATEGORY_THE_BLACK_CAULDRON",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_titans_horned_king/special_offer_titans_horned_king",
     "cost": {
      "item_id": "31",
@@ -35842,7 +35842,7 @@
    "item": {
     "id": "4193951635147290",
     "name_key": "STORE_ITEM_SHOWDOWN_MERLIN_PACK_NAME",
-    "sticker_key": "UNIT_CATEGORY_SWORD_IN_THE_STONE",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_titans_merlin/special_offer_titans_merlin",
     "cost": {
      "item_id": "31",
@@ -35980,14 +35980,14 @@
    "item": {
     "id": "987885555332330",
     "name_key": "STORE_ITEM_QUEEN_OF_HEARTS_NAME",
-    "sticker_key": "UNIT_CATEGORY_ALICE_IN_WONDERLAND",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_titans_queen_of_hearts/special_offer_titans_queen_of_hearts",
     "cost": {
      "item_id": "31",
      "count": "5000"
     },
     "subtitle_key": "STORE_ITEM_QUEEN_OF_HEARTS_SUBTITLE",
-    "box_back_asset": "store_special_offer_titans_queen_of_hearts/special_offer_titans_queen_of_hearts",
+    "box_back_asset": "store_char_2x_queen/char_2x_queen",
     "item_counts": [
      {
       "item_id": "545645511357190",
@@ -36118,7 +36118,7 @@
    "item": {
     "id": "8658093272939176",
     "name_key": "STORE_ITEM_LC_TRIALS_SALLY_NAME",
-    "sticker_key": "UNIT_CATEGORY_NIGHTMARE",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_titans_sally/special_offer_titans_sally",
     "cost": {
      "item_id": "31",
@@ -36256,7 +36256,7 @@
    "item": {
     "id": "8196671927951056",
     "name_key": "STORE_ITEM_RAID_HORNED_KING_NAME",
-    "sticker_key": "UNIT_CATEGORY_THE_BLACK_CAULDRON",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_ursula_raid_horned_king/special_offer_ursula_raid_horned_king",
     "cost": {
      "item_id": "31",
@@ -36394,7 +36394,7 @@
    "item": {
     "id": "4427783268531395",
     "name_key": "STORE_ITEM_VT_FACILIER_A_NAME",
-    "sticker_key": "UNIT_CATEGORY_THE_PRINCESS_AND_THE_FROG",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_villaintines_facilier/special_offer_villaintines_facilier",
     "cost": {
      "item_id": "31",
@@ -36656,7 +36656,7 @@
      "count": "5000"
     },
     "subtitle_key": "STORE_ITEM_SHOWDOWN_WALLE_PACK_SUBTITLE",
-    "box_back_asset": "store_special_offer_walle/special_offer_walle",
+    "box_back_asset": "store_char_2x_walle/char_2x_walle",
     "item_counts": [
      {
       "item_id": "2604101597808263",
@@ -36925,7 +36925,7 @@
    "item": {
     "id": "9500000000000001",
     "name_key": "STORE_ITEM_MINC_SULLEY_OUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_MINC_SULLEY_OUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_sulley_outfit/special_offer_sulley_outfit",
     "cost": {
      "item_id": "31",
@@ -37000,7 +37000,7 @@
    "item": {
     "id": "9500000000000002",
     "name_key": "STORE_ITEM_SPECIAL_GOOFYDISCOOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_GOOFYDISCOOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_disco_goofy/special_offer_disco_goofy",
     "cost": {
      "item_id": "31",
@@ -37081,7 +37081,7 @@
    "item": {
     "id": "9500000000000003",
     "name_key": "STORE_ITEM_SPECIAL_MERLINBERMUDAOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_MERLINBERMUDAOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_bermuda_merlin/special_offer_bermuda_merlin",
     "cost": {
      "item_id": "31",
@@ -37218,7 +37218,7 @@
    "item": {
     "id": "9500000000000004",
     "name_key": "STORE_ITEM_SPECIAL_CLASSIC_MRINCREDIBLEOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_CLASSIC_MRINCREDIBLEOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_char_2x_mr_incredible_classic/char_2x_mr_incredible_classic",
     "cost": {
      "item_id": "31",
@@ -37318,9 +37318,6 @@
      }
     ],
     "special_offer_icon": "icons_store/special_offers_icon",
-    "special_offer_vgp_placement_triggers": [
-     "home_screen"
-    ],
     "highlighted_items": [
      "2827294071974016",
      "3876675989385936",
@@ -37355,7 +37352,7 @@
    "item": {
     "id": "9500000000000005",
     "name_key": "STORE_ITEM_SPECIAL_CLASSIC_MRSINCREDIBLEOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_CLASSIC_MRSINCREDIBLEOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_char_2x_elastigirl_classic/char_2x_elastigirl_classic",
     "cost": {
      "item_id": "31",
@@ -37455,9 +37452,6 @@
      }
     ],
     "special_offer_icon": "icons_store/special_offers_icon",
-    "special_offer_vgp_placement_triggers": [
-     "home_screen"
-    ],
     "highlighted_items": [
      "6696535727273376",
      "3495050861657105",
@@ -37492,7 +37486,7 @@
    "item": {
     "id": "9500000000000006",
     "name_key": "STORE_ITEM_SPECIAL_COBRABUBBLESOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_COBRABUBBLESOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_char_2x_cobra_bubbles_hawaiian/char_2x_cobra_bubbles_hawaiian",
     "cost": {
      "item_id": "31",
@@ -37592,9 +37586,6 @@
      }
     ],
     "special_offer_icon": "icons_store/special_offers_icon",
-    "special_offer_vgp_placement_triggers": [
-     "home_screen"
-    ],
     "highlighted_items": [
      "1016986121328974",
      "2428735792041426",
@@ -37629,7 +37620,7 @@
    "item": {
     "id": "9500000000000007",
     "name_key": "STORE_ITEM_SPECIAL_MRSINCREDIBLEOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_MRSINCREDIBLEOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_mrs_incredible_greysuit/special_offer_mrs_incredible_greysuit",
     "cost": {
      "item_id": "31",
@@ -37766,7 +37757,7 @@
    "item": {
     "id": "9500000000000008",
     "name_key": "STORE_ITEM_SPECIAL_QUASIMODOFOOLOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_QUASIMODOFOOLOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_outfit_quasimodo/special_offer_outfit_quasimodo",
     "cost": {
      "item_id": "31",
@@ -37847,7 +37838,7 @@
    "item": {
     "id": "9500000000000009",
     "name_key": "STORE_ITEM_SPECIAL_KRONKOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_KRONKOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_kronk_lab_coat/special_offer_kronk_lab_coat",
     "cost": {
      "item_id": "31",
@@ -37984,7 +37975,7 @@
    "item": {
     "id": "9500000000000010",
     "name_key": "STORE_ITEM_SPECIAL_LABCOATYZMAOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_LC_LAB_COAT_YZMA_STICKER",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_yzma_skin/special_offer_yzma_skin",
     "cost": {
      "item_id": "31",
@@ -38122,7 +38113,7 @@
    "item": {
     "id": "9500000000000011",
     "name_key": "STORE_ITEM_SPECIAL_TIANAOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_TIANAOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_tiana_ceo/special_offer_tiana_ceo",
     "cost": {
      "item_id": "31",
@@ -38259,13 +38250,13 @@
    "item": {
     "id": "9500000000000012",
     "name_key": "STORE_ITEM_SPECIAL_SANTAJACKOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_LC_SANTA_JACK_STICKER",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_jack_skellington_skin/special_offer_jack_skellington_skin",
     "cost": {
      "item_id": "31",
      "count": "1000"
     },
-    "box_back_asset": "store_special_offer_jack_skellington_skin/special_offer_jack_skellington_skin",
+    "box_back_asset": "store_char_2x_jack_skellington_skin/char_2x_jack_skellington_skin",
     "item_counts": [
      {
       "item_id": "337982516632250",
@@ -38399,9 +38390,6 @@
      }
     ],
     "special_offer_icon": "icons_store/special_offers_icon",
-    "special_offer_vgp_placement_triggers": [
-     "home_screen"
-    ],
     "highlighted_items": [
      "130190567838733",
      "7783817140035183",
@@ -38436,7 +38424,7 @@
    "item": {
     "id": "9500000000000014",
     "name_key": "STORE_ITEM_SPECIAL_SNOWWHITEOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_SNOWWHITEOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_snow_white_castle/special_offer_snow_white_castle",
     "cost": {
      "item_id": "31",
@@ -38573,7 +38561,7 @@
    "item": {
     "id": "9500000000000015",
     "name_key": "OUTFIT_JASMINE_DSA_UNIT_NAME",
-    "sticker_key": "OUTFIT_JASMINE_DSA_UNIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_dsaanniversary_jasmine/special_offer_dsaanniversary_jasmine",
     "cost": {
      "item_id": "31",
@@ -38710,7 +38698,7 @@
    "item": {
     "id": "9500000000000016",
     "name_key": "OUTFIT_MERIDA_DSA_UNIT_NAME",
-    "sticker_key": "OUTFIT_MERIDA_DSA_UNIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_char_2x_outfit_dsa_merida_calendar/char_2x_outfit_dsa_merida_calendar",
     "cost": {
      "item_id": "31",
@@ -38810,9 +38798,6 @@
      }
     ],
     "special_offer_icon": "icons_store/special_offers_icon",
-    "special_offer_vgp_placement_triggers": [
-     "home_screen"
-    ],
     "highlighted_items": [
      "1706072622560520",
      "2910263815821737",
@@ -38847,13 +38832,13 @@
    "item": {
     "id": "9500000000000017",
     "name_key": "SORCERERSARENAMICKEY_UNIT_NAME",
-    "sticker_key": "SORCERERSARENAMICKEY_UNIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_maleficent_dsa_mickey/special_offer_maleficent_dsa_mickey",
     "cost": {
      "item_id": "31",
      "count": "2000"
     },
-    "box_back_asset": "store_special_offer_maleficent_dsa_mickey/special_offer_maleficent_dsa_mickey",
+    "box_back_asset": "store_char_2x_samickey/char_2x_samickey",
     "item_counts": [
      {
       "item_id": "69",
@@ -38984,7 +38969,7 @@
    "item": {
     "id": "9500000000000018",
     "name_key": "OUTFIT_SYNDROME_DSA_UNIT_NAME",
-    "sticker_key": "OUTFIT_SYNDROME_DSA_UNIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_char_2x_syndrome_dsa_anniversary/char_2x_syndrome_dsa_anniversary",
     "cost": {
      "item_id": "31",
@@ -39084,9 +39069,6 @@
      }
     ],
     "special_offer_icon": "icons_store/special_offers_icon",
-    "special_offer_vgp_placement_triggers": [
-     "home_screen"
-    ],
     "highlighted_items": [
      "7010875925351183",
      "2324481078875843",
@@ -39121,7 +39103,7 @@
    "item": {
     "id": "9500000000000019",
     "name_key": "STORE_ITEM_SPECIAL_ROBINHOODOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_ROBINHOODOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_stork_robin_hood/special_offer_stork_robin_hood",
     "cost": {
      "item_id": "31",
@@ -39258,13 +39240,13 @@
    "item": {
     "id": "9500000000000020",
     "name_key": "OUTFIT_SCROOGE_SWIMSUIT_NAME",
-    "sticker_key": "OUTFIT_SCROOGE_SWIMSUIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_s6_scrooge/special_offer_s6_scrooge",
     "cost": {
      "item_id": "31",
      "count": "2000"
     },
-    "box_back_asset": "store_special_offer_s6_scrooge/special_offer_s6_scrooge",
+    "box_back_asset": "store_char_2x_scrooge/char_2x_scrooge",
     "item_counts": [
      {
       "item_id": "3912684228307645",
@@ -39395,7 +39377,7 @@
    "item": {
     "id": "9500000000000021",
     "name_key": "STORE_ITEM_SPECIAL_VACATIONGENIEOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_VACATIONGENIEOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_vacation_genie/special_offer_vacation_genie",
     "cost": {
      "item_id": "31",
@@ -39532,7 +39514,7 @@
    "item": {
     "id": "9500000000000022",
     "name_key": "STORE_ITEM_SPECIAL_VAMPIRESTITCHOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_VAMPIRESTITCHOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_vampire_stitch/special_offer_vampire_stitch",
     "cost": {
      "item_id": "31",
@@ -39669,14 +39651,14 @@
    "purchase_limit": 1,
    "item": {
     "id": "9500000000000023",
-    "name_key": "OUTFIT_MICKEY_MOUSE_DISNEYWORLD_UNIT_NAME",
-    "sticker_key": "OUTFIT_MICKEY_MOUSE_DISNEYWORLD_UNIT_NAME",
+    "name_key": "STORE_ITEM_SPECIAL_DWMICKEYOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_disneyworld_mickey/special_offer_disneyworld_mickey",
     "cost": {
      "item_id": "31",
      "count": "2800"
     },
-    "box_back_asset": "store_special_offer_disneyworld_mickey/special_offer_disneyworld_mickey",
+    "box_back_asset": "store_char_2x_dw_mickey/char_2x_dw_mickey",
     "item_counts": [
      {
       "item_id": "6062058351250918",
@@ -39750,14 +39732,14 @@
    "purchase_limit": 1,
    "item": {
     "id": "9500000000000024",
-    "name_key": "OUTFIT_MINNIE_MOUSE_DISNEYWORLD_UNIT_NAME",
-    "sticker_key": "OUTFIT_MINNIE_MOUSE_DISNEYWORLD_UNIT_NAME",
+    "name_key": "STORE_ITEM_SPECIAL_DWMINNIEOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_disneyworld_minnie/special_offer_disneyworld_minnie",
     "cost": {
      "item_id": "31",
      "count": "2800"
     },
-    "box_back_asset": "store_special_offer_disneyworld_minnie/special_offer_disneyworld_minnie",
+    "box_back_asset": "store_char_2x_dw_minnie/char_2x_dw_minnie",
     "item_counts": [
      {
       "item_id": "6277767844698512",
@@ -39832,7 +39814,7 @@
    "item": {
     "id": "9500000000000025",
     "name_key": "STORE_ITEM_SPECIAL_CALHOUNOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_SPECIAL_CALHOUNOUTFIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_char_2x_calhoun_wedding/char_2x_calhoun_wedding",
     "cost": {
      "item_id": "31",
@@ -39932,9 +39914,6 @@
      }
     ],
     "special_offer_icon": "icons_store/special_offers_icon",
-    "special_offer_vgp_placement_triggers": [
-     "home_screen"
-    ],
     "highlighted_items": [
      "1463305566066865",
      "996449903919935",
@@ -39969,7 +39948,7 @@
    "item": {
     "id": "9500000000000026",
     "name_key": "STORE_ITEM_SPECIAL_WEDDINGDAYGASTONOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_LC_WEDDING_GASTON_STICKER",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_gaston_skin/special_offer_gaston_skin",
     "cost": {
      "item_id": "31",
@@ -40244,7 +40223,7 @@
    "item": {
     "id": "9500000000000028",
     "name_key": "STORE_ITEM_SPECIAL_FLOURESCENTOOGIEOUTFIT_NAME",
-    "sticker_key": "STORE_ITEM_LC_FLUORESCENT_OOGIE_STICKER",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_special_offer_oogie_skin/special_offer_oogie_skin",
     "cost": {
      "item_id": "31",
@@ -40382,7 +40361,7 @@
    "item": {
     "id": "9500000000000029",
     "name_key": "OUTFIT_HADES_DSA_UNIT_NAME",
-    "sticker_key": "OUTFIT_HADES_DSA_UNIT_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
     "main_image": "store_2x_character_dsa_hades/2x_character_dsa_hades",
     "cost": {
      "item_id": "31",
@@ -40482,9 +40461,6 @@
      }
     ],
     "special_offer_icon": "icons_store/special_offers_icon",
-    "special_offer_vgp_placement_triggers": [
-     "home_screen"
-    ],
     "highlighted_items": [
      "161988159679003",
      "2827184494720053",
@@ -40571,9 +40547,6 @@
      }
     ],
     "special_offer_icon": "icons_store/special_offers_icon",
-    "special_offer_vgp_placement_triggers": [
-     "home_screen"
-    ],
     "highlighted_items": [
      "5507580906549478",
      "8514133578486866",
@@ -40706,9 +40679,6 @@
      }
     ],
     "special_offer_icon": "icons_store/special_offers_icon",
-    "special_offer_vgp_placement_triggers": [
-     "home_screen"
-    ],
     "highlighted_items": [
      "1074848357866525",
      "8325469627414333",
@@ -40749,7 +40719,7 @@
      "item_id": "31",
      "count": "300"
     },
-    "box_back_asset": "store_chest_1x_dsa_anniversary_third/chest_1x_dsa_anniversary_third",
+    "box_back_asset": "store_chest_2x_dsa_anniversary_third/chest_2x_dsa_anniversary_third",
     "item_counts": [
      {
       "item_id": "5764839769687340",
@@ -40891,9 +40861,6 @@
      }
     ],
     "special_offer_icon": "icons_store/special_offers_icon",
-    "special_offer_vgp_placement_triggers": [
-     "home_screen"
-    ],
     "highlighted_items": [
      "5764839769687340",
      "747858469220367",
@@ -41076,9 +41043,6 @@
      }
     ],
     "special_offer_icon": "icons_store/special_offers_icon",
-    "special_offer_vgp_placement_triggers": [
-     "home_screen"
-    ],
     "highlighted_items": [
      "2435654599359192",
      "7913891793777940",
@@ -41119,7 +41083,7 @@
      "item_id": "31",
      "count": "300"
     },
-    "box_back_asset": "store_chest_1x_dsa_anniversary_third/chest_1x_dsa_anniversary_third",
+    "box_back_asset": "store_chest_2x_dsa_anniversary_third/chest_2x_dsa_anniversary_third",
     "item_counts": [
      {
       "item_id": "4899755818800426",
@@ -41261,9 +41225,6 @@
      }
     ],
     "special_offer_icon": "icons_store/special_offers_icon",
-    "special_offer_vgp_placement_triggers": [
-     "home_screen"
-    ],
     "highlighted_items": [
      "4899755818800426",
      "5372317318815381",

@@ -890,9 +890,10 @@ async def test_lifetime_packs_are_once_per_account(client, monkeypatch):
     assert [(d.count, d.remaining_purchases) for d in res.purchase_limits.purchase_data] == [(1, 1)]
     again = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=WOODY))
     assert again.response_code == pb.BAD_REQUEST
+    assert WOODY not in all_store_items(res.refreshed_store)  # used up for good: out of the store (store_limits)
     monkeypatch.setattr(inbox_store, "_now", lambda: T0 + 3 * 86400)  # days later: still used up
     items = all_store_items(await client.call("store", pb.StoreRequest(), pb.StoreResponse))
-    assert limits(items[WOODY]) == [(pb.LIFETIME_PURCHASE_LIMIT_GRANULARITY, 1, 1)]
+    assert WOODY not in items
     again = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=WOODY))
     assert again.response_code == pb.BAD_REQUEST
 
@@ -908,8 +909,8 @@ async def test_lifetime_pack_bought_while_it_reset_daily_counts(client, monkeypa
     state.setdefault("day_count", {})[str(WOODY)] = {"day": 0, "n": 1}  # the old record
     inbox_store._save_state(session.game, session.public_id, state)
     items = all_store_items(await client.call("store", pb.StoreRequest(), pb.StoreResponse))
-    assert limits(items[WOODY]) == [(pb.LIFETIME_PURCHASE_LIMIT_GRANULARITY, 1, 1)]
-    give(client, GEMS, 10 * items[WOODY].cost.count)
+    assert WOODY not in items  # used up for good: out of the store (store_limits)
+    give(client, GEMS, 100_000)
     res = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=WOODY))
     assert res.response_code == pb.BAD_REQUEST
 
@@ -929,6 +930,9 @@ async def test_passholder_xp_packs_once_per_season(client, monkeypatch):
         again = await client.call_raw("buy_store_item", pb.BuyStoreItemRequest(store_item_id=it.id))
         assert again.response_code == pb.BAD_REQUEST
     nxt = P.current_slot(game_of(client), T0).end + 1  # the next season run
+    items = all_store_items(await client.call("store", pb.StoreRequest(), pb.StoreResponse))
+    for it in packs.values():  # OUT OF STOCK, its buy button on a cooldown to the next season (store_limits)
+        assert items[it.id].purchase_limits.limit_elapsed_timestamp == nxt
     monkeypatch.setattr(inbox_store, "_now", lambda: nxt)
     items = all_store_items(await client.call("store", pb.StoreRequest(), pb.StoreResponse))
     for it in packs.values():

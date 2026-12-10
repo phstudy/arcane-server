@@ -60,7 +60,7 @@ from google.protobuf import json_format
 from arcane_server import content_data, clock
 from arcane_server import loot
 from arcane_server import tutorial
-from arcane_server import passholder_chests, store_gear, vip
+from arcane_server import passholder_chests, store_gear, store_limits, vip
 from arcane_server.handlers import passport
 from arcane_server.config import PROJECT_ROOT
 from arcane_server.unit_stats import f32
@@ -1360,6 +1360,8 @@ def _personalize(it: pb.StoreItem, state: dict, now: int, rules: StoreRules, ses
         it.purchase_limits.purchase_data.add(
             granularity=passport.XP_PACK_GRANULARITY, remaining_purchases=passport.XP_PACKS_PER_SEASON,
             count=min(passport.XP_PACKS_PER_SEASON, passport.xp_packs_bought(session.game, state, str(it.id), now)))
+        if store_limits.sold_out(it.purchase_limits):  # bought up this season: again from the next one
+            it.purchase_limits.limit_elapsed_timestamp = passport.current_slot(session.game, now).end + 1
     if session is not None and passport.is_pass_store_item(it):
         remaining = passport.personalize_pass_item(session, it)
         if remaining is None:
@@ -1430,6 +1432,7 @@ def player_store(session: Session, now: int) -> pb.StoreResponse:
     login_calendars.add_store_tab(session, store)  # the limited-time login calendars (own module)
     stamps.badge_store(session.game, store)  # stamp badges on the items that earn stamps (own module)
     _add_tutorial_pack(session, store)
+    store_limits.settle_store(store, now)  # used-up limits: a cooldown to their reset, or out of the store
     return store
 
 
@@ -1642,11 +1645,10 @@ async def store(session: Session, req: pb.StoreRequest) -> pb.StoreResponse:
 
 @rpc("store_item_info", pb.StoreItemInfoRequest)
 async def store_item_info(session: Session, req: pb.StoreItemInfoRequest) -> pb.StoreItemInfoResponse:
-    if (offer := _special_offer(session, req.store_item_id)) is not None:
-        return pb.StoreItemInfoResponse(item=offer)
-    res = pb.StoreItemInfoResponse()
-    res.item.CopyFrom(_offered_item(session, req.store_item_id, _load_state(session.game, session.public_id), _now()))
-    return res
+    if (offer := _special_offer(session, req.store_item_id)) is None:
+        offer = _offered_item(session, req.store_item_id, _load_state(session.game, session.public_id), _now())
+    store_limits.settle(offer, _now())  # the details popup's buy buttons: as the store's card (a used-up limit's cooldown)
+    return pb.StoreItemInfoResponse(item=offer)
 
 
 def _ad_chest(rules: StoreRules) -> pb.StoreItem | None:
@@ -1729,6 +1731,10 @@ async def buy_store_item(session: Session, req: pb.BuyStoreItemRequest) -> pb.Bu
 
     res = await _buy_store_item(session, req)
     stamps.after_purchase(session, req, res)  # stamp cards (own module)
+    # the bought card's limits as the refreshed store shows them (store_limits: a used-up limit's cooldown)
+    shown = next((it for t in res.refreshed_store.tabs for it in t.items if it.id == req.store_item_id), None)
+    if shown is not None:  # else it left the store with its last purchase
+        res.purchase_limits.CopyFrom(shown.purchase_limits)
     return res
 
 

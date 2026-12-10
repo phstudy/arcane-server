@@ -446,6 +446,37 @@ def _level_home(game: Game, public_id: str, p: dict[str, Any]) -> str:
     return f"player level {player.level}, guides seen, today's login taken"
 
 
+def _parse_offer(v: str) -> str:
+    from arcane_server.handlers import special_offers
+
+    keys = {o.key for o in special_offers.offers() if o.limit}
+    if v not in keys:
+        raise ValueError(f"a limited special offer's key (content/store/special_offers.json); got {v!r}")
+    return v
+
+
+def _special_offer_sold_out(game: Game, public_id: str, p: dict[str, Any]) -> str:
+    """The offer's current appearance bought up to its limit (as many purchases recorded as the limit allows)."""
+    from arcane_server import clock
+    from arcane_server.handlers import special_offers as so
+    from arcane_server.handlers.inbox_store import _load_state, _save_state
+
+    _player(game, public_id)
+    toggles, now = game.settings.toggles, clock.now()
+    on_sale = [a for a in so.active(now, toggles) if a.offer.limit]
+    a = next((a for a in on_sale if a.offer.key == p["offer"]), None) if p.get("offer") else on_sale[0]
+    if a is None:
+        stride = toggles.special_offer_duration_s // toggles.special_offer_slots
+        n = next(n for n in range(so.current_index(now, toggles) + 1, 10**7)
+                 if so.offers()[n % len(so.offers())].key == p["offer"])
+        raise ScenarioError(f"{p['offer']} is not on sale now; its next run starts at game time "
+                            f"{so.EPOCH + n * stride} (a dev server started with ARCANE_GAME_EPOCH there has it)")
+    state = _load_state(game, public_id)
+    state.setdefault(so.STATE_KEY, {})[str(a.n)] = a.offer.limit
+    _save_state(game, public_id, state)
+    return f"special offer {a.offer.key} ({a.offer.item.id}) bought {a.offer.limit} / {a.offer.limit}, on sale until {a.end}"
+
+
 SCENARIOS: dict[str, Scenario] = {s.name: s for s in (
     Scenario(
         "raid-reward",
@@ -568,6 +599,14 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in (
                        _parse_unit),
          "level": Param("unit level; default 1", _parse_int(1, 100), lambda _p: 1),
          "tier": Param("gear tier; default 1", _parse_int(1, 20), lambda _p: 1)}),
+    Scenario(
+        "special-offer-sold-out",
+        "a rotating special offer on sale now bought up to its limit (the account past the tutorial)",
+        "Home > STORE > the special offers tab: the offer's card OUT OF STOCK, its buy button a countdown to the "
+        "end of its run (no purchase)",
+        _special_offer_sold_out,
+        {"offer": Param("the offer's key (content/store/special_offers.json); default the first limited offer on "
+                        "sale now", _parse_offer, lambda _p: "")}),
 )}
 
 

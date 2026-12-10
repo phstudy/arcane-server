@@ -102,7 +102,7 @@ def store_preview_label(it: pb.StoreItem, item_id: int) -> str:
 def store_bottom_label(it: pb.StoreItem) -> str | None:
     """A store card's bottom label (StoreItemWidget.SetPurchaseLimits 0x15A659C), from the last purchase_data entry:
     available = remaining_purchases - count; below 1 "OUT OF STOCK", which does not disable the buy button
-    (StoreItemBuyButtons.ConfigureForItem: only a cooldown does)."""
+    (StoreItemBuyButtons.ConfigureForItem: only a cooldown does, `purchase_limited`)."""
     if not it.purchase_limits.purchase_data or it.is_purchase_limits_hidden:
         return None
     d = it.purchase_limits.purchase_data[-1]
@@ -111,6 +111,15 @@ def store_bottom_label(it: pb.StoreItem) -> str | None:
         return "OUT OF STOCK"
     return f"{available} / {d.remaining_purchases} " + ("DAILY LIMIT" if d.granularity == pb.DAY_PURCHASE_LIMIT_GRANULARITY
                                                         else "AVAILABLE")
+
+
+def purchase_limited(limits: pb.PurchaseLimits, now: float) -> bool:
+    """StoreExtensions.IsLimited (0x18DAC9C): Chronos.FromServerTimestampS(limit_elapsed_timestamp) - SyncedRealTimeUtc
+    > 1 s. The only thing that keeps a store card's buy button from buying (StoreController.BuyItem refuses locally,
+    the button shows the time left instead of the price); the purchase counts do not. The original's "no cooldown" value
+    18446744011573954816 reads as a time long past."""
+    ts = limits.limit_elapsed_timestamp
+    return (ts if ts < 2**63 else ts - 2**64) - now > 1
 
 
 def deep_linked_tab(store: pb.StoreResponse, sublocation: str) -> pb.StoreTab | None:
