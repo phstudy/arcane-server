@@ -3,7 +3,8 @@
 The helper runs the engine library's arm64 code in a JIT on any host (tools/battle_host.py setup puts the library in
 var/battle_host/). The protocol is a request/response pipe (native/cas_jit/src/protocol.h; a test keeps the op
 numbers below equal to it), so one EngineProcess serialises its calls; the battle server spreads battles over several
-processes. The helper's error output (a guest error it also answers with) goes to this process's stderr.
+processes. The helper's error output (a guest error it also answers with) goes to this process's stderr. Where the
+library runs natively (an arm64 Android device), native_host.py serves the same protocol (EngineCommand `native:`).
 """
 
 from __future__ import annotations
@@ -12,12 +13,15 @@ import asyncio
 import os
 import shlex
 import struct
+import sys
 from dataclasses import dataclass
 
 from arcane_server.battle_host import host as battle_host
 
 OP_VERSION, OP_SCRIPT, OP_INIT, OP_BOOTSTRAP, OP_BEGIN, OP_MESSAGE, OP_FORFEIT, OP_UPDATE = range(1, 9)
 OP_CATCHUP, OP_SETVALUE, OP_SHUTDOWN, OP_ISV2, OP_MEM = range(9, 14)
+
+NATIVE = "native:"  # EngineCommand.from_setting: the engine library loaded by native_host.py
 
 
 def split_command(value: str, windows: bool = os.name == "nt") -> tuple[str, ...]:
@@ -40,7 +44,11 @@ class EngineCommand:
 
     @classmethod
     def from_setting(cls, value: str) -> EngineCommand:
-        """Settings.engine_cmd (ARCANE_ENGINE_CMD, shell words); empty: the battle host in var/battle_host/."""
+        """Settings.engine_cmd (ARCANE_ENGINE_CMD): shell words; `native:<libcas-battle.so>`: the engine loaded as is
+        by this Python (native_host.py, where the library runs natively: an arm64 Android device); empty: the battle
+        host in var/battle_host/."""
+        if value.startswith(NATIVE):
+            return cls((sys.executable, "-m", "arcane_server.battle_server.native_host", value[len(NATIVE):]))
         if value:
             return cls(split_command(value))
         return cls(battle_host.BattleHost(battle_host.DEFAULT_ROOT).engine_argv())

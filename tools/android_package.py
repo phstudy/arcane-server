@@ -4,7 +4,9 @@
     uv run python tools/android_package.py --record-app-contract --min-app X.Y.Z
 
 Writes <out>/arcane-server-android-<version>.zip (src/arcane_server, content, proto: the tracked files of those
-folders, laid out as in the repo so the server finds its content), <zip>.sha256 and arcane-server-update.json, the
+folders, laid out as in the repo so the server finds its content; and ENGINE_HOSTS: the battle engine's hosts for the
+app's battle server, built from native/cas_jit, which the patcher puts into the APK: a downloaded update cannot
+run them, so an update keeps the app's, and the engine protocol between them is part of the app contract), <zip>.sha256 and arcane-server-update.json, the
 file an offline app built with arcane-patcher reads to update its server by itself (version, min_app, the zip's name,
 sha256 and size; the release attaches it, and the app takes it from the latest release). No client data goes in; the
 phone imports that separately. The zip is reproducible (fixed timestamps and order), so its sha256 can be pinned.
@@ -38,6 +40,11 @@ APP_CONTRACT = ROOT / "tools" / "android_app.json"
 # patchfile.CONTENT_PIN_FIELDS)
 CONTENT_PIN_FIELDS = ("metadata_sha256", "gamedata_sha256", "gamedata_json_sha256", "localization_sha256")
 VERSION = re.compile(r"\d+(\.\d+)*")
+CAS_JIT_OUT = ROOT / "native" / "cas_jit" / "out"
+# the zip's engine hosts: name in the zip -> native/cas_jit's output (build.py host --android <abi>). The x86_64
+# Android one runs the arm64 engine on PC emulators; an arm64 phone loads the engine as is (native_host.py).
+ENGINE_HOSTS = {"native/android-x64/cas_jit": "android-x64/cas_jit"}
+ENGINE_PROTOCOL = ROOT / "native" / "cas_jit" / "src" / "protocol.h"  # battle_server/engine.py speaks it
 
 
 class ContractError(SystemExit):
@@ -70,8 +77,11 @@ def app_contract(root: Path = ROOT) -> dict:
         pins[f.stem] = {k: release[k] for k in CONTENT_PIN_FIELDS if k in release}
     picker = (root / "src" / "arcane_server" / "account_picker.py").read_text(encoding="utf-8")
     schema = re.search(r"^LIST_SCHEMA_VERSION = (\d+)", picker, re.M)
+    protocol = root / ENGINE_PROTOCOL.relative_to(ROOT)
     return {
         "python": project.get("requires-python", ""),
+        # the app's engine hosts (ENGINE_HOSTS) come with the app: a server speaking another protocol needs a new one
+        "engine_protocol": hashlib.sha256(protocol.read_bytes()).hexdigest() if protocol.exists() else None,
         "dependencies": sorted(project.get("dependencies", [])),
         "content_pins": pins,
         "account_picker": {
@@ -119,8 +129,13 @@ def check_contract(root: Path = ROOT, path: Path = APP_CONTRACT) -> str:
     return read_recorded(path)["min_app"]
 
 
-def build(out_dir: Path) -> tuple[Path, Path]:
+def build(out_dir: Path, cas_jit_out: Path | None = None) -> tuple[Path, Path]:
+    """cas_jit_out: native/cas_jit's output folder (CAS_JIT_OUT by default)."""
     min_app = check_contract()
+    hosts = {name: (cas_jit_out or CAS_JIT_OUT) / built for name, built in ENGINE_HOSTS.items()}
+    if missing := [str(f) for f in hosts.values() if not f.is_file()]:
+        raise SystemExit(f"android_package: no engine host at {', '.join(missing)}: build it with `python "
+                         "native/cas_jit/build.py guest && python native/cas_jit/build.py host --android x86_64`")
     out_dir.mkdir(parents=True, exist_ok=True)
     z = out_dir / f"arcane-server-android-{version()}.zip"
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -129,6 +144,11 @@ def build(out_dir: Path) -> tuple[Path, Path]:
             info.external_attr = 0o644 << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             zf.writestr(info, (ROOT / rel).read_bytes())
+        for name, built in hosts.items():
+            info = zipfile.ZipInfo(name, EPOCH)
+            info.external_attr = 0o755 << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(info, built.read_bytes())
     data = z.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     sha = z.with_name(z.name + ".sha256")

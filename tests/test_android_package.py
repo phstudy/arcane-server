@@ -12,13 +12,28 @@ from arcane_server.config import PROJECT_ROOT
 sys.path.insert(0, str(PROJECT_ROOT / "tools"))
 
 import android_package  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def engine_hosts(tmp_path, monkeypatch):
+    """A built x86_64 Android cas_jit (its bytes: the zip must carry exactly them)."""
+    out = tmp_path / "cas_jit_out"
+    for built in android_package.ENGINE_HOSTS.values():
+        (out / built).parent.mkdir(parents=True, exist_ok=True)
+        (out / built).write_bytes(b"\x7fELF x86_64 android cas_jit")
+    monkeypatch.setattr(android_package, "CAS_JIT_OUT", out)
+    return out
 
 
 def test_package_contains_no_client_files(tmp_path):
     z, sha = android_package.build(tmp_path)
     assert z.name == f"arcane-server-android-{android_package.version()}.zip"
     names = zipfile.ZipFile(z).namelist()
-    assert names and all(n.split("/")[0] in {"src", "content", "proto", "LICENSE", "README.md"} for n in names)
+    assert names and all(n.split("/")[0] in {"src", "content", "proto", "native", "LICENSE", "README.md"}
+                         for n in names)
+    host = zipfile.ZipFile(z).getinfo("native/android-x64/cas_jit")
+    assert zipfile.ZipFile(z).read(host) == b"\x7fELF x86_64 android cas_jit" and host.external_attr >> 16 == 0o755
     assert "LICENSE" in names
     assert any(n == "src/arcane_server/__main__.py" for n in names)
     assert "content/clients/v29.json" in names
@@ -110,3 +125,24 @@ def test_changed_content_pins_or_picker_tables_need_a_higher_min_app(tmp_path):
     picker.write_text(picker.read_text(encoding="utf-8").replace("LIST_SCHEMA_VERSION = 1", "LIST_SCHEMA_VERSION = 2"),
                       encoding="utf-8")
     assert any(p.startswith("account_picker changed") for p in android_package.contract_problems(tmp_path, path))
+
+
+def test_a_package_without_its_engine_host_says_how_to_build_it(tmp_path):
+    with pytest.raises(SystemExit, match=r"build.py host --android x86_64"):
+        android_package.build(tmp_path / "out", tmp_path / "nothing")
+
+
+def test_a_changed_engine_protocol_needs_a_higher_min_app(tmp_path):
+    """The app's engine host speaks the protocol of the server it was built with; a server update keeps the app's
+    host, so a server speaking another protocol must not reach an app built before it."""
+    import shutil
+
+    root = tmp_path / "tree"
+    for rel in ("pyproject.toml", "src/arcane_server/account_picker.py", "native/cas_jit/src/protocol.h"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(PROJECT_ROOT / rel, root / rel)
+    shutil.copytree(PROJECT_ROOT / "content" / "clients", root / "content" / "clients")
+    recorded = tmp_path / "app.json"
+    android_package.record("0.7.0", root, recorded)
+    (root / "native/cas_jit/src/protocol.h").write_text("// another protocol\n", encoding="utf-8")
+    assert any("engine_protocol changed" in p for p in android_package.contract_problems(root, recorded))

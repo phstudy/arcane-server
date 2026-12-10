@@ -198,10 +198,6 @@ def self_check(out: TextIO = sys.stdout) -> int:
         problems.append(f"flatc does not run: {r.stdout or r.stderr}")
     import arcane_server.app  # noqa: F401
     import arcane_server.battle_server.server  # noqa: F401
-    from py_mini_racer import MiniRacer  # the AI levels mid / high search in it (battle_server/lookahead.py)
-
-    if MiniRacer().eval("6 * 7") != 42:
-        problems.append("the JavaScript engine (py_mini_racer) does not run")
 
     for p in problems:
         out.write(f"self-check: {p}\n")

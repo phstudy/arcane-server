@@ -254,7 +254,8 @@ address and the page answers loopback host names only.
 | `ARCANE_BATTLE_SERVER`, `ARCANE_BATTLE_PORT`, `ARCANE_BATTLE_SECRET`, `ARCANE_MAX_BATTLES` | | multiplayer battle server |
 | `ARCANE_SCENARIO` | | a quick-entry scenario (`name[:param=value,...]`, `scenarios.py`) applied to the first account that logs in: test servers only, refused on `multiplayer` |
 | `ARCANE_SCENARIO_ROUTE` | off | `1`: `GET /scenarios` and `POST /scenarios/apply {"scenario", "player" \| "anon_id"}` for test scripts; loopback `ARCANE_HOST` only, refused on `multiplayer` |
-| `ARCANE_ENGINE_CMD` | `var/battle_host/` | the battle engine helper's command (shell words) |
+| `ARCANE_ENGINE_CMD` | `var/battle_host/` | the battle engine helper's command (shell words), or `native:<path to libcas-battle.so>` where the engine library runs as is (an arm64 Android device) |
+| `ARCANE_BATTLE_CHILD` | off | `1`: the game server runs the battle server itself on `ARCANE_BATTLE_SERVER`'s port, restarts it when it exits and stops it on exit (the offline app) |
 | `ARCANE_WEB_CLIENT_DIR` | | the built browser client served at `/play/` |
 | `ARCANE_LOCAL_WEB_CONTENT` | off (`1` from `arcane_server.local` and Arcane Play on a loopback host) | `1`: the browser client on this computer reads the imported content set from the server (`GET /web/content`), so it needs no import of its own; loopback `ARCANE_HOST` only, and only for this computer's own browser (no proxy or tunnel, no other site's name) |
 | `ARCANE_GAME_EPOCH` | | the start of the game calendar |

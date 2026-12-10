@@ -37,12 +37,12 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     ARCANE_LOCAL_RUN="docker compose run --rm arcane"
 
 COPY pyproject.toml uv.lock LICENSE ./
-RUN uv sync --locked --no-dev --extra lookahead --no-install-project
+RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 COPY content ./content
 COPY proto ./proto
 COPY tools ./tools
-RUN uv sync --locked --no-dev --extra lookahead
+RUN uv sync --locked --no-dev
 
 EXPOSE 18080 18081
 # Not root: what the servers write into the mounted folders belongs to the user (compose.yaml passes their ids).

@@ -127,3 +127,61 @@ async def test_a_client_played_defender_is_at_the_ai_level(client, level, serve_
         enemy_player_id=target.id, units=units, spells=spells, leader_unit=units[1]), pb.KothChallengeBattleStartResponse)
     ais = [p.ai_content_id for p in pb.BattleLib_Bootstrap.FromString(res.bootstrap_bytes).players]
     assert ais == [EN, smart_ai.IMIT_AI_ID if imit else EN]
+
+
+def _conf(js: str) -> dict:
+    """The search's __CONF__ as injected (insearch.inject_search)."""
+    import json
+
+    return json.loads(re.search(r'\{"mode":"search"[^}]*\}', js).group(0))
+
+
+def test_the_search_budgets_are_the_levels():
+    """mid tries the model's 3 best options 1 turn on; high 3 options 4 turns on, its tries knowing their casts' dice."""
+    from arcane_server.battle_server import insearch
+
+    assert insearch.SEARCH_BUDGETS == {"mid": {"topk": 3, "horizon": 1, "rollouts": 1, "peek": False},
+                                       "high": {"topk": 3, "horizon": 4, "rollouts": 1, "peek": True}}
+
+
+@pytest.mark.requires_client_data
+def test_the_client_and_the_battle_server_search_at_the_levels_budget():
+    """One budget per level (insearch.SEARCH_BUDGETS) in a client's served script and in the battle server's, which
+    also make the PvE enemies ImitAi; the battle server's tries draw the battle's own seed (0: __battleSeed)."""
+    from arcane_server.battle_server import insearch
+    from arcane_server.gamedata import Gamedata
+
+    gd = Gamedata(load_settings().gamedata_json)
+    original = bytes(gd.raw["battleScript"])
+    server = insearch.level_scripts(original, smart_ai.imit_model())
+    assert set(server) == set(AI_LEVELS)
+    assert server["original"] == battle_script.decode(battle_script.fixed_script(original))
+    assert "__sDecide" not in server["ml"] and "_ImitAiPve" in server["ml"]
+    units = [u["id"] for u in gd.raw["unit"]]
+    for level, budget in insearch.SEARCH_BUDGETS.items():
+        client = battle_script.decode(insearch.client_script(original, smart_ai.imit_model(), units, level=level))
+        assert {k: _conf(client)[k] for k in budget} == budget and _conf(client)["seed"] == 1
+        assert {k: _conf(server[level])[k] for k in budget} == budget and _conf(server[level])["seed"] == 0
+        assert "_ImitAiPve" in server[level]
+
+
+def test_each_level_builds_its_search_for_clients_and_the_battle_server(monkeypatch):
+    """Without the content set (a stand-in script with the one decision call the search wraps): the client's script
+    and the battle server's of each level carry the level's budget; a client's tries draw seed 1, a battle server's
+    the battle's own (0: __battleSeed); original is the fixed script, ml has no search; both make the PvE enemies
+    ImitAi."""
+    from arcane_server.battle_server import insearch
+
+    tiny = '"use strict";var x={f:function(t){var n;(n=this.Nv.Yv(t));return n}};'
+    monkeypatch.setattr(battle_script, "fixed_script", lambda raw: battle_script.encode(tiny, 0))
+    monkeypatch.setattr(smart_ai, "inject_smart_ai", lambda fixed, **kw: fixed)
+    monkeypatch.setattr(smart_ai, "remap_ais", lambda js, ais, cls: js + f"/*{cls}*/")
+    monkeypatch.setattr(smart_ai, "id_modulus", lambda units: 7)
+    server = insearch.level_scripts(b"raw", {})
+    assert set(server) == set(AI_LEVELS) and server["original"] == tiny
+    assert server["ml"] == tiny + "/*_ImitAiPve*/"
+    for level, budget in insearch.SEARCH_BUDGETS.items():
+        client = battle_script.decode(insearch.client_script(b"raw", {}, [1], level=level))
+        for js, seed in ((client, 1), (server[level], 0)):
+            assert {k: _conf(js)[k] for k in budget} == budget and _conf(js)["seed"] == seed
+            assert "/*_ImitAiPve*/" in js and "__sDecide" in js

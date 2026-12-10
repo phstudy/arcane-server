@@ -9,13 +9,14 @@ import re
 from pathlib import Path
 
 from arcane_server import battle_script, smart_ai
-from arcane_server.battle_server.lookahead import BINDINGS
 
 JS = Path(__file__).parent / "js" / "insearch.js"
 BATTLE_API = Path(__file__).parent / "js" / "battle_api.js"  # the script's objects by what they are
 TEAM_HP = Path(__file__).parent / "js" / "team_hp.js"  # the health a try is scored by, before the search
 # the script's one call of a unit's AI decision (Battle_TryBeginNextTurn's turn code): the search decides there
 DECISION_CALL = "(n=this.Nv.Yv(t))"
+# the script's entry points and the native side's externs by their names in the script
+BINDINGS = json.loads((Path(__file__).parent / "js" / "engine_bindings.json").read_text(encoding="utf-8"))
 
 
 def _extern(native: str) -> str:
@@ -66,27 +67,48 @@ def search_script(script: bytes, **kw) -> bytes:
     return battle_script.encode(inject_search(battle_script.decode(script), **kw), 9)
 
 
-# the search a client's script runs at the mid and high AI levels: the model's 3 best options, each played 1 turn on
-# once (s3-h1: the measured in-script search, POCO F5 median 249 ms a decision)
-CLIENT_SEARCH = {"topk": 3, "horizon": 1, "rollouts": 1}
+# The search budget of each AI level, the same wherever a battle runs: a client's local battles and every battle
+# server's. topk: the model's best options tried; horizon: turns each try plays; rollouts: tries per option; peek
+# (high): the forced turn draws the battle's own dice. Measured on 171 maxed mirror matchups x 2 seats x 3 seeds, the
+# defender's win rate against the stock AI: mid 65.0%, high 74.6% (+4.4 points [+1.3, +7.5] over high with horizon
+# 1), a decision 1.3x mid's time (on a phone mid's median is 249 ms). No budget without peek beat mid's (horizon 4,
+# 5 options or every option: within +-1 point).
+SEARCH_BUDGETS: dict[str, dict] = {
+    "mid": {"topk": 3, "horizon": 1, "rollouts": 1, "peek": False},
+    "high": {"topk": 3, "horizon": 4, "rollouts": 1, "peek": True},
+}
+
+
+def _level_js(fixed: bytes, model: dict, level: str, seed: int) -> str:
+    """The decoded script of an AI level above original: ImitAi playing `model` (only SmartAi's preset it extends),
+    the PvE enemies' AIs (smart_ai.PVE_ENEMY_AIS, li / oi) made _ImitAiPve, and at mid / high the level's search
+    (SEARCH_BUDGETS), its tries seeded by `seed`."""
+    if level not in ("ml", *SEARCH_BUDGETS):
+        raise ValueError(f"AI level {level!r}")
+    imit = battle_script.decode(smart_ai.inject_smart_ai(fixed, imit_model=model, presets=(0,), compress_level=0))
+    js = smart_ai.remap_ais(imit, smart_ai.PVE_ENEMY_AIS, "_ImitAiPve")
+    if level in SEARCH_BUDGETS:
+        js = inject_search(js, mode="search", seed=seed, **SEARCH_BUDGETS[level])
+    return js
 
 
 def client_script(original: bytes, model: dict, unit_ids, level: str = "mid") -> bytes:
     """What a client's local battles run at an AI level (config.AI_LEVELS): the original script fixed
-    (battle_script.fixed_script); above original, with ImitAi playing `model` (only SmartAi's preset it extends; its
-    keys' unit ids shortened, smart_ai.id_modulus over `unit_ids`: the content's units) and the PvE enemies' AIs
-    (smart_ai.PVE_ENEMY_AIS, li / oi) made _ImitAiPve; mid and high with the search (high's tries knowing their
-    casts' dice). Encoded (battle_script.write_script puts it into a gamedata, past the original's slot when it is
-    larger)."""
+    (battle_script.fixed_script); above it, the level's script (_level_js) with the model's keys' unit ids shortened
+    (smart_ai.id_modulus over `unit_ids`: the content's units; a client's script slot is small). Encoded
+    (battle_script.write_script puts it into a gamedata, past the original's slot when it is larger)."""
     fixed = battle_script.fixed_script(original)
     if level == "original":
         return fixed
-    if level not in ("ml", "mid", "high"):
-        raise ValueError(f"AI level {level!r}")
     units = set(unit_ids) | {int(u) for u in re.findall(r"case (\d{12,}):return new ", battle_script.decode(fixed))}
-    model = {**model, "id_mod": smart_ai.id_modulus(units)}
-    imit = battle_script.decode(smart_ai.inject_smart_ai(fixed, imit_model=model, presets=(0,), compress_level=0))
-    js = smart_ai.remap_ais(imit, smart_ai.PVE_ENEMY_AIS, "_ImitAiPve")
-    if level != "ml":
-        js = inject_search(js, mode="search", peek=level == "high", **CLIENT_SEARCH)
-    return battle_script.encode(js, 9)
+    return battle_script.encode(_level_js(fixed, {**model, "id_mod": smart_ai.id_modulus(units)}, level, 1), 9)
+
+
+def level_scripts(original: bytes, model: dict) -> dict[str, str]:
+    """The decoded script a battle server runs at each AI level (config.AI_LEVELS): the fixed script at original,
+    the level's script (_level_js, as a client's) above it, its search's tries drawing the battle's own seed (seed 0:
+    seeding.seeded_js's __battleSeed). The server sets a PvP-kind defender's AI to smart_ai.IMIT_AI_ID above
+    original. A battle server's clients only show its updates, so this script may be larger than a client's slot."""
+    fixed = battle_script.fixed_script(original)
+    return {"original": battle_script.decode(fixed),
+            **{level: _level_js(fixed, model, level, 0) for level in ("ml", *SEARCH_BUDGETS)}}

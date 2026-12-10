@@ -59,8 +59,8 @@ PROFILE_FIELDS: tuple[str, ...] = (
     "enemy_debuffs_added", "enemy_buffs_removed", "ally_buffs_added", "ally_debuffs_removed",
     "enemies_crowd_controlled", "enemies_killed", "caster_health", "summons")
 
-# What a decision's options are described by for a learned model (ImitAi, and the lookahead's recorded decisions it was
-# trained on): SmartAi's features, then the decision's context. An option is a legal
+# What a decision's options are described by for a learned model (ImitAi, and the decisions of a search looking turns
+# ahead it was trained on): SmartAi's features, then the decision's context. An option is a legal
 # (ability, target) pair, a spell with its target, or (spells) casting none: all 0 but is_none.
 OPTION_FEATURES: tuple[str, ...] = (*FEATURE_NAMES, "caster_hp", "allies_alive_5", "enemies_alive_5", "min_ally_hp",
                                     "mean_enemy_missing_hp", "is_basic", "is_none",
@@ -87,7 +87,7 @@ OPTION_FEATURES: tuple[str, ...] = (*FEATURE_NAMES, "caster_hp", "allies_alive_5
 SPECIAL_TYPE = 3  # the script's ability type enum (Ut.Su), the same value as the bootstrap's ability_type SPECIAL
 IMIT_AI_ID = 9001000000000010  # a model over OPTION_FEATURES, En's skill pool
 IMIT_AI_PVE_ID = 9001000000000011  # the same model over li / oi's skill pool (every unit ability: PvE enemies)
-# ImitAi's model: trained on the lookahead's decisions (its strength: config.ai_level)
+# ImitAi's model: trained on the decisions of a search looking turns ahead (its strength: config.ai_level)
 IMIT_MODEL = Path(__file__).parent / "battle_server" / "imit_model.json"
 
 
@@ -432,7 +432,7 @@ def _smart_ai_js(
 
 def imit_pick_js(model: dict) -> str:
     """A JS expression: the model's pick among a decision's options (imit_scores_js's highest score; trees: their
-    own pick). ImitAi decides by it, and the lookahead's tries can play on by it."""
+    own pick). ImitAi decides by it."""
     if model.get("type") == "trees":
         return _trees_pick_js(model)
     return (f"(function(){{var S={imit_scores_js(model)};return function(X){{var s=S(X),best=0;"
@@ -443,8 +443,8 @@ def imit_scores_js(model: dict) -> str:
     """A JS expression: the model's score of each of a decision's options (battle_server/imit_model.json's format: features standardized by
     mean / std, then w.z + b, or one tanh hidden layer W1, b1, w2, b2, plus its learned bias per identity key: the
     caster's ability `a<unit id>:<slot>`, the target hero `t<unit id>`, the target's slot `s<0-6>`), given SmartAi's
-    `_feats` of them: an array of scores (imit_pick_js takes the highest; the battle server's planner tries only the
-    best few, lookahead.Planner topk). With `id_mod` in the model (id_modulus), a unit id in a key is its remainder
+    `_feats` of them: an array of scores (imit_pick_js takes the highest; the search inside the script tries only
+    the best few, insearch.js topk). With `id_mod` in the model (id_modulus), a unit id in a key is its remainder
     by it: shorter keys, the same biases (a client's script slot is small)."""
     def arr(v) -> str:
         return "[" + ",".join(f"{float(x):.9g}" for x in v) + "]"
@@ -679,69 +679,3 @@ def inject_smart_ai(
     case_pos = int(sym["insert_case_at"])
     out = js[:cls_pos] + "".join(classes_js) + js[cls_pos:case_pos] + "".join(cases_js) + js[case_pos:]
     return compress_script(out, level=compress_level)
-
-
-# --- the host AI: stock En with its decisions put to __host (the training tools' lookahead, the battle server's planner)
-
-HOST_AI_ID = 9001000000000200
-
-
-def host_ai_js(sym: dict, pick_model: dict | None = None) -> str:
-    """Stock En with each decision put to the host. Options are built the way SmartAi builds them (smart_ai._pk);
-    for a spell the last option is casting none. -1 from the host: stock En's own choice; -2 (a unit's ability, with
-    `pick_model`): the model's pick (imit_pick_js), as ImitAi would decide."""
-    ext, en = sym["extends_fn"], sym["default_ai_cls"]
-    smart = "_SmartAiP0"  # SmartAi's En preset: its option list and features
-    return (
-        f",_HostAi=function(n){{"
-        f"var PICK={imit_pick_js(pick_model) if pick_model else 'null'};"
-        f"function t(){{var e=null!==n&&n.apply(this,arguments)||this;e._bu=void 0;e._ba=void 0;e._bt=void 0;return e}}"
-        f"var S={smart}.prototype;"
-        f"return {ext}(t,n),"
-        # the options and their features as SmartAi's presets list them (smart_ai: OPTION_FEATURES), stock En otherwise
-        f"t.prototype._opts=S._opts,t.prototype._feats=S._feats,t.prototype._fv=S._fv,t.prototype._st=S._st,"
-        f"t.prototype._cnt=S._cnt,t.prototype._tc=S._tc,t.prototype._xf=S._xf,t.prototype._pfx=S._pfx,"
-        # every unit's state, for the profile mode: [id in the battle, team, alive, health, shield / max health,
-        # buffs, debuffs, crowd-controlled]
-        f"t.prototype._snap=function(){{var me=this,out=[];this.vt.y4(function(u){{if(!u||!u.Bn||!u.lt)return;"
-        f"var q=u.Zr?u.Zr():null;out.push([u.Bn(),u.lt(),u.Kr&&u.Kr()?1:0,u.s2?u.s2():0,"
-        f"q?(u.a0?u.a0():0)/Math.max(1,q.z||1):0,me._cnt(u,{sym['q_cls']}.{sym['buff_prop']}),"
-        f"me._cnt(u,{sym['q_cls']}.{sym['debuff_prop']}),q&&(q.tf||q.nf||q.rf)?1:0])}});return out}},"
-        # every unit's state with its effects, for feature research:
-        # [id in the battle, team, alive, health, shield / max health, [[effect kind, polarity, value, turns], ...]].
-        # Each kind of effect is a class of its own: the kind is a hash of its prototype's method names (the same in
-        # every battle of a script); value and turns are the effect's e0() and Lu() (stacks or duration, by kind)
-        f"t.prototype._state=function(){{var out=[],H=this._kinds||(this._kinds=new Map());this.vt.y4(function(u){{"
-        f"if(!u||!u.Bn||!u.lt)return;"
-        f"var q=u.Zr?u.Zr():null,es=u.r2?u.r2(function(e){{return!!e}}):[],ef=[];"
-        f"for(var i=0;i<es.length;i++){{var e=es[i],pr=Object.getPrototypeOf(e),h=H.get(pr);"
-        f"if(h===void 0){{var sg=Object.getOwnPropertyNames(pr).sort().join(),x=5381;"
-        f"for(var j=0;j<sg.length;j++)x=((x*33)^sg.charCodeAt(j))>>>0;h=x;H.set(pr,h)}}"
-        f"ef.push([h,e.Qu?e.Qu():-1,e.e0?e.e0():0,e.Lu?e.Lu():0])}}"
-        f"out.push([u.Bn(),u.lt(),u.Kr&&u.Kr()?1:0,u.s2?u.s2():0,q?(u.a0?u.a0():0)/Math.max(1,q.z||1):0,ef])}});"
-        f"return out}},"
-        f"t.prototype._ask=function(c,abs,sp){{"
-        f"this._bu=void 0;var o=this._opts(c,abs,sp),n=o.length+(sp?1:0);if(n===0)return null;"
-        f"var me=this,k=__host(sp?1:0,n,c.lt(),function(){{return me._feats(c,o,sp)}},function(){{return me._snap()}},function(){{return me._state()}});"
-        f"if(k===-2&&PICK&&!sp)k=PICK(this._feats(c,o,sp));if(k<0)return null;"
-        f"if(sp&&k===o.length)return{{a:void 0}};"
-        f"this._bu=c;this._ba=o[k][0];this._bt=o[k][1];return{{a:o[k][0]}}}},"
-        f"t.prototype.Kv=function(pl){{"
-        f"var abs=[];if(pl&&pl.p8)for(var i=0,r=pl.p8;i<r.length;i++)if(r[i]&&r[i].zt&&r[i].zt.A8)abs.push(r[i].zt.A8);"
-        f"var q=this._ask(pl,abs,!0);return q===null?n.prototype.Kv.call(this,pl):q.a}},"
-        f"t.prototype.Yv=function(u){{"
-        f"var abs=[];if(u&&u.zt&&u.zt.y3)for(var k in u.zt.y3){{var a=u.Nt(+k);if(a&&0==a.fg)abs.push(a)}}"
-        f"var q=this._ask(u,abs,!1);return q===null?n.prototype.Yv.call(this,u):q.a}},"
-        f"t.prototype.wv=function(c,a,tgs,pref){{"
-        f"if(this._bu===c&&this._ba===a&&this._bt){{var l=tgs||this.lv(c,a);"
-        f"for(var q=0;q<l.length;q++)if(l[q]===this._bt)return this._bt}}"
-        f"return n.prototype.wv.apply(this,arguments)}},t}}({en})"
-    )
-
-
-def inject_host_ai(js: str, pick_model: dict | None = None) -> str:
-    """The script text (SmartAi already injected: inject_smart_ai) with the host AI as AI id HOST_AI_ID."""
-    sym = _locate_symbols(js)
-    case = f"case {HOST_AI_ID}:{sym['var_n']}.{sym['add_method']}(new _HostAi);break;"
-    cls_pos, case_pos = int(sym["insert_class_at"]), int(sym["insert_case_at"])
-    return js[:cls_pos] + host_ai_js(sym, pick_model) + js[cls_pos:case_pos] + case + js[case_pos:]

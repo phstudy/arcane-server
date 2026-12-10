@@ -6,9 +6,8 @@ bootstrap sent CLIENT_READY -> Battle_Begin + "rc:3" to everyone -> ticking -> b
 reported to the game server, then the final update goes out -> closed.
 
 Players driven by the engine (the AI defender of PvP/KOTH/club war: is_human with enable_auto in the bootstrap,
-no token) never connect and are never waited for. A `planned` one (the mid and high AI levels: config.ai_level) is
-played by the lookahead instead (lookahead.py): a manual player in the engine, its units' casts picked when their
-turn starts.
+no token) never connect and are never waited for. How they decide is in the script the server picks for the
+battle's AI level (server.py; at mid and high the in-script search, insearch.py, runs inside the engine's update).
 """
 
 from __future__ import annotations
@@ -16,13 +15,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from enum import Enum
 
 from aiohttp import web
 
-from arcane_server.battle_server import lookahead
 from arcane_server.battle_server.engine import EngineError, EngineProcess
 from arcane_server.proto import serverproto_pb2 as pb
 
@@ -123,6 +121,23 @@ def parse_control(text: str) -> tuple[int, list[str]] | None:
         return None
 
 
+SEARCH_PREFIX = "SEARCH "  # insearch.js, once per searched decision: SEARCH <n> <ms> <records> <missed> <options>
+
+
+def search_seconds(buf: bytes) -> float:
+    """The time the in-script search's decisions in an update took (their SEARCH lines' milliseconds)."""
+    if not buf:
+        return 0.0
+    ms = 0
+    for r in pb.BattleLib_UpdateResultList.FromString(buf).results:
+        for line in r.debug_logs:
+            if line.startswith(SEARCH_PREFIX):
+                parts = line.split()
+                if len(parts) > 2 and parts[2].isdigit():
+                    ms += int(parts[2])
+    return ms / 1000
+
+
 def battle_ended(buf: bytes) -> pb.BattleLib_UpdateResult.BattleEnded | None:
     if not buf:
         return None
@@ -135,8 +150,9 @@ def battle_ended(buf: bytes) -> pb.BattleLib_UpdateResult.BattleEnded | None:
 class Battle:
     def __init__(self, battle_id: str, kind: str, bootstrap: bytes, humans: list[Human], report_token: str,
                  engine: EngineProcess, reporter: Reporter, clock: Callable[[], float] = time.monotonic,
-                 planned: Sequence[int] = (), peek: bool = False,
-                 planner_factory: Callable[..., object] | None = None) -> None:
+                 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep, wall: Callable[[], float] = time.time) -> None:
+        """clock / sleep / wall: the monotonic clock, its sleep and the wall clock the engine is told (tests play
+        battles on virtual time with their own)."""
         self.id = battle_id
         self.kind = kind
         self.bootstrap = bootstrap
@@ -145,6 +161,8 @@ class Battle:
         self.engine = engine
         self.reporter = reporter
         self.clock = clock
+        self.sleep = sleep
+        self.wall = wall
         self.state = State.BOOTSTRAPPING
         self.created = clock()
         self.first_ready: float | None = None
@@ -158,20 +176,12 @@ class Battle:
         self._task: asyncio.Task | None = None
         self.on_closed: Callable[[Battle], None] | None = None
         self.ticks = 0
-        # the lookahead: the players it plays, their teams, the native side's entry calls so far, its planner
-        self.planned = tuple(planned)
-        self.peek = peek  # the high level: the planner's tries know their casts' dice (lookahead.Planner)
-        self.planner_factory = planner_factory or lookahead.Planner
-        self.seed = lookahead.battle_seed(battle_id)
-        teams = {p.player_id: p.team_id for p in pb.BattleLib_Bootstrap.FromString(bootstrap).players}
-        self._planned_team = {teams[p]: p for p in self.planned if p in teams}
-        self._players = sorted(teams)
-        self._calls: list[list] = []
-        self._planner = None
 
     # --- setup ------------------------------------------------------------------------------------------
 
-    def start(self, script: bytes) -> None:
+    def start(self, script: bytes | Callable[[], bytes]) -> None:
+        """script: the engine's script, or what builds it (run in a worker thread: a seeded script is compressed per
+        battle, megabytes the event loop of every running battle must not wait on)."""
         self._task = asyncio.create_task(self._run(script), name=f"battle {self.id}")
 
     def human_for_token(self, token: str) -> Human | None:
@@ -230,22 +240,11 @@ class Battle:
 
     # --- the battle -------------------------------------------------------------------------------------
 
-    async def _run(self, script: bytes) -> None:
+    async def _run(self, script: bytes | Callable[[], bytes]) -> None:
         try:
-            bootstrap = self.bootstrap
-            if self.planned:
-                try:
-                    self._planner = await asyncio.to_thread(self.planner_factory, script, peek=self.peek)
-                    script = lookahead.engine_script(script, self.seed)
-                    bootstrap = lookahead.manual(bootstrap, self.planned)
-                except Exception as e:  # the engine plays them: expected without the `lookahead` extra only
-                    if isinstance(e, ImportError):
-                        log.warning("battle %s: no lookahead (%r), the engine AI plays players %s", self.id, e,
-                                    list(self.planned))
-                    else:  # a broken planner must not pass for a missing extra
-                        log.exception("battle %s: the lookahead planner failed to start, the engine AI plays "
-                                      "players %s", self.id, list(self.planned))
-                    self._planner, self.planned, self._planned_team = None, (), {}
+            if callable(script):
+                script = await asyncio.to_thread(script)
+            script, bootstrap = await self._prepare(script, self.bootstrap)
             await self.engine.start(script)
             self._eid = await self.engine.init()
             await self.engine.bootstrap(self._eid, bootstrap)
@@ -294,25 +293,25 @@ class Battle:
     async def _tick_loop(self) -> None:
         last = self.clock()
         while self.state == State.RUNNING:
-            await asyncio.sleep(TICK_S)
+            await self.sleep(TICK_S)
             now = self.clock()
-            real_dt, last = now - last, now
+            real_dt, last = max(0.0, now - last), now
             await self._check_abandoned(now)
             async with self._frames:
-                turn = await self._tick(real_dt)
-            if turn is not None:  # outside the frame lock: a plan takes seconds, a joining socket must not wait on it
-                if self.state == State.RUNNING:
-                    await self._plan_turn(turn)
-                # the engine did not run while the planner decided, and the next update must not count that time
-                # either: it would reach the engine as game time (dt) and run the unit's turn timer out, so the casts
-                # sent for it arrive after its turn (refused). An AI's decision takes no game time in the original.
-                last = self.clock()
+                buf = await self._tick(real_dt)
+            # an AI that decided inside this update (the in-script search plays its tries in the engine) took that
+            # long: the next update must not hand it to the engine as game time (an AI's decision takes none in the
+            # original, and the unit after it would lose that much of its turn)
+            last += search_seconds(buf)
+            # outside the frame lock: deciding between updates may take seconds, a joining socket must not wait on it
+            if await self._between_updates(buf):
+                last = self.clock()  # time spent deciding outside the engine is not game time either
         if self.state == State.ENDED:
-            await asyncio.sleep(END_LINGER_S)
+            await self.sleep(END_LINGER_S)
 
-    async def _tick(self, real_dt: float) -> dict | None:
-        """One engine update, sent to the clients; the turn that began in it for the planner, or None."""
-        buf = await self.engine.update(self._eid, real_dt * self.speed(), real_dt, int(time.time()))
+    async def _tick(self, real_dt: float) -> bytes:
+        """One engine update, sent to the clients (as _shown makes it); the update as the engine made it."""
+        buf = await self.engine.update(self._eid, real_dt * self.speed(), real_dt, int(self.wall()))
         self.ticks += 1
         ended = battle_ended(buf)
         if ended is not None:
@@ -327,45 +326,27 @@ class Battle:
                 await self.reporter(self.outcome)  # before the clients see the end: they ask for the result
             except Exception:
                 log.exception("battle %s: reporting the result failed", self.id)
-        turn = None
-        if self._planner is not None:
-            self._calls += lookahead.recorded_calls(buf)
-            turn = lookahead.begun_turn(buf)
-            for refused in lookahead.refused_casts(buf, self.planned):  # the planner only offers what the script takes
-                log.warning("battle %s: the engine refused a planned cast %s", self.id, refused)
-            buf = lookahead.without_records(buf)
-        if buf:
-            await self._broadcast_bytes(buf)
-        return turn
+        shown = self._shown(buf)
+        if shown:
+            await self._broadcast_bytes(shown)
+        return buf
 
-    async def _plan_turn(self, ts: dict) -> None:
-        """A unit's turn began (lookahead.begun_turn: once per turn, the current one): a planned team's unit gets the
-        lookahead's cast before the next update (the battle waits for it, a few seconds; without one its turn runs out
-        into a basic attack)."""
-        team = int(ts.get("ab", -1))
-        player = self._planned_team.get(team)
-        if player is None:
-            return
-        try:
-            plan = await asyncio.to_thread(self._planner.plan, list(self._calls), self.seed, player, team,
-                                           self._players)
-        except Exception:
-            log.exception("battle %s: planning failed", self.id)
-            return
-        spell = lookahead.spell_cast(plan, player)
-        if spell is not None:  # the player's spell first: the unit keeps its turn
-            await self.engine.message(self._eid, player, spell)
-        if plan.get("none") == lookahead.NOT_OURS:  # a unit of the team its player does not play (a summon); asked
-            # again on each of its turns: unit ids are reused (a revived unit, a new summon takes the first free slot)
-            log.debug("battle %s: unit %s is not player %d's: not planned", self.id, ts.get("l"), player)
-            return
-        if plan.get("none") == lookahead.NO_OPTION:  # nothing the unit can cast this turn: the engine plays it
-            log.debug("battle %s: unit %s has no option this turn", self.id, ts.get("l"))
-            return
-        if "none" in plan or plan.get("unit") != ts.get("l"):
-            log.warning("battle %s: no plan for unit %s: %s", self.id, ts.get("l"), plan.get("none", plan.get("unit")))
-            return
-        await self.engine.message(self._eid, player, lookahead.cast(plan))
+    # --- what a battle that decides outside the engine hooks into (a subclass) -----------------------------------
+
+    async def _prepare(self, script: bytes, bootstrap: bytes) -> tuple[bytes, bytes]:
+        """The script and bootstrap the engine starts with."""
+        return script, bootstrap
+
+    def _shown(self, buf: bytes) -> bytes:
+        """An update as the clients get it."""
+        return buf
+
+    async def _between_updates(self, buf: bytes) -> bool:
+        """After an update went out: True when this took time that must not reach the engine as game time."""
+        return False
+
+    async def _closing(self) -> None:
+        """Before the sockets and the engine close."""
 
     async def _check_abandoned(self, now: float) -> None:
         for h in self.humans.values():
@@ -387,9 +368,7 @@ class Battle:
         await self._broadcast_text(control(RC.SERVER_SOCKET_FAILURE))
 
     async def _close(self) -> None:
-        planner, self._planner = self._planner, None
-        if planner is not None:  # waits for a plan still running in its worker thread (lookahead.Planner.close)
-            await asyncio.to_thread(planner.close)
+        await self._closing()
         for h in self.humans.values():
             for ws in list(h.sockets):
                 await ws.close()
@@ -414,9 +393,7 @@ class Battle:
             human.sockets.discard(ws)
             human.joining.add(ws)
             await _safe(ws.send_str(control(RC.ALL_CLIENTS_READY)))
-            buf = await self.engine.catch_up(self._eid) if self._eid is not None else b""
-            if self._planner is not None:
-                buf = lookahead.without_records(buf)
+            buf = self._shown(await self.engine.catch_up(self._eid)) if self._eid is not None else b""
             if buf:
                 await _safe(ws.send_bytes(buf))
             if ws in human.joining:  # (still connected)

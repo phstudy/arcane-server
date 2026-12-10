@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from aiohttp import WSMsgType, web
 from google.protobuf.internal import api_implementation
 
-from arcane_server import account_picker, admin, battle_settlement, clock, handlers, remote_battles, time_basis  # noqa: F401  (handlers registers RPC handlers)
+from arcane_server import account_picker, admin, battle_child, battle_settlement, clock, handlers, remote_battles, time_basis  # noqa: F401  (handlers registers RPC handlers)
 from arcane_server import email_connect, join, news, population, population_growth, remote_pve, scenarios, startup, web_content, websockets  # noqa: F401  (registers its hook)
 from arcane_server import bundle_http
 from arcane_server.config import Settings, settings_problems
@@ -485,6 +485,7 @@ def create_app(settings: Settings, phases: startup.Phases | None = None) -> web.
     admin.setup(app, settings, game)  # /admin/ (only when enabled; fails startup on an unsafe config)
     account_picker.setup(app, settings, game)  # /offline/accounts (offline launcher only)
     scenarios.setup(app, settings, game)  # /scenarios (ARCANE_SCENARIO_ROUTE: test servers only)
+    battle_child.setup(app, settings)  # the battle server as this server's child (ARCANE_BATTLE_CHILD: offline app)
     web_content.setup(app, settings, game)  # /web/content (ARCANE_LOCAL_WEB_CONTENT: this computer's browser only)
     app[WARM] = {}
     app.on_startup.append(lambda a: _start_warming(a, phases))

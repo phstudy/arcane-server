@@ -144,16 +144,15 @@ class Toggles:
         1, 1, "the game clock runs N times real time, 1..7 (clock.py): everything time-based (schedules, seasons, "
         "daily resets, energy, VIP days, cooldowns, timers, raids) runs N times faster; multiplayer must be 1")
     ai_level: str = _toggle(
-        "mid", "original", "how strongly the computer plays: original (the stock AI); ml (an imitation model of the "
-        "lookahead's choices, ImitAi: smart_ai.py); mid (looking ahead without knowing the dice); high (looking ahead "
-        "knowing them). The PvE enemies of campaigns, events, towers and the club dungeon (AIs li / oi, smart_ai."
-        "PVE_ENEMY_AIS) play ImitAi above original, with the battle script's own search at mid / high, wherever the "
-        "battle runs (the client's served script, or the battle server's for a browser); other enemies (raid and "
-        "expedition bosses) stay original. A PvP-kind defender on the battle server plays ImitAi (ml) or the "
-        "lookahead (mid / high: 4 turns ahead in an embedded V8, the `lookahead` extra; battle_server/lookahead.py); "
-        "measured on maxed mirror matchups: the defender wins 49% (original), 62% (ml), 68% (mid), 80% (high). "
-        "A PvP-kind defender played on the client plays ImitAi with the search, when the client got the served "
-        "script (serve_client_files)", choices=AI_LEVELS)
+        "mid", "original", "how strongly the computer plays: original (the stock AI); ml (an imitation model, ImitAi: "
+        "smart_ai.py); mid (ImitAi searching inside the battle script: its 3 best options each tried 1 turn ahead); "
+        "high (3 options tried 4 turns ahead, the tries knowing their casts' dice). One budget per level wherever a "
+        "battle runs (battle_server/insearch.py SEARCH_BUDGETS): the client's served script and the battle server's. "
+        "The PvE enemies of campaigns, events, towers and the club dungeon (AIs li / oi, smart_ai.PVE_ENEMY_AIS) play "
+        "ImitAi above original; other enemies (raid and expedition bosses) stay original. A PvP-kind defender plays "
+        "ImitAi above original: on the battle server, and on the client when it got the served script "
+        "(serve_client_files). Measured on maxed mirror matchups, the defender wins 62% (ml), 65% (mid), 75% (high) "
+        "against the stock AI", choices=AI_LEVELS)
     ai_chat: bool = _toggle(
         True, False, "server-played club members chat in English (replies, welcomes, recruit greetings, occasional "
         "donation remarks and ambient lines; ai_social.py); off in multiplayer")
@@ -229,6 +228,9 @@ class Settings:
     game_internal_url: str = "http://127.0.0.1:18080"
     engine_cmd: str = ""
     max_battles: int = 16
+    # This game server runs the battle server itself (battle_child.py: started with it, restarted when it exits,
+    # stopped with it), on the port of battle_server: the offline app, where both run on the phone.
+    battle_child: bool = False
     # Startup content checks (startup.py): "stamp" skips them when a validated stamp covers the inputs; "always".
     content_checks: str = "stamp"
     # Extract the News page's art in the background after startup (news.warm_art); tests turn it off (conftest).
@@ -355,6 +357,7 @@ def _profile_settings(port: int) -> dict:
         "game_internal_url": os.environ.get("ARCANE_GAME_INTERNAL_URL", f"http://127.0.0.1:{port}").rstrip("/"),
         "engine_cmd": os.environ.get("ARCANE_ENGINE_CMD", ""),
         "max_battles": int(os.environ.get("ARCANE_MAX_BATTLES", "16")),
+        "battle_child": os.environ.get("ARCANE_BATTLE_CHILD", "") == "1",
         "client_package": os.environ.get("ARCANE_CLIENT_PACKAGE", "").strip(),
     }
 
@@ -416,6 +419,8 @@ def settings_problems(s: Settings) -> list[str]:
                         "common Monday / Thursday schedule")
     if s.battle_server and not s.battle_secret:
         problems.append("ARCANE_BATTLE_SERVER is set but ARCANE_BATTLE_SECRET is empty")
+    if s.battle_child and not s.battle_server:
+        problems.append("ARCANE_BATTLE_CHILD=1 needs ARCANE_BATTLE_SERVER (\":port\": the port the battle server runs on)")
     if s.battle_server and not _valid_battle_address(s.battle_server):
         problems.append(f"ARCANE_BATTLE_SERVER={s.battle_server!r} must be host:port (pinned) or :port (host: the one "
                         "each client reached the game server at), port 1..65535")

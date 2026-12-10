@@ -1,25 +1,24 @@
 """The AI levels in the original engine, through the battle server (the way a PvP battle and a browser's PvE battle
-are played): a planned PvP defender plays a battle to its end; the planner's tries know their casts' dice only at high
-(peek); a PvE enemy plays the level's script, which searches its decisions with a team health it trusts, its tries
-going on with the real dice only at high.
+are played), on virtual time: a PvP defender plays ImitAi searching inside the script at mid and high, the battle ends
+and is reported, and the same battle id plays the same battle again (seeding.py); a PvE enemy plays the level's
+script, which searches its decisions with a team health it trusts, its tries going on with the real dice only at
+high.
 
-Needs the battle host (cas_jit and the engine library), the client content set and the `lookahead` extra; skipped
-where one is missing."""
+Needs the battle host (cas_jit and the engine library) and the client content set; skipped where one is missing."""
 
 from __future__ import annotations
 
 import asyncio
 import base64
-import importlib.util
-import json
+import functools
 
 import pytest
 from aiohttp import WSMsgType, web
 
 from arcane_server import battle_bootstrap as bb
-from arcane_server import battle_script, opponents, smart_ai
+from arcane_server import opponents, smart_ai
 from arcane_server.battle_server import battle as battle_mod
-from arcane_server.battle_server import insearch, lookahead
+from arcane_server.battle_server import insearch
 from arcane_server.battle_server.engine import EngineCommand
 from arcane_server.battle_server.server import SECRET_HEADER, SERVER, BattleServerSettings, create_app
 from arcane_server.battle_bootstrap import player_spell, player_unit
@@ -38,12 +37,28 @@ PM = pb.BattleLib_PlayerMessage
 
 def _ready() -> bool:
     s = load_settings()
-    return (not client_data_missing() and not EngineCommand.from_setting(s.engine_cmd).problems()
-            and importlib.util.find_spec("py_mini_racer") is not None)
+    return not client_data_missing() and not EngineCommand.from_setting(s.engine_cmd).problems()
 
 
-pytestmark = pytest.mark.skipif(not _ready(), reason="needs the battle host, the client content set and the "
-                                                     "lookahead extra")
+pytestmark = pytest.mark.skipif(not _ready(), reason="needs the battle host and the client content set")
+
+
+class VirtualTime:
+    """The battle's clock, sleep and wall clock on virtual time: a tick's sleep advances the clock at once, so the
+    battle runs as fast as the engine does (a test waits for no game time)."""
+
+    def __init__(self) -> None:
+        self.t = 0.0
+
+    def clock(self) -> float:
+        return self.t
+
+    def wall(self) -> float:
+        return 1_700_000_000 + self.t
+
+    async def sleep(self, s: float) -> None:
+        self.t += s
+        await asyncio.sleep(0)
 
 
 def _gamedata() -> Gamedata:
@@ -108,19 +123,14 @@ PEEK_PROBE = (
 
 
 async def _play(aiohttp_client, monkeypatch, bs: pb.BattleLib_Bootstrap, level: str, battle_id: str,
-                planner_factory=None, probe: str = "") -> dict:
+                probe: str = "") -> dict:
     """`bs` through the battle server at `level` with the original engine (the level scripts as the battle server builds
-    them, `probe` appended), the human (team 0's player) on auto, to its end."""
+    them, `probe` appended), the human (team 0's player) on auto, to its end, on virtual time."""
     monkeypatch.setattr(battle_mod, "END_LINGER_S", 0.2)
-    # game time 40x real time (the battle server advances the engine by real time x the players' speed): a battle in
-    # tens of seconds; the planner's and the search's decisions take no game time either way
-    monkeypatch.setattr(battle_mod.Battle, "speed", lambda self: 40.0)
     s = load_settings()
     gd = _gamedata()
-    raw = bytes(gd.raw["battleScript"])
-    units = [u["id"] for u in gd.raw["unit"]]
-    level_scripts = {lv: battle_script.encode(battle_script.decode(
-        insearch.client_script(raw, smart_ai.imit_model(), units, lv)) + probe, 0) for lv in ("ml", "mid", "high")}
+    scripts = {lv: js + (probe if lv != "original" else "")
+               for lv, js in insearch.level_scripts(bytes(gd.raw["battleScript"]), smart_ai.imit_model()).items()}
     reports: list[pb.MultiplayerBattleEndRequest] = []
     game = web.Application()
 
@@ -133,10 +143,9 @@ async def _play(aiohttp_client, monkeypatch, bs: pb.BattleLib_Bootstrap, level: 
     settings = BattleServerSettings(host="127.0.0.1", port=0, secret=SECRET,
                                     game_url=str(game_client.make_url("")).rstrip("/"),
                                     engine=EngineCommand.from_setting(s.engine_cmd), gamedata_json=s.gamedata_json)
-    app = create_app(settings, battle_script.fixed_script(raw), level_scripts, default_ai=EN)
-    planners: list = []
-    if planner_factory is not None:
-        app[SERVER].planner_factory = lambda script, peek: planners.append(planner_factory(script, peek)) or planners[-1]
+    app = create_app(settings, scripts, default_ai=EN)
+    vt = VirtualTime()
+    app[SERVER].battle_factory = functools.partial(battle_mod.Battle, clock=vt.clock, sleep=vt.sleep, wall=vt.wall)
     client = await aiohttp_client(app)
     human = next(p.player_id for p in bs.players if p.team_id == 0)  # PvP: player 0; PvE: player 1 (the enemy is 0)
     body = {"battle_id": battle_id, "kind": "test", "report_token": "report", "ai_level": level,
@@ -148,7 +157,9 @@ async def _play(aiohttp_client, monkeypatch, bs: pb.BattleLib_Bootstrap, level: 
     while (await asyncio.wait_for(ws.receive(), 120)).data != "rc:3":
         pass
     await ws.send_bytes(PM(auto_battle=PM.AutoBattle(enabled=True)).SerializeToString())
+    await ws.send_str("rc:5:0:4:1")  # 4x speed
     logs: list[str] = []
+    casts: list[tuple] = []
     acked: set[int] = set()
     refused: list = []
     while True:
@@ -157,6 +168,7 @@ async def _play(aiohttp_client, monkeypatch, bs: pb.BattleLib_Bootstrap, level: 
             results = pb.BattleLib_UpdateResultList.FromString(msg.data).results
             logs += [line for r in results for line in r.debug_logs]
             refused += [u for r in results for u in r.use_ability_responses if u.player_id == 1 and not u.success]
+            casts += [(c.source_type, c.source_id, c.ability_id) for r in results for c in r.cast_starts]
             for r in results:  # the client plays each encounter's cinematic, then tells the engine
                 for e in r.encounters_started:
                     if e not in acked:
@@ -168,68 +180,33 @@ async def _play(aiohttp_client, monkeypatch, bs: pb.BattleLib_Bootstrap, level: 
                 break
         elif msg.type != WSMsgType.TEXT:
             raise AssertionError(f"socket closed early: {msg}")
-    return {"planners": planners, "reports": reports, "logs": logs, "refused": refused}
+    for _ in range(100):  # reported, and closed: its engine process ended before the test's loop does
+        if reports and not app[SERVER].battles:
+            break
+        await asyncio.sleep(0.1)
+    return {"reports": reports, "logs": logs, "refused": refused, "casts": casts}
 
 
-class CountingPlanner(lookahead.Planner):
-    """The real planner, keeping each plan."""
-
-    def __init__(self, fixed: bytes, peek: bool = False) -> None:
-        super().__init__(fixed, peek=peek)
-        self.plans: list[dict] = []
-
-    def plan(self, *args, **kw) -> dict:
-        p = super().plan(*args, **kw)
-        self.plans.append(p)
-        return p
-
-
-async def test_a_planned_pvp_defender_plays_a_battle_to_its_end(aiohttp_client, monkeypatch, server):
-    """At mid the lookahead plays the PvP defender: it plans the defender's turns, the engine takes its casts, and the
-    battle ends and is reported."""
-    r = await _play(aiohttp_client, monkeypatch, pvp_battle(_gamedata()), "mid", "pvp-mid", CountingPlanner)
-    plans = r["planners"][0].plans
-    assert [p for p in plans if "none" not in p], "the planner chose no cast"
-    assert r["reports"] and not r["refused"]
-
-
-# the first random number a try's cast draws (laTry itself, its act recording it), beside the replayed battle's own
-# next one and a try's fresh first one
-FRESH_JS = r"""
-(function (req) {
-  laReplay(req);
-  var real = Math.random();
-  LA.eng.reseed((req.seed * 7919 + (req.calls.length + 1) * 104729 + 1) >>> 0, false);
-  var fresh = Math.random(), got = null;
-  laTry(req, function () { got = Math.random(); }, 0, 1);
-  return JSON.stringify({ real: real, fresh: fresh, cast: got });
-})
-"""
-
-
-class FreshPlanner(lookahead.Planner):
-    """The planner, recording at its first plan which numbers a try's cast draws (FRESH_JS)."""
-
-    def __init__(self, fixed: bytes, peek: bool = False) -> None:
-        super().__init__(fixed, horizon=1, rollouts=1, peek=peek)
-        self.seen: dict | None = None
-
-    def plan(self, calls, seed, player, team, players, *args, **kw) -> dict:
-        if self.seen is None:
-            req = self.request(calls, seed, player, team, players)
-            with self._lock:
-                self.seen = json.loads(self.ctx.eval(f"({FRESH_JS})({json.dumps(req)})", timeout=60_000))
-        return super().plan(calls, seed, player, team, players, *args, **kw)
+def _searches(logs: list[str]) -> list[list[str]]:
+    """The SEARCH lines without their milliseconds (insearch.js: SEARCH <n> <ms> <records> <missed> <options>)."""
+    return [parts[:2] + parts[3:] for parts in (line.split() for line in logs if line.startswith("SEARCH "))]
 
 
 @pytest.mark.parametrize("level", ["mid", "high"])
-async def test_a_planners_try_knows_its_casts_dice_only_at_high(aiohttp_client, monkeypatch, server, level):
-    """A try's cast draws the try's fresh numbers, not the replayed battle's own (the dice the real cast will roll),
-    except at high (peek)."""
-    r = await _play(aiohttp_client, monkeypatch, pvp_battle(_gamedata()), level, f"fresh-{level}", FreshPlanner)
-    seen = r["planners"][0].seen
-    assert seen["real"] != seen["fresh"]
-    assert seen["cast"] == (seen["real"] if level == "high" else seen["fresh"])
+async def test_a_pvp_defender_searches_inside_the_engine_and_replays_the_same(aiohttp_client, monkeypatch, server,
+                                                                                 level):
+    """At mid and high the PvP defender plays ImitAi searching inside the script: the battle ends and is reported, the
+    engine refuses none of its casts, and the same battle id plays the same battle again (what a result checked by a
+    replay needs)."""
+    bs = pvp_battle(_gamedata())  # one bootstrap for both: the replay must be the same battle
+    one = await _play(aiohttp_client, monkeypatch, bs, level, f"pvp-{level}")
+    assert len(one["reports"]) == 1 and not one["refused"]
+    searched = _searches(one["logs"])
+    assert searched, "the defender never searched"
+    two = await _play(aiohttp_client, monkeypatch, bs, level, f"pvp-{level}")
+    assert two["casts"] == one["casts"]
+    assert two["reports"][0].winning_team_id == one["reports"][0].winning_team_id
+    assert _searches(two["logs"]) == searched
 
 
 async def test_a_pve_enemy_searches_with_a_team_health_it_trusts(aiohttp_client, monkeypatch, server):

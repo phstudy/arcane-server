@@ -6,7 +6,8 @@
 #   APP and MACOS_APP below, the ones src/arcane_server/desktop/names.py gives (tests/test_workflows.py checks);
 # - cas_jit-<platform>-<version>[.exe], the helper alone: tools/battle_host.py setup on a checkout downloads its own
 #   platform's (battle_host/host.py helper_asset), each with its sha256;
-# - the zip the patcher's offline variant embeds (tools/android_package.py; reproducible), its sha256 and the offline
+# - the zip the patcher's offline variant embeds (tools/android_package.py; reproducible; with the x86_64 Android
+#   cas_jit the guest job builds), its sha256 and the offline
 #   update file (android_package.UPDATE_NAME), which offline apps read from the latest release to update their server
 #   (min_app: the oldest app it runs in, tools/android_app.json; the release notes name it);
 # - SHA256SUMS.txt over every file of the release.
@@ -42,6 +43,14 @@ jobs:
         with:
           name: cas-jit-guest
           path: native/cas_jit/out/guest/
+          if-no-files-found: error
+      # the offline app's battle engine host on x86_64 PC emulators (android_package.ENGINE_HOSTS); its unit tests run
+      # on a device (build.py's header)
+      - run: python3 native/cas_jit/build.py host --android x86_64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: cas-jit-android-x64
+          path: native/cas_jit/out/android-x64/cas_jit
           if-no-files-found: error
 
   app:
@@ -92,9 +101,9 @@ jobs:
           ARCANE_REQUIRE_CAS_JIT: "1"
           PYTHONWARNDEFAULTENCODING: "1"  # pyproject's filterwarnings fails a test on each text file without an encoding
         run: |
-          uv sync --locked --extra lookahead
+          uv sync --locked
           uv run pytest -q
-      - run: uv sync --locked --no-dev --group release --extra lookahead
+      - run: uv sync --locked --no-dev --group release
         shell: bash
       # macOS on a tag: a Developer ID identity in a throwaway keychain; packaging/build.py signs with it
       - name: Signing identity (macOS)
@@ -169,7 +178,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: app
+    needs: [guest, app]
     runs-on: ubuntu-24.04
     permissions:
       contents: write  # creates the release
@@ -178,6 +187,10 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - run: uv sync --locked
       - run: uv run python tools/public_text.py
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: cas-jit-android-x64
+          path: native/cas_jit/out/android-x64/
       - run: uv run python tools/android_package.py --out release
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:

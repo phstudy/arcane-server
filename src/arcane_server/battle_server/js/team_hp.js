@@ -1,6 +1,6 @@
-// Each team's remaining health: what a lookahead's try is scored by (engine_core.js result: the server's planner and
-// the training tools; insearch.js: the search inside the client's script). One definition, read through battle_api.js
-// (__B: the script's objects by what they are); ES5 (the client's engine is Duktape).
+// Each team's remaining health: what a try of the search inside the battle script is scored by (insearch.js). One
+// definition, read through battle_api.js (__B: the script's objects by what they are); ES5 (the client's engine is
+// Duktape).
 //
 // A team's positions are the templates its waves place: every template in a spawn point of the director's waves.
 // That is every squad unit in PvP (wave 0: both squads; exactly the templates with a squad position) and in PvE the

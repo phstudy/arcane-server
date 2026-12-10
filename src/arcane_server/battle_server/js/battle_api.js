@@ -1,7 +1,6 @@
 // The battle script's own objects, by what they are: the one place that knows the script's minified names (they change
 // with the content's script; every other file reads the battle through these). ES5, global functions (the client's
-// engine is Duktape; insearch.py injects this file into the client's script, lookahead.py loads it, engine_core.js
-// requires it). P is the script's battle object (its top-level `P`).
+// engine is Duktape; insearch.py injects this file into the battle script). P is the script's battle object (its top-level `P`).
 //
 // The battle
 //   P.Y4: the field, by slot (a unit's Bn() / fn); a slot empties when its unit is taken off (Xv: a unit marked

@@ -34,6 +34,8 @@ jobs:
           name: cas-jit-guest
           path: native/cas_jit/out/guest/
           if-no-files-found: error
+      # the offline app's engine host for x86_64 PC emulators builds (a release packs it: android_package.ENGINE_HOSTS)
+      - run: python3 native/cas_jit/build.py host --android x86_64
 
   test:
     needs: guest
@@ -65,7 +67,7 @@ jobs:
         run: |
           python native/cas_jit/build.py host
           python native/cas_jit/build.py test
-      - run: uv sync --locked --extra lookahead
+      - run: uv sync --locked
         shell: bash
       - name: "Tests (without the content set: those tests skip)"
         env:

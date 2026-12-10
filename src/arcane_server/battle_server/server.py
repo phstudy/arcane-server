@@ -4,7 +4,8 @@ Routes
 - `GET /?battle_id=..&player_token=..` websocket of a client (protocol: battle.py, design doc).
 - `POST /internal/battles` (game server, header X-Arcane-Battle-Secret): register a battle. JSON body
   {"battle_id", "kind", "bootstrap": base64 BattleLib_Bootstrap, "report_token",
-   "players": [{"player_id", "token", "public_id"}]}  -- one entry per human player who will connect.
+   "players": [{"player_id", "token", "public_id"}], "ai_level"}  -- one entry per human player who will connect;
+  ai_level (config.AI_LEVELS): how the engine-played players play, a script per level (insearch.level_scripts).
 - `GET /internal/status` (same secret): battles in progress.
 Results go back to the game server: `POST {game_url}/internal/multiplayer_battle_end` with a serialized
 MultiplayerBattleEndRequest (the end_battle_auth_token is the battle's report token).
@@ -24,9 +25,10 @@ from pathlib import Path
 import aiohttp
 from aiohttp import WSMsgType, web
 
-from arcane_server import battle_bootstrap as bb, smart_ai, websockets
+from arcane_server import battle_bootstrap as bb, battle_script, smart_ai, websockets
 from arcane_server.config import AI_LEVELS
 from arcane_server.remote_battles import STARS_HEADER, UNITS_HEADER, encode_units
+from arcane_server.battle_server import seeding
 from arcane_server.battle_server.battle import Battle, Human, Outcome
 from arcane_server.battle_server.engine import EngineCommand, EngineProcess
 from arcane_server.proto import serverproto_pb2 as pb
@@ -49,23 +51,22 @@ class BattleServerSettings:
 
 
 class BattleServer:
-    def __init__(self, settings: BattleServerSettings, script: bytes, level_scripts: dict[str, bytes] | None = None,
-                 default_ai: int = 0) -> None:
-        """script: the fixed script (as clients get it at the original AI level); level_scripts: the script of each
-        level above original (insearch.client_script: ImitAi, the PvE enemies' AIs made ImitAi, the search at mid /
-        high; a level without one is refused); default_ai: constants.autobattleDefaultAiPlayer (En), the AI of a
-        PvP-kind defender."""
+    def __init__(self, settings: BattleServerSettings, scripts: dict[str, str], default_ai: int = 0) -> None:
+        """scripts: the decoded script of each AI level (insearch.level_scripts: the fixed script at original; above
+        it ImitAi, the PvE enemies' AIs made ImitAi, the search at mid / high), built at startup; default_ai:
+        constants.autobattleDefaultAiPlayer (En), the AI of a PvP-kind defender."""
+        if set(scripts) != set(AI_LEVELS):
+            raise ValueError(f"scripts for {sorted(scripts)}, not every AI level {list(AI_LEVELS)}")
         self.settings = settings
-        self.script = script
-        self.level_scripts = dict(level_scripts or {})
+        self.scripts = dict(scripts)
         self.default_ai = default_ai
         self.battles: dict[str, Battle] = {}
         self._http: aiohttp.ClientSession | None = None
         self._tasks: set[asyncio.Task] = set()
         # one helper process per battle: a bootstrap blocks its process for seconds, battles must not wait on it
         self.engine_factory: Callable[[], EngineProcess] = lambda: EngineProcess(settings.engine, max_battles=1)
-        # None: lookahead.Planner (tests swap it); called as planner_factory(script, peek=...)
-        self.planner_factory: Callable[..., object] | None = None
+        # the battle class (tests swap in one on virtual time)
+        self.battle_factory: Callable[..., Battle] = Battle
 
     # --- results ------------------------------------------------------------------------------------------
 
@@ -135,39 +136,34 @@ class BattleServer:
         level = str(data.get("ai_level", "original"))
         if level not in AI_LEVELS:
             raise web.HTTPBadRequest(text=f"ai_level {level!r}: one of {', '.join(AI_LEVELS)}")
-        bootstrap, script, planned = self._at_level(bs, bootstrap, {h.player_id for h in humans}, level)
-        battle = Battle(battle_id, str(data.get("kind", "")), bootstrap, humans, str(data.get("report_token", "")),
-                        self.engine_factory(), self.report, planned=planned, peek=level == "high",
-                        planner_factory=self.planner_factory)
+        bootstrap = self._at_level(bs, bootstrap, {h.player_id for h in humans}, level)
+        battle = self.battle_factory(battle_id, str(data.get("kind", "")), bootstrap, humans,
+                                     str(data.get("report_token", "")), self.engine_factory(), self.report)
         battle.on_closed = lambda b: self.battles.pop(b.id, None)
         self.battles[battle_id] = battle
-        battle.start(script)
-        log.info("battle %s (%s) registered: humans %s, AI level %s%s", battle_id, battle.kind,
-                 [(h.player_id, h.public_id) for h in humans], level, f", planned {planned}" if planned else "")
+        # seeded by the battle's id under this server's secret: the same battle plays the same on every host, and no
+        # client can compute its dice (seeding.py)
+        js, seed = self.scripts[level], seeding.battle_seed(battle_id, self.settings.secret)
+        battle.start(lambda: battle_script.encode(seeding.seeded_js(js, seed), 1))
+        log.info("battle %s (%s) registered: humans %s, AI level %s", battle_id, battle.kind,
+                 [(h.player_id, h.public_id) for h in humans], level)
         return battle
 
-    def _at_level(self, bs: pb.BattleLib_Bootstrap, bootstrap: bytes, connected: set[int],
-                  level: str) -> tuple[bytes, bytes, list[int]]:
-        """(bootstrap, script, planned players) of a battle at an AI level. The engine plays the players on auto that
-        no human connects for (a human on auto plays as its own AUTO). A PvP-kind defender (the default AI, En) is
-        planned by the lookahead at mid / high (on the fixed script: the planner injects its own classes), or plays
-        ImitAi at ml; PvE enemies (smart_ai.PVE_ENEMY_AIS) keep their AI, which the level's script makes ImitAi (with
-        the search at mid / high), as on a client; other AIs (bosses) stay as they are."""
+    def _at_level(self, bs: pb.BattleLib_Bootstrap, bootstrap: bytes, connected: set[int], level: str) -> bytes:
+        """The bootstrap of a battle at an AI level (its script: self.scripts[level]). The engine plays the players on
+        auto that no human connects for (a human on auto plays as its own AUTO). Above original a PvP-kind defender
+        (the default AI, En) plays ImitAi (its AI id; at mid / high searching inside the engine); PvE enemies
+        (smart_ai.PVE_ENEMY_AIS) keep their AI, which the level's script makes ImitAi (with the search at mid / high),
+        as on a client; other AIs (bosses) stay as they are."""
         if level == "original":
-            return bootstrap, self.script, []
-        auto = [p for p in bs.players if p.enable_auto and p.player_id not in connected]
-        defenders = [p.player_id for p in auto if p.ai_content_id == self.default_ai]
-        if defenders and level in ("mid", "high"):
-            return bootstrap, self.script, defenders
-        script = self.level_scripts.get(level)
-        if script is None:
-            raise web.HTTPServiceUnavailable(text=f"this battle server has no script for the {level} AI level")
-        if defenders:  # ml: ImitAi, En's pool
-            for p in auto:
-                if p.player_id in defenders:
-                    p.ai_content_id = smart_ai.IMIT_AI_ID
-            bootstrap = bb.bootstrap_bytes(bs)
-        return bootstrap, script, []
+            return bootstrap
+        defenders = [p for p in bs.players
+                     if p.enable_auto and p.player_id not in connected and p.ai_content_id == self.default_ai]
+        if not defenders:
+            return bootstrap
+        for p in defenders:
+            p.ai_content_id = smart_ai.IMIT_AI_ID
+        return bb.bootstrap_bytes(bs)
 
 
 SERVER = web.AppKey("battle_server", BattleServer)
@@ -212,10 +208,9 @@ async def websocket(request: web.Request) -> web.StreamResponse:
     return ws
 
 
-def create_app(settings: BattleServerSettings, script: bytes, level_scripts: dict[str, bytes] | None = None,
-               default_ai: int = 0) -> web.Application:
+def create_app(settings: BattleServerSettings, scripts: dict[str, str], default_ai: int = 0) -> web.Application:
     app = web.Application(client_max_size=4 * 1024 * 1024)
-    server = BattleServer(settings, script, level_scripts, default_ai)
+    server = BattleServer(settings, scripts, default_ai)
     app[SERVER] = server
     app.router.add_get("/", websocket)
     app.router.add_post("/internal/battles", http_register)

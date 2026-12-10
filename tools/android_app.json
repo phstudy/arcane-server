@@ -37,6 +37,7 @@
    "segno>=1.6.6",
    "tzdata>=2026.6"
   ],
+  "engine_protocol": "dda2c437923c62f50e648c6b455af68dbc216eb909892c373b50ddcd596b8794",
   "python": ">=3.12"
  },
  "min_app": "0.7.0"

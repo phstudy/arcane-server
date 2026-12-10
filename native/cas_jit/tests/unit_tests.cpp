@@ -404,6 +404,26 @@ template <class F> static F host_parse(const char *in, char **end) {
     F value{};
     if (p < *end && std::from_chars(p, *end, value, format).ec == std::errc{}) want = negative ? -value : value;
 #endif
+#ifdef __ANDROID__
+    // Android's C library (bionic) strtof differs in two ways, both measured on x86_64 Android 14 (its strtod matched):
+    // it gives -0 when a '-' has no number after it, where C says zero and glibc, macOS and Windows give +0; and it
+    // truncates a hex subnormal instead of rounding it (0x1.0000001p-150 gives 0, not 2^-149). Its strtod reads hex
+    // exactly, so for a hex float whose digits fit a double, the float of that double is the correctly rounded value.
+    if (*end == in) {
+        want = 0;
+    } else if (sizeof(F) == 4) {
+        const char *p = in;
+        while (std::isspace(static_cast<unsigned char>(*p))) p++;
+        if (*p == '+' || *p == '-') p++;
+        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+            std::string digits;  // the significant hex digits: no leading or trailing zeros
+            for (p += 2; p < *end && *p != 'p' && *p != 'P'; p++)
+                if (*p != '.' && !(digits.empty() && *p == '0')) digits += *p;
+            while (!digits.empty() && digits.back() == '0') digits.pop_back();
+            if (digits.size() <= 13) want = static_cast<F>(std::strtod(in, nullptr));  // 13 hex digits: <= 52 bits
+        }
+    }
+#endif
     return want;
 }
 

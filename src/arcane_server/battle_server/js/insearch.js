@@ -25,7 +25,8 @@
 //
 // Placeholders filled by insearch.inject_search (which drops these comments): __TRY__ (the turn entry's global),
 // __EXTERNS__ (extern globals), __SPAWN__ / __ENDED_TEAM__ / __ENDED__ (externs whose stubs answer or record),
-// __CONF__ (JSON: mode, team, topk, horizon, rollouts, seed).
+// __CONF__ (JSON: mode, team, topk, horizon, rollouts, seed; seed 0: the battle's own, __battleSeed, set by
+// seeding.seeded_js).
 ;(function () {
   var G = Function("return this")();
   var CONF = __CONF__;
@@ -97,7 +98,7 @@
   }
 
   // mulberry32 on a seed: a try's own random numbers (the battle's are left where they were). Duktape 2.1 has no
-  // Math.imul (lookahead.py's _MULBERRY has the same one)
+  // Math.imul (seeding.py's _MULBERRY has the same one)
   function imul(a, b) { var h = (a >>> 16) & 0xffff, l = a & 0xffff; return (l * b + (((h * b) & 0xffff) << 16)) | 0; }
   function rng(seed) {
     var a = seed >>> 0;
@@ -141,11 +142,11 @@
   }
   function seedTry(seed) { Math.random = rng(seed); G.__dukSortRandom = rng((seed ^ 0x5bd1e995) >>> 0); }
 
-  // each team's health: team_hp.js (injected before this file), the one definition the server's planner scores by too;
+  // each team's health: team_hp.js (injected before this file), the one definition of a team's health;
   // at the end, the one before the end's sweep (installed on the battle object once, now)
   __teamHpInstall(P);
   var warned = false;
-  function margin(team) {  // the searched unit's team's health minus the other's (lookahead.js laScore)
+  function margin(team) {  // the searched unit's team's health minus the other's (a battle's end: half a point more for the winner)
     var h = __teamHp(P), m = team === 1 ? h[1] - h[0] : h[0] - h[1];
     if (tryState.ended) m += 0.5 * (tryState.winner === team ? 1 : -1);
     return m;
@@ -196,7 +197,7 @@
     if (S.mode === "force" && unit === S.unit) {
       S.mode = "play";
       // a try: private numbers from its decision on (the battle's own are the real turn's dice, which a try must not
-      // know: js/lookahead.js laTry); with CONF.peek (the high AI level) from the end of its turn: the forced turn
+      // know); with CONF.peek (the high AI level) from the end of its turn: the forced turn
       // draws what the real one will
       if (S.trySeed !== null && !CONF.peek) seedTry(S.trySeed);
       return force(ai, unit, S.forced);
@@ -237,7 +238,7 @@
         for (var r = 0; r < CONF.rollouts; r++) {
           tryState = { ended: false, winner: null };
           S.mode = "force"; S.unit = unit; S.forced = options[k];
-          S.trySeed = (CONF.seed * 7919 + S.searched * 104729 + r * 15485863 + k * 31 + 1) >>> 0;
+          S.trySeed = ((CONF.seed || G.__battleSeed || 1) * 7919 + S.searched * 104729 + r * 15485863 + k * 31 + 1) >>> 0;
           orig.apply(self, args);
           if (CONF.peek) seedTry(S.trySeed);
           S.mode = "play"; S.trySeed = null;
