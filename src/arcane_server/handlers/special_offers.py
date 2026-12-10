@@ -8,7 +8,8 @@ each connection is sent the offers once, on its first response, and again only w
 clients is unused in v29: no home entry.) The popup is client logic too: on the "home_screen" placement the client
 picks the first offer whose `special_offer_vgp_placement_triggers` contain the placement and that was not shown within
 its `special_offer_popup_frequency_s` (or `special_offer_popup_before_expire_s`), at most
-constants.specialOfferPopupLimit (2) popups per specialOfferPopupLimitCooldownS (12 h). `available_store_item_ids` only
+constants.specialOfferPopupLimit (2) popups per specialOfferPopupLimitCooldownS (12 h). Toggles.special_offer_popup off
+serves the offers without placement triggers: never a popup, still in the store. `available_store_item_ids` only
 drives the store's NEW badges. The store lists tabs with item_size SPECIAL_OFFER (5) in its special-offer section, so
 the active offers are also served as one such tab.
 
@@ -121,9 +122,12 @@ def _bought(state: dict, n: int) -> int:
     return state.get(STATE_KEY, {}).get(str(n), 0)
 
 
-def player_item(a: Appearance, state: dict) -> pb.StoreItem:
+def player_item(a: Appearance, state: dict, t: Toggles) -> pb.StoreItem:
     it = pb.StoreItem()
     it.CopyFrom(a.offer.item)
+    if not t.special_offer_popup:
+        # the client picks a popup offer only among those whose placement triggers hold the placement: no popup, still sold
+        del it.special_offer_vgp_placement_triggers[:]
     it.expiry = a.end
     it.purchase_limits.limit_elapsed_timestamp = NO_LIMIT_TS
     if a.offer.limit:
@@ -143,7 +147,8 @@ def _state(session: Session) -> dict:
 def player_items(session: Session, now: int, state: dict | None = None) -> list[pb.StoreItem]:
     state = _state(session) if state is None else state
     # a sold-out offer: buy button on cooldown to the end of its appearance (store_limits)
-    return store_limits.settled((player_item(a, state) for a in active(now, session.game.settings.toggles)), now)
+    t = session.game.settings.toggles
+    return store_limits.settled((player_item(a, state, t) for a in active(now, t)), now)
 
 
 def current_item(session: Session, store_item_id: int) -> pb.StoreItem | None:
@@ -228,7 +233,7 @@ async def buy(session: Session, req: pb.BuyStoreItemRequest) -> pb.BuyStoreItemR
     st._save_state(session.game, session.public_id, state)
     st.record_activity(session, "open_pack")
     session.save()
-    res.purchase_limits.CopyFrom(player_item(a, state).purchase_limits)
+    res.purchase_limits.CopyFrom(player_item(a, state, session.game.settings.toggles).purchase_limits)
     res.next_free_store_item_timestamp = session.player.next_free_store_item_timestamp
     res.refreshed_store.CopyFrom(st.player_store(session, now))
     # the new purchase count goes out with this response (attach_offers: the message changed)

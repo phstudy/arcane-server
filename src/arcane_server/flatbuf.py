@@ -158,6 +158,17 @@ def replace_string(buf: bytearray, table_pos: int, index: int, value: str) -> No
     _point(buf, pos, _append_string(buf, value))
 
 
+def empty_vector(buf: bytearray, table_pos: int, index: int) -> None:
+    """Point a vector field that the table stores at a new empty vector (appended); absent: nothing to do."""
+    pos = field(buf, table_pos, index)
+    if pos is None:
+        return
+    _align(buf)
+    vec = len(buf)
+    buf.extend(struct.pack("<I", 0))
+    _point(buf, pos, vec)
+
+
 def replace_string_table(buf: bytearray, field_pos: int, values: list[str]) -> None:
     """Point the table reference at `field_pos` at a new table whose fields 0..n-1 are the strings `values`
     (appended: vtable, table, strings). Use it for a table of strings only, when fields the old table lacks must

@@ -20,6 +20,9 @@ with the server's rewrites applied.
   store option draws nothing there, so a claimed chest of such a map was missing).
 - Stamp cards: stamps.killSwitch off (handlers/stamps.py `enable_in_gamedata`; the 2024-08 gamedata has the feature
   switched off, the end of service).
+- Passholder pass reminder popup: constants.passportSeasonUpsellVgpPlacementTriggers served
+  empty when Toggles.passholder_upsell_popup is off (`no_upsell_popup`; the client reads it only to decide that
+  popup, so nothing else changes).
 - Battle script: bugs in the client's battle script fixed in its slot (battle_script.FIXES; the battle server plays
   remote battles with the same fixed script). The delta keeps the original script (battle_script module doc).
 
@@ -75,12 +78,14 @@ def served_gamedata(game: "Game", base_url: str, version: str | None = None, now
     lock_off = no_join_lock(game)
     legacy = sorted(served_legacy_features(game.settings.toggles))
     level = game.settings.toggles.ai_level  # part of the version only above original: original's stays as it was
+    upsell = game.settings.toggles.passholder_upsell_popup  # part of the version only when off, likewise
     ver = str(uuid.uuid5(uuid.NAMESPACE_URL, f"arcane-gamedata:{cat.base_version}:passport-run:{run}"
                                              f":clock:{c.anchor_real}:{c.anchor_game}:{c.speed}:news:{base_url}:stamps:on"
                                              f":joinlock:{'off' if lock_off else 'on'}:legacy:{','.join(legacy)}:tilechests:1"
                                              f":script:{battle_script.fixes_version()}"
                                              f":rewarditems:{sorted(REWARD_ITEM_REPLACEMENTS.items())}"
-                                             + (f":ai:{level}" if level != "original" else "")))
+                                             + (f":ai:{level}" if level != "original" else "")
+                                             + ("" if upsell else ":upsell:off")))
     if ver not in cache:
         buf = bytearray(cat.gamedata)  # the original .bin
         passport.rotate_seasons(game, buf, now)
@@ -95,6 +100,8 @@ def served_gamedata(game: "Game", base_url: str, version: str | None = None, now
             battle_script.serve_fixed_script(buf)
         else:
             battle_script.write_script(buf, client_battle_script(game))
+        if not upsell:
+            no_upsell_popup(buf)
         scale_times(buf)
         cache[ver] = ServedGamedata(ver, bytes(buf))
         while len(cache) > CACHED_VERSIONS:
@@ -140,6 +147,17 @@ def zero_join_lock(buf: bytearray) -> None:
     root = flatbuf.root(buf)
     for t in flatbuf.vector_tables(buf, flatbuf.field(buf, root, _F_CONSTANTS)):
         flatbuf.map_scalar(buf, t, "Constants", "joinClubLockTimeS", lambda v: 0)
+
+
+_F_UPSELL_TRIGGERS = flatbuf.field_index("Constants", "passportSeasonUpsellVgpPlacementTriggers")
+
+
+def no_upsell_popup(buf: bytearray) -> None:
+    """Every Constants row's passportSeasonUpsellVgpPlacementTriggers empty: the client then finds no placement that
+    shows the passholder pass reminder (HOME asks only for home_screen)."""
+    root = flatbuf.root(buf)
+    for t in flatbuf.vector_tables(buf, flatbuf.field(buf, root, _F_CONSTANTS)):
+        flatbuf.empty_vector(buf, t, _F_UPSELL_TRIGGERS)
 
 
 _F_LOCKABLE_REF = flatbuf.field_index("Constants", "lockableFeaturesRef")

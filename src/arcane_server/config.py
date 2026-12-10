@@ -141,6 +141,14 @@ class Toggles:
         "(inbox_store._has_reward): announcements, claimed mail and mail whose attachments the client would not "
         "offer are kept, hidden while it is on, and back when it is turned off (inbox_store.py; the offline setup "
         "screen's \"Inbox\" choice)")
+    special_offer_popup: bool = _toggle(
+        True, True, "the special offer popup on HOME (the home_screen placement): off: the offers are served without "
+        "their popup placements, so the client never picks one for the popup; they stay in the store "
+        "(special_offers.py; the offline setup screen's \"Home popups\" choice)")
+    passholder_upsell_popup: bool = _toggle(
+        True, True, "the passholder pass reminder popup on HOME in a season's last 3 days (the "
+        "home_screen placement): off: gamedata constants.passportSeasonUpsellVgpPlacementTriggers served empty; the "
+        "passes stay in the store (served_gamedata.py; the offline setup screen's \"Home popups\" choice)")
     game_speed: int = _toggle(
         1, 1, "the game clock runs N times real time, 1..7 (clock.py): everything time-based (schedules, seasons, "
         "daily resets, energy, VIP days, cooldowns, timers, raids) runs N times faster; multiplayer must be 1")
