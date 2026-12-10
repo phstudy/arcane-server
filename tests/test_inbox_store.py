@@ -159,6 +159,78 @@ async def test_reward_mail_only_hides_mail_without_attachments_until_turned_off(
     assert (await listed())[news] == pb.UNREAD and await unread() == 1
 
 
+async def test_reward_mail_only_lists_only_mail_with_something_to_claim(client, quiet, monkeypatch):
+    """"Rewards only" shows a mail only while the client would offer something to claim in it. The client's inbox
+    drops an attachment whose id its gamedata inventoryItem table does not know, and its mail popup shows no
+    attachments for a CLAIMED mail: a claimed mail, one whose attachments are all zero, id 0 or unknown items, and one without
+    attachments are all mail with nothing to claim. Every mail source stores through send_inbox_message
+    (test_every_mail_goes_through_the_inbox_store), so this matrix over what a stored mail can be is the whole class:
+    every status x every attachment shape, listed by get_inbox_messages and counted by count_unread_inbox_messages and
+    the home screen's badge (home: home_inbox, inbox_unread_count)."""
+    import dataclasses
+
+    game = game_of(client)
+    pid = client.public_id
+    unknown = max(game.gamedata.by_id("inventoryItem")) + 1
+    shapes = {"none": [], "zero": [(GOLD, 0)], "id 0": [(0, 5)], "unknown item": [(unknown, 5)],
+              "gold": [(GOLD, 5)], "zero and gems": [(GOLD, 0), (GEMS, 2)]}
+    claimable_shapes = {"gold", "zero and gems"}
+    statuses = (pb.UNREAD, pb.READ, pb.CLAIMED_af10, pb.DELETED)
+    inbox_store._ensure_welcome(game, pid)
+    inbox_store._set_status(game, pid, inbox_store.WELCOME_ID, pb.CLAIMED_af10)  # claimed: nothing left in it
+    expected: dict[str, int] = {}
+    for shape, atts in shapes.items():
+        for status in statuses:
+            mid = inbox_store.send_inbox_message(game, pid, subject_key="CSR_GIFT_SUBJECT", body_key="CSR_GIFT_BODY",
+                                                 attachments=atts, message_id=f"{shape}/{status}")
+            inbox_store._set_status(game, pid, mid, status)
+            if shape in claimable_shapes and status in (pb.UNREAD, pb.READ):
+                expected[mid] = status
+    s = game.settings
+    monkeypatch.setattr(game, "settings", dataclasses.replace(
+        s, toggles=dataclasses.replace(s.toggles, inbox_reward_mail_only=True)))
+    inbox = await client.call("get_inbox_messages", pb.InboxMessagesRequest(), pb.InboxMessagesResponse)
+    assert {m.id: m.status for m in inbox.messages} == expected
+    unread = sum(st == pb.UNREAD for st in expected.values())
+    counted = await client.call("count_unread_inbox_messages", pb.InboxUnreadCountRequest(),
+                                pb.InboxUnreadCountResponse)
+    home = await client.call("home", pb.HomeRequest(home_inbox={}, inbox_unread_count={}), pb.HomeResponse)
+    assert counted.count == home.home_inbox.unread_count == home.inbox_unread_count.count == unread
+    monkeypatch.setattr(game, "settings", s)  # all mail again: every undeleted one is listed
+    inbox = await client.call("get_inbox_messages", pb.InboxMessagesRequest(), pb.InboxMessagesResponse)
+    assert len(inbox.messages) == 1 + len(shapes) * (len(statuses) - 1)
+
+
+def test_every_mail_goes_through_the_inbox_store():
+    """The one choke point "Rewards only" filters at: mail is stored only by inbox_store.send_inbox_message and listed
+    / counted only by inbox_store (_visible_messages), so no mail source can reach the inbox past the filter."""
+    import re
+    from pathlib import Path
+
+    src = Path(inbox_store.__file__).resolve().parents[1]
+    allowed = {
+        # writes / reads the inbox_message table, or builds a message or an inbox listing / count
+        r"INSERT[^\"']*inbox_message|UPDATE\s+inbox_message|DELETE\s+FROM\s+inbox_message|FROM\s+inbox_message": {
+            "handlers/inbox_store.py", "time_basis.py"},  # time_basis: the stored-time migration, rewrites times only
+        r"\bInboxMessage\(": {"handlers/inbox_store.py"},
+        r"\bInboxMessagesResponse\(": {"handlers/inbox_store.py"},
+        # home's badge and tile ask the count_unread_inbox_messages handler itself
+        r"\bInboxUnreadCountResponse\(|\bHomeInboxResponse\(": {"handlers/inbox_store.py", "handlers/home.py"},
+    }
+    bad = []
+    for path in sorted(src.rglob("*.py")):
+        rel = path.relative_to(src).as_posix()
+        if rel.startswith("proto/"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        bad += [f"{rel}: {pattern}" for pattern, files in allowed.items() if rel not in files and re.search(pattern, text)]
+    assert not bad, (
+        "mail reaching the inbox past inbox_store: send mail with inbox_store.send_inbox_message and list / count it "
+        "with inbox_store's get_inbox_messages / unread_inbox_count (_visible_messages), never by writing the "
+        "inbox_message table or building InboxMessage / inbox responses elsewhere, so Toggles.inbox_reward_mail_only "
+        "(the offline setup screen's \"Rewards only\") filters it too:\n" + "\n".join(bad))
+
+
 # --- store / IAP -----------------------------------------------------------------------------------
 
 

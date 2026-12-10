@@ -416,13 +416,19 @@ def _level_home_club(game: Game, public_id: str, p: dict[str, Any]) -> str:
 
 
 def _level_home(game: Game, public_id: str, p: dict[str, Any]) -> str:
-    """player-level, then as an account that played up to it: every guide the level unlocks seen (completed, as the
+    """player-level, then as an account that played up to it (_settle)."""
+    _player_level(game, public_id, p)
+    _settle(game, public_id)
+    return f"player level {game.player(public_id).level}, guides seen, today's login taken"
+
+
+def _settle(game: Game, public_id: str) -> None:
+    """The account as one that played up to its state: every guide its state unlocks seen (completed, as the
     client's dismiss_contextual_message does at a group's end) and today's login calendar day taken (marked claimed,
     as the claim does; its reward not granted), so the next load lands on the plain home screen."""
     from arcane_server import clock, tutorial
     from arcane_server.handlers.home import roll_daily_login
 
-    _player_level(game, public_id, p)
     player = game.player(public_id)
     st = tutorial.state(game, public_id)
     if st is not None:
@@ -443,7 +449,6 @@ def _level_home(game: Game, public_id: str, p: dict[str, Any]) -> str:
         d.days_claimed_this_month += 1
         d.today_bonus_eligibility_timestamp = now
     game.save(public_id)
-    return f"player level {player.level}, guides seen, today's login taken"
 
 
 def _parse_offer(v: str) -> str:
@@ -475,6 +480,26 @@ def _special_offer_sold_out(game: Game, public_id: str, p: dict[str, Any]) -> st
     state.setdefault(so.STATE_KEY, {})[str(a.n)] = a.offer.limit
     _save_state(game, public_id, state)
     return f"special offer {a.offer.key} ({a.offer.item.id}) bought {a.offer.limit} / {a.offer.limit}, on sale until {a.end}"
+
+
+def _inbox_claimed_mail(game: Game, public_id: str, p: dict[str, Any]) -> str:
+    """Reward mail as the inbox holds it after play: `claimed` gift mails already claimed, one still to claim, one
+    whose attachment is zero and one announcement without attachments (ids `scenario-inbox:...`, sent once)."""
+    from arcane_server.handlers import inbox_store as ib
+    from arcane_server.proto import serverproto_pb2 as pb
+
+    _player(game, public_id)
+    _settle(game, public_id)
+    gift, gold = ("CSR_GIFT_SUBJECT", "CSR_GIFT_BODY"), ib.GOLD
+    mails = [(f"scenario-inbox:claimed:{i}", gift, [(gold, 1000 * (i + 1))], pb.CLAIMED_af10)
+             for i in range(p["claimed"])]
+    mails += [("scenario-inbox:to-claim", gift, [(gold, 500)], pb.UNREAD),
+              ("scenario-inbox:zero", gift, [(gold, 0)], pb.UNREAD),
+              ("scenario-inbox:news", ("CSR_INCONVENIENCE_SUBJECT", "CSR_INCONVENIENCE_BODY"), [], pb.UNREAD)]
+    for mid, (subject, body), atts, status in mails:
+        ib.send_inbox_message(game, public_id, subject_key=subject, body_key=body, attachments=atts, message_id=mid)
+        ib._set_status(game, public_id, mid, status)
+    return f"inbox: {p['claimed']} claimed gift mails, 1 to claim, 1 with a zero attachment, 1 announcement"
 
 
 SCENARIOS: dict[str, Scenario] = {s.name: s for s in (
@@ -607,6 +632,14 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in (
         _special_offer_sold_out,
         {"offer": Param("the offer's key (content/store/special_offers.json); default the first limited offer on "
                         "sale now", _parse_offer, lambda _p: "")}),
+    Scenario(
+        "inbox-claimed-mail",
+        "reward mail already claimed (`claimed` gift mails), one gift still to claim, one with a zero attachment and "
+        "one announcement in the inbox; the account past the tutorial",
+        "Home > Inbox: with the setup screen's Inbox \"Rewards only\" only the gift still to claim is listed (and "
+        "counted on the envelope); \"All mail\" lists them all",
+        _inbox_claimed_mail,
+        {"claimed": Param("claimed gift mails, 1..20; default 5", _parse_int(1, 20), lambda _p: 5)}),
 )}
 
 

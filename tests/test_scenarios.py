@@ -191,6 +191,19 @@ async def _members_lands(c: GameClient, game) -> None:
     assert any(e.player.id in ai and e.current_score > 0 for e in lb.leaderboard)
 
 
+async def _inbox_claimed_mail_lands(c: GameClient, game) -> None:
+    async def listed() -> set[str]:
+        inbox = await c.call("get_inbox_messages", pb.InboxMessagesRequest(), pb.InboxMessagesResponse)
+        return {m.id for m in inbox.messages if m.id.startswith("scenario-inbox:")}
+
+    assert len(await listed()) == 3 + 3  # all mail: the claimed ones too
+    s = game.settings
+    game.settings = dataclasses.replace(s, toggles=dataclasses.replace(s.toggles, inbox_reward_mail_only=True))
+    try:
+        assert await listed() == {"scenario-inbox:to-claim"}
+    finally:
+        game.settings = s
+
 
 # Every scenario: a spec to apply (its required params) and what the client then finds. A new scenario adds its row.
 LANDS = {
@@ -208,6 +221,7 @@ LANDS = {
     "benefits": ("benefits", _benefits_lands),
     "club-war-registration": ("club-war-registration", _club_war_registration_lands),
     "special-offer-sold-out": ("special-offer-sold-out", _special_offer_sold_out_lands),
+    "inbox-claimed-mail": ("inbox-claimed-mail:claimed=3", _inbox_claimed_mail_lands),
 }
 
 

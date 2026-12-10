@@ -310,9 +310,20 @@ def _ensure_welcome(game: Game, public_id: str) -> None:
 ALWAYS_SHOWN: set[str] = set()
 
 
+def _has_reward(game: Game, status: int, m: pb.InboxMessage) -> bool:
+    """Whether the client offers something to claim in this mail: it is not claimed yet (the client's mail popup
+    shows no attachments for a CLAIMED mail) and one attachment is an item the client knows (its inbox drops an id
+    its gamedata inventoryItem table lacks) in a count mark_inbox_message_as_claimed grants (_grant: id and
+    count > 0)."""
+    items = game.gamedata.by_id("inventoryItem")
+    return status != pb.CLAIMED_af10 and any(a.id in items and a.count > 0 for a in m.attachments)
+
+
 def _visible_messages(game: Game, public_id: str) -> list[pb.InboxMessage]:
     """The player's unexpired, undeleted mail, newest first; with Toggles.inbox_reward_mail_only only mail with
-    attachments and ALWAYS_SHOWN mail (the rest stays stored, shown again when the toggle is off)."""
+    something to claim (_has_reward) and ALWAYS_SHOWN mail (the rest stays stored, shown again when the toggle is
+    off). The one place the inbox is listed and counted from (tests/test_inbox_store.py
+    test_every_mail_goes_through_the_inbox_store)."""
     _ensure_welcome(game, public_id)
     now = _now()
     rows = _conn(game).execute(
@@ -324,7 +335,7 @@ def _visible_messages(game: Game, public_id: str) -> list[pb.InboxMessage]:
     out = []
     for status, blob in rows:
         m = pb.InboxMessage.FromString(blob)
-        if reward_only and not m.attachments and not m.id.startswith(tuple(ALWAYS_SHOWN)):
+        if reward_only and not _has_reward(game, status, m) and not m.id.startswith(tuple(ALWAYS_SHOWN)):
             continue
         m.status = status
         out.append(m)

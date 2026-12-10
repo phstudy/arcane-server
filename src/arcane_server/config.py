@@ -137,8 +137,9 @@ class Toggles:
     special_offer_slots: int = _toggle(
         3, 3, "special offers on sale at once, staggered: a new one every duration/slots (special_offers.py)")
     inbox_reward_mail_only: bool = _toggle(
-        False, False, "the inbox lists (and counts as unread) only mail with attachments: announcements without a "
-        "reward are kept, hidden while it is on, and back when it is turned off (inbox_store.py; the offline setup "
+        False, False, "the inbox lists (and counts as unread) only mail with a reward still to claim "
+        "(inbox_store._has_reward): announcements, claimed mail and mail whose attachments the client would not "
+        "offer are kept, hidden while it is on, and back when it is turned off (inbox_store.py; the offline setup "
         "screen's \"Inbox\" choice)")
     game_speed: int = _toggle(
         1, 1, "the game clock runs N times real time, 1..7 (clock.py): everything time-based (schedules, seasons, "
