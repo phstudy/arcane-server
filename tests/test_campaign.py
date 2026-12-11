@@ -1041,6 +1041,27 @@ async def test_official_minions_carry_the_ability_ids_their_script_class_runs(cl
 # --- chance drops -----------------------------------------------------------------------------------------------
 
 
+DISTILLATE_T4, REAGENT_T4 = 1171951539086697, 2231922868182045  # a tier 4 distillate and reagent
+BINDER_T3, BINDER_T6 = 2836539702967744, 2847867582043978  # a tier 3 and a tier 6 binder
+MYSTERY_T9_ICON = 4429227684960582  # colorId 10 with a _t9 icon, in no unit's gear
+
+
+def test_gear_tier_is_the_items_tier_colour(client):
+    """A gear item's tier is its gamedata colorId (the colour the client draws its name in): the icon's _t<n> on every
+    tiered gear piece but one, and the tier in every material's name; colorId 0 (legacy / placeholder) has none."""
+    import re
+
+    gd = game(client).gamedata
+    items = gd.by_id("inventoryItem")
+    icon_tier = {i: int(m.group(1)) for i, it in items.items()
+                 if it.get("type") == "UNIT_GEAR" and (m := re.search(r"_t(\d+)(?:_|$)", it.get("icon") or ""))}
+    assert {i for i, t in icon_tier.items() if c.gear_tier(gd, i) != t} == {MYSTERY_T9_ICON}
+    assert c.gear_tier(gd, MYSTERY_T9_ICON) == 10
+    assert [c.gear_tier(gd, i) for i in (DISTILLATE_T4, REAGENT_T4, BINDER_T3, BINDER_T6)] == [4, 4, 3, 6]
+    assert c.gear_tier(gd, 33) is None  # a legacy gear item, colorId 0
+    assert c.gear_tier(gd, GEMS) is None
+
+
 def test_chance_drop_rates_follow_the_community_figures(client):
     """Non-guaranteed battle loot (c.drop_chance): gear T1-T6 36%, T7 30%; character tokens 33% on PvE (yellow)
     energy nodes, 30% on grand campaign (purple) ones; the rest 25% (community estimates)."""
@@ -1051,6 +1072,8 @@ def test_chance_drop_rates_follow_the_community_figures(client):
         if it.get("type") == "UNIT_GEAR" and it.get("icon", "").endswith(tuple(f"_t{t}" for t in range(1, 10))):
             by_tier.setdefault(int(it["icon"].rsplit("_t", 1)[1]), item_id)
     assert {t: c.drop_chance(gd, by_tier[t]) for t in (1, 6, 7, 8, 9)} == {1: 0.36, 6: 0.36, 7: 0.30, 8: 0.25, 9: 0.25}
+    # gear materials, whose icons name no tier: their tier's rate (gamedata colorId)
+    assert {c.drop_chance(gd, i) for i in (DISTILLATE_T4, REAGENT_T4, BINDER_T3, BINDER_T6)} == {0.36}
     token = next(i for i, it in items.items() if it.get("type") == "UNIT_PROMOTION_MATERIAL")
     assert c.drop_chance(gd, token, PVE_ENERGY) == 0.33
     assert c.drop_chance(gd, token, GRAND_ENERGY) == 0.30

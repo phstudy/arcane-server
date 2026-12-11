@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import logging
 import random
-import re
 from collections import OrderedDict
 from dataclasses import dataclass
 from functools import cache
@@ -64,32 +63,39 @@ GEM_ITEM = 31  # constants.currencyIds.premium
 ENDGAME_FEATURE = "ASCENSION_CAMPAIGN"  # gamedata campaign.lockableFeature of Ascension and Inferno (wave_shape)
 SIDE_CAMPAIGN_GROUP = 6384172238442720  # gamedata campaign.campaignGroup of the seven side campaigns
 # Non-guaranteed ("CHANCE") battle loot: the original drop rates are not known. Community estimates (players' tables,
-# 2020-21): gear tiers 1-6 36%, tier 7 30%; character tokens 30% on grand campaign (grand energy) nodes, 33% on PvE
-# energy nodes. Everything else (higher gear tiers, event / tower tokens, materials) keeps CHANCE_DROP (custom).
+# 2020-21): gear tiers 1-6 36%, tier 7 30%, by gear_tier (the binders / distillates / reagents of a tier too);
+# character tokens 30% on grand campaign (grand energy) nodes, 33% on PvE energy nodes. Everything else (gear tier 8
+# and up, event / tower tokens, other materials) keeps CHANCE_DROP (custom).
 CHANCE_DROP = 0.25
 GEAR_CHANCE = {**{t: 0.36 for t in range(1, 7)}, 7: 0.30}  # gear tier -> rate
 TOKEN_CHANCE = {"grandCampaign": 0.30, "pve": 0.33}  # constants.energyIds key of the node's entry cost -> rate
-_GEAR_TIER = re.compile(r"_t(\d+)(?:_|$)")  # gear icons end in _t<tier> (raid gear _t<tier>_raid)
 
 
 @cache
 def _gear_tiers(gd: Gamedata) -> dict[int, int]:
-    out = {}
-    for item_id, it in gd.by_id("inventoryItem").items():
-        if it.get("type") == "UNIT_GEAR" and (m := _GEAR_TIER.search(it.get("icon", ""))):
-            out[item_id] = int(m.group(1))
-    return out
+    return {item_id: it["colorId"] for item_id, it in gd.by_id("inventoryItem").items()
+            if it.get("type") == "UNIT_GEAR" and it.get("colorId")}
+
+
+def gear_tier(gd: Gamedata, item_id: int) -> int | None:
+    """The gear tier of a gear item (a slot's piece, or a binder / distillate / reagent of its recipe): its gamedata
+    colorId, the tier colour the client draws its name in. It is the icon's _t<n> on every tiered piece but one (the
+    Artifact of the Realm: icon _t9, colorId 10) and the "(Tn)" of every material's name, whose icons name no tier.
+    None: not gear, or colorId 0 (the legacy and placeholder items)."""
+    return _gear_tiers(gd).get(item_id)
 
 
 def drop_chance(gd: Gamedata, item_id: int, entry_cost_id: int = 0) -> float:
     """The rate of a non-guaranteed battle drop of `item_id` on a node whose entry costs `entry_cost_id` (0: not
     energy, e.g. event tickets)."""
-    if (tier := _gear_tiers(gd).get(item_id)) is not None:
+    if (tier := gear_tier(gd, item_id)) is not None:
         return GEAR_CHANCE.get(tier, CHANCE_DROP)
     if (gd.by_id("inventoryItem").get(item_id) or {}).get("type") == "UNIT_PROMOTION_MATERIAL":
         kind = next((k for k, v in energy.energy_ids(gd).items() if v == entry_cost_id), "") if entry_cost_id else ""
         return TOKEN_CHANCE.get(kind, CHANCE_DROP)
     return CHANCE_DROP
+
+
 MAX_SQUAD = 5
 MAX_SPELLS = 2
 # Energy granted on each player level-up. The real amounts come from server loot tables

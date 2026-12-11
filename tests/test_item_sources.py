@@ -202,6 +202,23 @@ def test_every_player_owned_inventory_item_has_a_source_within_two_years(server)
     )
 
 
+BATTLE_LOOT = ("campaign", "daily_events", "events", "tower_events", "towers")  # rolled by campaign.roll_loot
+
+
+def test_every_gear_item_dropped_by_chance_has_its_gear_tier(server):
+    """Every gear item (gear pieces and their binders, distillates, reagents) that a battle drops by chance (the
+    systems whose loot campaign.roll_loot rolls) resolves to a gear tier (campaign.gear_tier), so it drops at its
+    tier's rate (campaign.drop_chance), never at the default by accident."""
+    from arcane_server.handlers import campaign
+
+    game = server.server.app[GAME]
+    items = game.gamedata.by_id("inventoryItem")
+    chance = [g for g in _two_years(game) if g.system in BATTLE_LOOT and g.least == 0
+              and items.get(g.item, {}).get("type") == "UNIT_GEAR"]
+    assert {g.system for g in chance} == {"campaign", "daily_events", "events"} and len({g.item for g in chance}) > 100
+    assert sorted({(g.item, g.system) for g in chance if campaign.gear_tier(game.gamedata, g.item) is None}) == []
+
+
 def test_every_source_grants_real_items_with_find_rows(server):
     game = server.server.app[GAME]
     known = set(game.gamedata.by_id("inventoryItem")) | set(game.gamedata.by_id("unit"))
