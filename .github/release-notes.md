@@ -1,20 +1,18 @@
-## What's new in 0.15.0
+## What's new in 0.15.1
 
-- News: the NEWS badge on the home screen lights up only when something new starts. It no longer comes back every
-  time you return to the home screen, or for the daily events and King of the Hill rounds.
-- Inbox: with "Rewards only" chosen on the setup screen, the inbox lists only mail with a reward you can still claim.
-  Mail you have already claimed, and mail with nothing in it to claim, no longer show up there.
-- Home popups: a new switch turns off the special offer popup and the passholder pass reminder that open when you
-  enter the home screen. The offers and passes are still in the store. In the offline app it is the setup screen's
-  new "Home popups" choice (All, No offers, No pass, None), which comes with arcane-patcher 0.10.0; hosts set
-  `ARCANE_SPECIAL_OFFER_POPUP` and `ARCANE_PASSHOLDER_UPSELL_POPUP`.
-- Special offers: the Swimsuit Scrooge offer shows his own portrait instead of regular Scrooge's.
-- Also since 0.14.0: a store card that shows OUT OF STOCK can no longer be bought (its button counts down to when it
-  comes back, and a one-time item leaves the store once bought), and special offer cards show pictures of the right
-  shape and ribbons that fit the card.
+- Campaign map chests: on accounts imported from a save (and other accounts that did not start with the tutorial),
+  the chest at the end of a map stayed locked after every battle of the map was won. It now opens right after the
+  map's last battle; a chest still locked on a map you already finished opens at your next login. This covers every
+  campaign.
+- Bonus drop days: winning on a node with the BONUS banner now gives double (triple) what dropped, in a played
+  battle and in Auto Win alike. The bonus used to be a separate chance roll, so a battle often gave just one piece.
+- Bonus drop days: 2x gear days now show the game's own 2X gear text instead of the general bonus text, and 3x gear
+  days the general bonus text instead of the 2X one.
+- Gear materials (extracts, binders, reagents) dropped in battles now drop as often as gear of the same tier: 36% for
+  tiers 1-6 (they dropped at 25%).
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.15.0.
+opens. Hosts: update to 0.15.1.
 
 ## Arcane Play: download and play
 
