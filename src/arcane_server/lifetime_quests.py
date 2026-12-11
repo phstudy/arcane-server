@@ -9,6 +9,7 @@ check-in, exchange purchases, store packs) accumulate via inbox_store.record_dai
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
 from typing import TYPE_CHECKING, Any
 
 from arcane_server import content_data
@@ -63,20 +64,29 @@ def _parse_stage(line_name: str, kind: str, d: dict[str, Any]) -> Stage:
     )
 
 
-def lines() -> list[Line]:
-    """Every built-in lifetime quest line, in content order."""
+@cache
+def lines() -> tuple[Line, ...]:
+    """Every built-in lifetime quest line, in content order (read once, as content_data.doc; a stage's activity is
+    copied, never changed)."""
     out: list[Line] = []
     for entry in content_data.doc(PATH)["lines"]:
         name = str(entry["line"])
         kind = str(entry["kind"])
         stages = tuple(_parse_stage(name, kind, s) for s in entry["stages"])
         out.append(Line(name=name, kind=kind, stages=stages))
-    return out
+    return tuple(out)
 
 
-def all_stages() -> list[Stage]:
+@cache
+def all_stages() -> tuple[Stage, ...]:
     """Every stage across every built-in lifetime quest line."""
-    return [s for ln in lines() for s in ln.stages]
+    return tuple(s for ln in lines() for s in ln.stages)
+
+
+@cache
+def _stage_index() -> tuple[dict[int, Stage], dict[tuple[str, str], Stage]]:
+    stages = all_stages()
+    return {s.activity.definition_id: s for s in stages}, {(s.activity.name, s.activity.description): s for s in stages}
 
 
 def event_kinds() -> frozenset[str]:
@@ -115,6 +125,25 @@ def state_value(session: "Session", stage: Stage) -> int | None:
     if kind == "units_at_gear_tier":
         return sum(1 for u in p.unit_inventory if int(u.gear_tier) >= stage.gear_tier)
     return None
+
+
+def refresh_state(session: Session) -> list[pb.PlayerActivity]:
+    """Brings every held state-derived lifetime stage up to the player's state now (its level, the heroes it holds,
+    its friends, ...); returns the activities whose progress rose, which the client has not been told yet. A held
+    stage is found by its definition id, else by its name and description (an imported account's may carry others)."""
+    by_id, by_desc = _stage_index()
+    risen = []
+    for a in session.player.activities:
+        if a.type != pb.LIFETIME_PLAYER_ACTIVITY:
+            continue
+        stage = by_id.get(a.definition_id) or by_desc.get((a.name, a.description))
+        if stage is None or stage.kind not in STATE_KINDS:
+            continue
+        val = state_value(session, stage) or 0
+        if val > a.current_value:
+            a.current_value = val
+            risen.append(a)
+    return risen
 
 
 def problems(daily_kinds: set[str]) -> list[str]:

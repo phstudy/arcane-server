@@ -70,7 +70,7 @@ from arcane_server.game import is_vip as game_is_vip, vip_feature_reached
 from arcane_server.inventory import PLAYER_XP_ITEM, consume_item, grant_item, item_count
 from arcane_server.handlers import clubs
 from arcane_server.proto import serverproto_pb2 as pb
-from arcane_server.rpc import RpcError, Session, rpc
+from arcane_server.rpc import AFTER_RPC, RpcError, Session, rpc
 
 if TYPE_CHECKING:
     from arcane_server.game import Game
@@ -645,9 +645,10 @@ def refresh_daily_activities(session: Session) -> bool:
     return True
 
 
-def _hand_out_achievements(session: Session, push: bool = False) -> None:
+def _hand_out_achievements(session: Session) -> None:
     """Hand out unclaimed built-in lifetime quests (one active stage per line, content/home/lifetime_quests.json) and
-    operator achievements (content/live/achievements.json), and refresh state-derived progress.
+    operator achievements (content/live/achievements.json), and refresh state-derived progress; the client is told
+    each one handed out or moved (refresh_lifetime_progress keeps them current after every RPC).
 
     If the player already holds a stage of a line (e.g. an imported account), earlier stages of that line are
     recorded as claimed and progress continues from that stage without re-offering earlier stages."""
@@ -675,14 +676,7 @@ def _hand_out_achievements(session: Session, push: bool = False) -> None:
             if not earlier <= claimed:
                 claimed |= earlier
                 state_changed = True
-            if ln.kind in lifetime_quests.STATE_KINDS:
-                val = lifetime_quests.state_value(session, ln.stages[existing_idx]) or 0
-                if val > existing.current_value:
-                    existing.current_value = val
-                    changed = True
-                    if push:
-                        _push_activity(session, existing)
-            elif existing.current_value > int(counts.get(ln.kind, 0)):
+            if ln.kind not in lifetime_quests.STATE_KINDS and existing.current_value > int(counts.get(ln.kind, 0)):
                 counts[ln.kind] = int(existing.current_value)
                 state_changed = True
             continue
@@ -698,8 +692,7 @@ def _hand_out_achievements(session: Session, push: bool = False) -> None:
         session.player.activities.append(a)
         by_id[a.definition_id] = a
         changed = True
-        if push:
-            _push_activity(session, a)
+        _push_activity(session, a)
 
     for _, a in live_content.achievements():
         if a.definition_id not in by_id and a.definition_id not in claimed:
@@ -708,8 +701,11 @@ def _hand_out_achievements(session: Session, push: bool = False) -> None:
             session.player.activities.append(copy)
             by_id[copy.definition_id] = copy
             changed = True
-            if push:
-                _push_activity(session, copy)
+            _push_activity(session, copy)
+
+    for a in lifetime_quests.refresh_state(session):
+        changed = True
+        _push_activity(session, a)
 
     if state_changed:
         state["lifetime_claimed"] = sorted(claimed)
@@ -741,6 +737,23 @@ def _push_activity(session: Session, a: pb.PlayerActivity) -> None:
     session.pending_dynamic.append(
         pb.DynamicMessage(type=pb.PLAYER_ACTIVITY_DYNAMIC_MESSAGE, payload=a.SerializeToString())
     )
+
+
+def refresh_lifetime_progress(session: Session, rpc_name: str) -> None:
+    """AFTER_RPC: what the RPC changed (a level, a hero, a friend, a map cleared) moves the held state-derived lifetime
+    quests, and the client is told in the same response (it shows a quest done and offers CLAIM from what it holds)."""
+    from arcane_server import lifetime_quests
+
+    if not session.game.has_player(session.public_id):
+        return
+    risen = lifetime_quests.refresh_state(session)
+    for a in risen:
+        _push_activity(session, a)
+    if risen:
+        session.save()
+
+
+AFTER_RPC.append(refresh_lifetime_progress)
 
 
 def _update_complete_all(session: Session) -> None:
@@ -835,7 +848,7 @@ async def claim_activity(session: Session, req: pb.ClaimActivityRequest) -> pb.C
         state = _load_state(session.game, session.public_id)
         state["lifetime_claimed"] = sorted(set(state.get("lifetime_claimed", [])) | {a.definition_id})
         _save_state(session.game, session.public_id, state)
-        _hand_out_achievements(session, push=True)
+        _hand_out_achievements(session)
     passport.apply_level_ups(session, res.inventory_delta)  # passholder XP reward -> tier rewards
     if tutorial.in_tutorial(session.game, session.public_id):
         tutorial.activity_claimed(session, req.definition_id)

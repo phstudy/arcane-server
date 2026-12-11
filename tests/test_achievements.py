@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import pytest
 from live_fixture import fill
 
 from arcane_server import lifetime_quests, live_content
@@ -133,3 +134,32 @@ async def test_imported_account_continues_from_existing_lifetime_stages(client):
         assert _by_id(game, client.public_id, earlier.activity.definition_id) is None
     for earlier in pvp_line.stages[:12]:
         assert _by_id(game, client.public_id, earlier.activity.definition_id) is None
+
+
+@pytest.mark.parametrize("rpc_name, req, response", [
+    ("player", pb.PlayerRequest(), pb.PlayerResponse),  # refreshes the quests itself
+    ("count_unread_inbox_messages", pb.InboxUnreadCountRequest(), pb.InboxUnreadCountResponse),  # does not
+])
+async def test_state_derived_lifetime_progress_is_pushed_after_the_rpc(client, rpc_name, req, response):
+    """The client holds the lifetime quests it was told: progress that comes from the player's state (here its level)
+    reaches it in the response of the next RPC, however that RPC treats the quests."""
+    from arcane_server.rpc import Session
+
+    game = client.http.server.app[GAME]
+    session = Session(client.public_id, game)
+    session.player.level = 2
+    session.save()
+    inbox_store.refresh_daily_activities(session)
+    level_line = next(ln for ln in lifetime_quests.lines() if ln.name == "reach_player_level")
+    s1 = level_line.stages[0].activity
+    assert _by_id(game, client.public_id, s1.definition_id).current_value == 2
+
+    session = Session(client.public_id, game)
+    session.player.level = 6
+    session.save()
+    await client.call(rpc_name, req, response)
+    pushed = [pb.PlayerActivity.FromString(d.payload) for d in client.last_envelope.dynamic_messages
+              if d.type == pb.PLAYER_ACTIVITY_DYNAMIC_MESSAGE]
+    assert [(a.definition_id, a.current_value) for a in pushed if a.definition_id == s1.definition_id] == [
+        (s1.definition_id, 6)]
+    assert _by_id(game, client.public_id, s1.definition_id).current_value == 6
