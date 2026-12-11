@@ -32,8 +32,10 @@ chance drop's bonus also shows CHANCE). A battle won on such a node multiplies w
 are not known; this follows a player of the original (a battle that rewards 1 piece of gear gives a bonus piece of
 that gear) and the client's texts (2X gear rewards), not a second roll.
 
-Texts: the client's only gear text (BONUS_LOOT_2XDROPGEAR_*) names a 3x drop, so it is shown on 3x gear days only;
-2x gear days show the generic title and description (BONUS_LOOT_GENERIC_*). No text exists for a gold bonus: gold
+Texts (the client shows each BonusLootData's two keys as they are, and skips one with an empty key): 2x gear days
+show the client's gear text (BONUS_LOOT_2XDROPGEAR_*, which names a 2x drop); the client has no 3x gear text, so 3x
+gear days show the generic title and description (BONUS_LOOT_GENERIC_*). A text that names a multiplier names its
+bonus's own (startup check, content_problems). No text exists for a gold bonus: gold
 days show the gold coin name and BONUS_LOOT_ACTIVE_LABEL. Valentine's uses BONUS_LOOT_2XDROP_202402_VALENTINE_NAME.
 Only campaigns with at least one boosted node are listed.
 
@@ -44,9 +46,11 @@ known).
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from arcane_server import loc_text
 from arcane_server.clock import current_timezone, zone
 from arcane_server.gamedata import Gamedata
 from arcane_server.proto import serverproto_pb2 as pb
@@ -72,8 +76,8 @@ class Kind:
 
 GRAND_COIN_DROP = Kind("grand_coins", 2, "BONUS_LOOT_2XDROPGRANDCOINS_NAME", "BONUS_LOOT_2XDROPGRANDCOINS_DESC")
 TOKEN_DROP = Kind("tokens", 2, "BONUS_LOOT_2XDROPTOKENS_NAME", "BONUS_LOOT_2XDROPTOKENS_DESC")
-GEAR_DROP = Kind("gear", 2, "BONUS_LOOT_GENERIC_TITLE", "BONUS_LOOT_GENERIC_DESC")
-GEAR_3X = Kind("gear", 3, "BONUS_LOOT_2XDROPGEAR_NAME", "BONUS_LOOT_2XDROPGEAR_DESC")
+GEAR_DROP = Kind("gear", 2, "BONUS_LOOT_2XDROPGEAR_NAME", "BONUS_LOOT_2XDROPGEAR_DESC")
+GEAR_3X = Kind("gear", 3, "BONUS_LOOT_GENERIC_TITLE", "BONUS_LOOT_GENERIC_DESC")
 GOLD_DROP = Kind("gold", 2, "CURRENCY_GRIND", "BONUS_LOOT_ACTIVE_LABEL")
 GOLD_3X = Kind("gold", 3, "CURRENCY_GRIND", "BONUS_LOOT_ACTIVE_LABEL")
 VALENTINE_TOKENS = Kind("tokens", 2, "BONUS_LOOT_2XDROP_202402_VALENTINE_NAME", "BONUS_LOOT_2XDROPTOKENS_DESC")
@@ -157,6 +161,10 @@ CELEBRATIONS: tuple[Celebration, ...] = (
     Celebration(9, 14, TOY_STORY, ADVENTURE_TOKEN_CAMPAIGNS, None),
     Celebration(9, 18, INCREDIBLES, ADVENTURE_TOKEN_CAMPAIGNS, None),
 )
+# Every bonus the schedule can show (content_problems checks their texts)
+KINDS: tuple[Kind, ...] = tuple(dict.fromkeys((GRAND_COIN_DROP, TOKEN_DROP, GEAR_DROP, GEAR_3X, GOLD_DROP, GOLD_3X,
+                                               VALENTINE_TOKENS, *(c.kind for c in CELEBRATIONS))))
+_NAMED_MULTIPLIER = re.compile(r"\b(\d+)X\b", re.I)  # "2X DROP EVENT", "3x Token Drops"
 
 
 @dataclass(frozen=True)
@@ -258,17 +266,19 @@ def details(b: Bonus) -> pb.BonusLootData:
 
 
 def content_problems(game) -> list[str]:
-    """Startup check: every bonus's texts exist, the celebration drops' characters and campaigns exist, and each
-    celebration boosts at least one node of its campaigns."""
+    """Startup check: every bonus's texts exist and name no other multiplier than its own, the celebration drops'
+    characters and campaigns exist, and each celebration boosts at least one node of its campaigns."""
     from arcane_server.handlers.campaign import _boosted_campaign
     from arcane_server.handlers.leaderboards import _loc_keys
 
-    gd, keys = game.gamedata, _loc_keys(game)
+    gd, keys, en = game.gamedata, _loc_keys(game), loc_text.english(game)
     units, campaigns = gd.by_id("unit"), gd.by_id("campaign")
-    kinds = {GRAND_COIN_DROP, TOKEN_DROP, GEAR_DROP, GEAR_3X, GOLD_DROP, GOLD_3X, VALENTINE_TOKENS}
-    kinds |= {c.kind for c in CELEBRATIONS}
-    problems = [f"bonus loot: missing localization {k}" for kind in sorted(kinds, key=lambda k: k.title_key)
+    problems = [f"bonus loot: missing localization {k}" for kind in KINDS
                 for k in (kind.title_key, kind.desc_key) if k not in keys]
+    problems += [f"bonus loot {kind.name} {kind.multiplier}x: {k} says {en[k]!r} (use a text naming "
+                 f"{kind.multiplier}X or none, e.g. BONUS_LOOT_GENERIC_*)" for kind in KINDS
+                 for k in (kind.title_key, kind.desc_key)
+                 if k in en and {int(n) for n in _NAMED_MULTIPLIER.findall(en[k])} - {kind.multiplier}]
     for c in CELEBRATIONS:
         bad = [u for u in c.kind.units if not units.get(u, {}).get("promotionMaterial")]
         if bad:

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 
 import pytest
 
 from arcane_server import bonus_loot
 from arcane_server import energy
+from arcane_server import loc_text
 from arcane_server.app import GAME
 from arcane_server.handlers import home as home_mod
 from arcane_server.proto import serverproto_pb2 as pb
@@ -53,12 +55,33 @@ def test_rotation_matches_the_official_schedule():
     assert REAL_ACTIVE(ts(2024, 2, 19))[0].end == ts(2024, 2, 20, 0)  # until the (UTC) day ends
 
 
-def test_gear_text_says_3x_only_on_3x_days():
-    """The client's only gear title is the 3x one (BONUS_LOOT_2XDROPGEAR_NAME): 2x gear days show the generic
-    bonus text."""
+def _multipliers_named(text: str) -> set[int]:
+    return {int(n) for n in re.findall(r"\b(\d+)X\b", text, re.I)}
+
+
+def test_gear_text_names_the_day_multiplier(client):
+    """The client's gear text BONUS_LOOT_2XDROPGEAR_* names a 2x drop: it is shown on 2x gear days; no 3x gear text
+    exists, so 3x gear days show the generic BONUS LOOT text, which names no multiplier."""
+    en = loc_text.english(client.http.app[GAME])
     two, three = REAL_ACTIVE(ts(2024, 2, 12))[0], REAL_ACTIVE(ts(2024, 2, 26))[0]
-    assert (two.kind.title_key, two.kind.desc_key) == ("BONUS_LOOT_GENERIC_TITLE", "BONUS_LOOT_GENERIC_DESC")
-    assert three.kind.title_key == "BONUS_LOOT_2XDROPGEAR_NAME"
+    assert (two.kind.name, two.kind.multiplier, three.kind.name, three.kind.multiplier) == ("gear", 2, "gear", 3)
+    assert (two.kind.title_key, two.kind.desc_key) == ("BONUS_LOOT_2XDROPGEAR_NAME", "BONUS_LOOT_2XDROPGEAR_DESC")
+    assert _multipliers_named(en[two.kind.title_key]) == _multipliers_named(en[two.kind.desc_key]) == {2}
+    assert (three.kind.title_key, three.kind.desc_key) == ("BONUS_LOOT_GENERIC_TITLE", "BONUS_LOOT_GENERIC_DESC")
+    assert _multipliers_named(en[three.kind.title_key] + " " + en[three.kind.desc_key]) == set()
+
+
+def test_every_bonus_text_names_its_own_multiplier(client, monkeypatch):
+    """Every bonus the schedule shows: a title / description that names a multiplier names the bonus's own; the
+    startup check (content_problems) refuses a kind whose text says another."""
+    g = client.http.app[GAME]
+    en = loc_text.english(g)
+    for kind in bonus_loot.KINDS:
+        for key in (kind.title_key, kind.desc_key):
+            assert _multipliers_named(en[key]) <= {kind.multiplier}, (kind, key)
+    wrong = bonus_loot.Kind("gear", 3, "BONUS_LOOT_2XDROPGEAR_NAME", "BONUS_LOOT_2XDROPGEAR_DESC")
+    monkeypatch.setattr(bonus_loot, "KINDS", (*bonus_loot.KINDS, wrong))
+    assert [p for p in bonus_loot.content_problems(g) if "BONUS_LOOT_2XDROPGEAR_NAME" in p] != []
 
 
 def test_valentines_double_tokens_in_main_campaigns():
@@ -115,8 +138,8 @@ async def test_valentine_monday_campaign_shows_both_bonuses(client, monkeypatch,
     assert [d.title_loc_key for d in res.bonus_loot_data] == ["BONUS_LOOT_2XDROP_202402_VALENTINE_NAME"]
     assert res.bonus_loot_expire_timestamp == ts(2024, 2, 15, 0)
     hero = await client.call("campaign_detail", pb.CampaignDetailRequest(campaign_id=HERO), pb.CampaignDetailResponse)
-    assert sorted(d.title_loc_key for d in hero.bonus_loot_data) == ["BONUS_LOOT_2XDROP_202402_VALENTINE_NAME",
-                                                                      "BONUS_LOOT_GENERIC_TITLE"]
+    assert sorted(d.title_loc_key for d in hero.bonus_loot_data) == ["BONUS_LOOT_2XDROPGEAR_NAME",
+                                                                      "BONUS_LOOT_2XDROP_202402_VALENTINE_NAME"]
     home = await client.call("home", pb.HomeRequest(home_battle_select=pb.HomeBattleSelectRequest()), pb.HomeResponse)
     assert {HERO, GRAND} <= set(home.home_battle_select.bonus_loot_game_mode_ids)
     assert home.home_battle_select.bonus_loot_expire_timestamp == ts(2024, 2, 13, 0)  # the first to run out
