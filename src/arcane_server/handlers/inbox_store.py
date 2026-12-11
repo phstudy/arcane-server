@@ -1444,6 +1444,7 @@ def player_store(session: Session, now: int) -> pb.StoreResponse:
     stamps.badge_store(session.game, store)  # stamp badges on the items that earn stamps (own module)
     _add_tutorial_pack(session, store)
     store_limits.settle_store(store, now)  # used-up limits: a cooldown to their reset, or out of the store
+    special_offers.add_group_tab(store)  # the column's entry to the special offer / Mystic Leap pages added above
     return store
 
 

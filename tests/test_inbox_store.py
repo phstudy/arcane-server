@@ -239,8 +239,8 @@ async def test_store_has_no_timed_offers_or_iap_ids(client, quiet):
     assert store.tabs
     for t in store.tabs:
         assert t.showcase_items or t.id == inbox_store.VIP_TAB_ID  # (the VIP layout shows none: test_vip.py)
-        if t.id in (special_offers.TAB_ID, login_calendars.TAB_ID):
-            continue  # the rotating special offers / the login calendars on offer (their own tests) expire
+        if t.id in (special_offers.TAB_ID, special_offers.GROUP_TAB_ID, login_calendars.TAB_ID):
+            continue  # the rotating special offers (and their column entry) / the login calendars on offer expire
         for it in list(t.items) + list(t.showcase_items):
             assert not it.iap_product_id_android and not it.iap_product_id_ios
             if not P.is_pass_store_item(it):  # a pass is sold until its season ends

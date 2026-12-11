@@ -10,8 +10,9 @@ picks the first offer whose `special_offer_vgp_placement_triggers` contain the p
 its `special_offer_popup_frequency_s` (or `special_offer_popup_before_expire_s`), at most
 constants.specialOfferPopupLimit (2) popups per specialOfferPopupLimitCooldownS (12 h). Toggles.special_offer_popup off
 serves the offers without placement triggers: never a popup, still in the store. `available_store_item_ids` only
-drives the store's NEW badges. The store lists tabs with item_size SPECIAL_OFFER (5) in its special-offer section, so
-the active offers are also served as one such tab.
+drives the store's NEW badges. The store shows tabs with item_size SPECIAL_OFFER (5) as the pages of its special-offer
+section, so the active offers are also served as one such tab; the section opens from a SPECIAL_OFFER_GROUP (9) tab in
+the store's column (add_group_tab), without which no page can be reached.
 
 Content: content/store/special_offers.json: the server content's offers plus rebuilt ones.
 Schedule (config.Toggles special_offer_duration_s / special_offer_slots): appearance n starts at
@@ -50,6 +51,7 @@ OFFER_GRANULARITY = 3
 # (tab 4972750404268087: STORE_TAB_NAME_CHARACTER_PACKS, icons_store/store_tab_special, item_size 5), shown first.
 TAB_ID = 4972750404268090
 TAB_SORT_ORDER = 10
+GROUP_TAB_ID = 4972750404268091  # the store column's entry to the special offer pages (add_group_tab)
 STATE_KEY = "special_offers"
 SENT_KEY = "special_offers_sent"  # Session.state: the payload this connection was last sent
 
@@ -167,6 +169,22 @@ def add_store_tab(session: Session, store: pb.StoreResponse, state: dict | None 
     from arcane_server.handlers.inbox_store import borrow_showcase
 
     borrow_showcase(store, tab)
+
+
+def add_group_tab(store: pb.StoreResponse) -> None:
+    """The store column's entry to the special offer pages (#24). The client's column leaves out the tabs of item size
+    SPECIAL_OFFER (5) and MAGIC_LEAP (10): it shows them only as the pages of a SPECIAL_OFFER_GROUP (9) tab, which
+    opens on the first of them. Without that tab, the offers (and the Mystic Leap bundles) are in the store but
+    nothing opens them. The client drops a tab without items, so the entry carries the first page's items (it lists
+    the selected page's, never its own). Call it after every module has added its tabs."""
+    pages = sorted((t for t in store.tabs if t.items and not t.hidden
+                    and t.item_size in (pb.SPECIAL_OFFER_STORE_ITEM_SIZE, pb.MAGIC_LEAP)), key=lambda t: t.sort_order)
+    if not pages or any(t.item_size == pb.SPECIAL_OFFER_GROUP_STORE_ITEM_SIZE for t in store.tabs):
+        return
+    group = store.tabs.add(id=GROUP_TAB_ID, sort_order=pages[0].sort_order, name_key="STORE_TAB_NAME_CHARACTER_PACKS",
+                           icon="icons_store/store_tab_special", item_size=pb.SPECIAL_OFFER_GROUP_STORE_ITEM_SIZE)
+    group.items.extend(pages[0].items)
+    group.showcase_items.extend(pages[0].showcase_items)
 
 
 def dynamic_message(session: Session, now: int, state: dict | None = None) -> pb.DynamicMessage:
