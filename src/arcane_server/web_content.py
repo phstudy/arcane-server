@@ -10,7 +10,9 @@ The set is the player's own copy (imported by the desktop program's setup or imp
 anyone else: the setting needs a loopback ARCANE_HOST (config.settings_problems), and each request must come from this
 computer's own browser: a loopback address, a loopback name in Host (a page of another site that resolves its name to
 127.0.0.1 sends its own), and no proxy's forwarding headers (a tunnel or reverse proxy in front of a loopback server
-connects from 127.0.0.1 on behalf of someone else). Anything else gets 404, as when the setting is off.
+connects from 127.0.0.1 on behalf of someone else). Anything else gets what a server without the setting answers: the
+index 204 No Content (no set served: the browser client asks every server, and a 404 is logged as a failed load in the
+browser's console), a file 404.
 
 Only the files a client reads are served: the bundles of the release's list, the gamedata, and the languages the set
 has as the release pins them (Content.languages; the others show in English, as the server serves them), so the hashes
@@ -42,8 +44,10 @@ _LOC = re.compile(r"localization/Loc_([A-Za-z]+)\.txt")
 
 
 def setup(app: web.Application, settings: Settings, game: Game) -> None:
-    """Register the routes when Settings.local_web_content is on (config.settings_problems: loopback host only)."""
+    """Register the routes: the files when Settings.local_web_content is on (config.settings_problems: loopback host
+    only); the index always (204 without the setting)."""
     if not settings.local_web_content:
+        app.router.add_get(INDEX_PATH, http_none)
         return
     app[GAME] = game
     app.router.add_get(INDEX_PATH, http_index)
@@ -97,8 +101,14 @@ def _local(request: web.Request) -> None:
         raise web.HTTPNotFound()
 
 
+async def http_none(_: web.Request) -> web.Response:
+    """No set served (to this requester): the same answer with or without the setting."""
+    return web.Response(status=204, headers={"Cache-Control": "no-cache"})
+
+
 async def http_index(request: web.Request) -> web.Response:
-    _local(request)
+    if not from_this_computer(request):
+        return await http_none(request)
     content = request.app[GAME].content
     return web.json_response({"release": content.release.name, "sha256": served_hashes(content)},
                              headers={"Cache-Control": "no-cache"})

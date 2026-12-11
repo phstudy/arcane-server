@@ -1,7 +1,7 @@
 """GET /web/content: the imported content set read by the browser client on this computer (Settings.local_web_content,
 web_content.py), so the desktop program's game opens without importing the set into the browser again. Only this
 computer's own browser gets it: a forwarded request (tunnel, reverse proxy), another site's name in Host, or a server
-without the setting answers 404; startup refuses the setting on a host other devices reach."""
+without the setting answers as none is served (the index 204, a file 404); startup refuses the setting on a host other devices reach."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def test_a_path_outside_the_set_is_never_a_file(local_server, path):
     {"Host": "192.168.1.20:18080"},
 ])
 async def test_only_this_computers_own_browser_gets_it(local_server, headers):
-    assert (await local_server.get("/web/content", headers=headers)).status == 404
+    assert (await local_server.get("/web/content", headers=headers)).status == 204  # as without the setting
     assert (await local_server.get("/web/content/asset_bundle_metadata.json", headers=headers)).status == 404
 
 
@@ -75,7 +75,9 @@ async def test_a_loopback_address_by_number_is_this_computer(local_server):
 
 
 async def test_off_unless_set(server):
-    assert (await server.get("/web/content", headers=LOCAL)).status == 404
+    # the index answers "none" (204: a browser logs a 404 as a failed load), the files are not there
+    assert (await server.get("/web/content", headers=LOCAL)).status == 204
+    assert (await server.get("/web/content/asset_bundle_metadata.json", headers=LOCAL)).status == 404
 
 
 def test_startup_refuses_it_on_a_host_other_devices_reach(settings):
