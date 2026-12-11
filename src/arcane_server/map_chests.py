@@ -6,12 +6,16 @@ battles it needs). The client draws the chest from the player's activity alone: 
 current < required = locked, otherwise claimable. So every chest the maps name must be defined (`problems`, a startup
 content check) and present on every player until it is claimed:
 
-- `sync` (every load, Game.player): a chest absent from a map the player has not finished is put back locked (it
-  cannot have been claimed: claiming needs the whole map); stored chests take their current definition.
+- `sync` (every Game.player, so after every change to the player's campaign progress): a chest absent from a map the
+  player has not finished is put back locked (it cannot have been claimed: claiming needs the whole map); stored
+  chests take their current definition and their progress = battles won on the map, full only when every battle is
+  won (never lowered). Before 0.15.1 it ran only after the RPCs of accounts with a tutorial state, so the chests of
+  imported / seeded accounts stayed locked on finished maps; sync heals them on the next load.
+- `values` (tutorial.after_rpc): what the client was last told of each chest; a chest whose progress changed since
+  goes to it as a PLAYER_ACTIVITY dynamic message (the client draws only the activity it holds).
 - `repair` (once per account, table map_chest_repair): before every chest was defined an undefined chest was absent
   and drawn as opened; those come back even on finished maps (claimable). A chest that was already defined
   (LEGACY_DEFINED) and is gone from a finished map was claimed and stays claimed.
-- `progress` (after every RPC, tutorial.after_rpc): battles won on the map; full only when every battle is won.
 
 The chest's look on the map matches the client: it takes the first non-empty choice preview asset, else the map's
 rewardAsset, and shows it in the map tile's 3D reward view instead of the default chest, in every state. A claimed
@@ -186,17 +190,21 @@ def _add(gd: Gamedata, player: pb.Player, aid: int, stars: dict[Battle, int]) ->
     player.activities.append(a)
 
 
+def _chests(player: pb.Player) -> list[pb.PlayerActivity]:
+    return [a for a in player.activities
+            if a.definition_id in definitions() and a.type == pb.LIFETIME_CHOOSE_REWARD_PLAYER_ACTIVITY]
+
+
 def sync(gd: Gamedata, player: pb.Player) -> bool:
-    """Every chest of an unfinished map present, stored chests as defined now (progress kept). True if changed."""
+    """Every chest of an unfinished map present, stored chests as defined now with the progress the player's battles
+    give (a stored higher one kept). True if changed."""
     stars = _stars(player)
     changed = False
     have = set()
-    for a in player.activities:
-        if a.definition_id not in definitions() or a.type != pb.LIFETIME_CHOOSE_REWARD_PLAYER_ACTIVITY:
-            continue
+    for a in _chests(player):
         have.add(a.definition_id)
         want = activity(gd, a.definition_id)
-        want.current_value = min(a.current_value, want.required_value)
+        want.current_value = max(min(a.current_value, want.required_value), _value(gd, want, stars))
         if want != a:
             a.CopyFrom(want)
             changed = True
@@ -207,20 +215,14 @@ def sync(gd: Gamedata, player: pb.Player) -> bool:
     return changed
 
 
-def progress(gd: Gamedata, player: pb.Player) -> list[pb.PlayerActivity]:
-    """Map chest progress: battles won on the map (full only when every battle of the map is won). Returns the
-    activities that changed."""
-    stars = _stars(player)
-    changed = []
-    for a in player.activities:
-        if (a.definition_id not in definitions() or a.type != pb.LIFETIME_CHOOSE_REWARD_PLAYER_ACTIVITY
-                or a.current_value >= a.required_value):
-            continue
-        value = _value(gd, a, stars)
-        if value != a.current_value:
-            a.current_value = value
-            changed.append(a)
-    return changed
+def values(player: pb.Player) -> dict[int, int]:
+    """Each chest the player holds -> its progress (current_value): what the client draws it from."""
+    return {a.definition_id: a.current_value for a in _chests(player)}
+
+
+def changed_since(player: pb.Player, told: dict[int, int]) -> list[pb.PlayerActivity]:
+    """The chests whose progress differs from what the client was told (`told`, from values)."""
+    return [a for a in _chests(player) if told.get(a.definition_id) != a.current_value]
 
 
 # --- one-time repair ------------------------------------------------------------------------------------------

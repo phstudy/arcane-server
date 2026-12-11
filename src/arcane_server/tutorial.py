@@ -702,7 +702,7 @@ def skip_player(game: Game, public_id: str, player: pb.Player) -> None:
     for gid in info.get("messagesToShow", []):
         if int(gid) not in player.unlocked_contextual_message_group_ids:
             player.unlocked_contextual_message_group_ids.append(int(gid))
-    map_chests.progress(gd, player)
+    map_chests.sync(gd, player)
     save_state(game, public_id, st)
 
 
@@ -763,6 +763,7 @@ def dismiss(session: Session, group_id: int) -> None:
 class _Seen:
     features: frozenset[int] = frozenset()
     contextual: tuple[int, ...] = ()
+    chests: dict[int, int] = field(default_factory=dict)  # map chest progress the client holds (map_chests.values)
 
 
 
@@ -776,7 +777,10 @@ def after_rpc(session: Session, rpc_name: str) -> None:
     player = session.player
     seen = session.state.get("tutorial")
     if seen is None:
-        seen = session.state["tutorial"] = _Seen(frozenset(player.unlocked_features), tuple(player.unlocked_contextual_message_group_ids))
+        # chests: none told yet, so a connection whose first RPC is not `player` (a battle result reported after a
+        # reconnect) still sends every chest once
+        seen = session.state["tutorial"] = _Seen(frozenset(player.unlocked_features),
+                                                 tuple(player.unlocked_contextual_message_group_ids))
     dirty = False
     st = state(game, session.public_id)
     if st is not None:
@@ -787,9 +791,6 @@ def after_rpc(session: Session, rpc_name: str) -> None:
             session.pending_dynamic.append(cm_message(sorted(now - before), sorted(before - now)))
         save_state(game, session.public_id, st)
         dirty = True
-        for a in map_chests.progress(game.gamedata, player):
-            session.pending_dynamic.append(pb.DynamicMessage(type=pb.PLAYER_ACTIVITY_DYNAMIC_MESSAGE,
-                                                             payload=a.SerializeToString()))
         if not st.name_prompted and any(u.definition_id == ALADDIN for u in player.unit_inventory):
             # Right after Aladdin joins, the server asks for the player's name (the client's age gate
             # state shows its name view when the status is NEEDS_TO_SEE_AGE_GATE; it then sends age_gate and
@@ -800,6 +801,12 @@ def after_rpc(session: Session, rpc_name: str) -> None:
             session.pending_dynamic.append(pb.DynamicMessage(
                 type=pb.AGE_GATE_STATUS_DYNAMIC_MESSAGE,
                 payload=pb.AgeGateStatusMessage(status=pb.NEEDS_TO_SEE_AGE_GATE).SerializeToString()))
+    # map chest progress, on every account (with a tutorial state or not): Game.player keeps it (map_chests.sync); the
+    # client holds what the `player` response or the last message told it
+    if rpc_name != "player":
+        for a in map_chests.changed_since(player, seen.chests):
+            session.pending_dynamic.append(pb.DynamicMessage(type=pb.PLAYER_ACTIVITY_DYNAMIC_MESSAGE,
+                                                             payload=a.SerializeToString()))
     features = frozenset(player.unlocked_features)
     new = sorted(features - seen.features)
     if new and rpc_name != "player":
@@ -808,7 +815,8 @@ def after_rpc(session: Session, rpc_name: str) -> None:
             upd.updated_features.add(feature_index=f, is_unlocked=True)
         session.pending_dynamic.append(pb.DynamicMessage(type=pb.LOCKABLE_FEATURE_UPDATED_DYNAMIC_MESSAGE,
                                                          payload=upd.SerializeToString()))
-    session.state["tutorial"] = _Seen(features, tuple(player.unlocked_contextual_message_group_ids))
+    session.state["tutorial"] = _Seen(features, tuple(player.unlocked_contextual_message_group_ids),
+                                      map_chests.values(player))
     if dirty:
         session.save()
 
