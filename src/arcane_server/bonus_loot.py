@@ -26,8 +26,11 @@ Each runs for the player's local day (how long one lasted is not known).
 What the client gets (its campaign bonus banner and details popup): home_battle_select carries the
 campaigns with a bonus (bonus_loot_game_mode_ids) and when it ends; campaign_detail the end, a BonusLootData
 (title/description loc keys) per bonus and, on every node that drops the boosted item, the BONUS banner
-(show_bonus_loot_label) plus the extra drop as BONUS_LOOT-tagged reward ranges. A battle won on such a node rolls
-those extra ranges like regular loot, so the item drops (multiplier) times on average.
+(show_bonus_loot_label) plus the extra drop as BONUS_LOOT-tagged reward ranges (a copy of the regular range, so a
+chance drop's bonus also shows CHANCE). A battle won on such a node multiplies what the regular range drops
+(`multiplier`): when the chance gear drops, 2 (3) of it; when it does not, none. The original server's loot tables
+are not known; this follows a player of the original (a battle that rewards 1 piece of gear gives a bonus piece of
+that gear) and the client's texts (2X gear rewards), not a second roll.
 
 Texts: the client's only gear text (BONUS_LOOT_2XDROPGEAR_*) names a 3x drop, so it is shown on 3x gear days only;
 2x gear days show the generic title and description (BONUS_LOOT_GENERIC_*). No text exists for a gold bonus: gold
@@ -228,15 +231,14 @@ def extra_ranges(gd: Gamedata, campaign_id: int, ranges: list[pb.ItemCountRange]
     return out
 
 
-def rolled(extra: list[pb.ItemCountRange]) -> list[pb.ItemCountRange]:
-    """Bonus ranges as regular loot, for roll_loot (which skips BONUS_LOOT-tagged ranges)."""
-    out = []
-    for r in extra:
-        x = pb.ItemCountRange()
-        x.CopyFrom(r)
-        x.loot_tag = pb.NONE_aa8b
-        out.append(x)
-    return out
+def multiplier(gd: Gamedata, campaign_id: int, r: pb.ItemCountRange, now: int) -> int:
+    """How many times what regular loot range `r` of a node of `campaign_id` drops is granted at game time `now`:
+    1, plus (multiplier - 1) for each bonus running that boosts its item (the ranges extra_ranges shows). The bonus
+    multiplies the drop, it is not a roll of its own (module doc)."""
+    if r.loot_tag != pb.NONE_aa8b:
+        return 1
+    return 1 + sum(b.kind.multiplier - 1 for b in active(now) or ()
+                   if campaign_id in b.campaigns and boosted(gd, b.kind, r.item_id))
 
 
 def decorate_node(gd: Gamedata, campaign_id: int, node: pb.BattleNode, now: int) -> bool:

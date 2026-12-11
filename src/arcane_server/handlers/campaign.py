@@ -477,10 +477,15 @@ def bonus_campaigns(gd: Gamedata, now: int) -> tuple[list[int], int]:
     return ids, end
 
 
-def _loot_now(gd: Gamedata, ident: Ident, now: int) -> list[pb.ItemCountRange]:
-    """A node's loot to roll: its regular loot plus today's bonus drops."""
-    loot = node_loot(gd, ident)
-    return loot + bonus_loot.rolled(bonus_loot.extra_ranges(gd, ident[0], loot, now))
+def roll_node_loot(gd: Gamedata, ident: Ident, now: int, rng: random.Random, first_time: bool, vip: bool,
+                   entry_cost_id: int) -> list[tuple[int, int]]:
+    """One won battle's loot: each range of the node rolled once (roll_loot), what a range boosted by today's bonus
+    drops multiplied (bonus_loot.multiplier: a bonus doubles the drop, it does not roll again)."""
+    out: list[tuple[int, int]] = []
+    for r in node_loot(gd, ident):
+        m = bonus_loot.multiplier(gd, ident[0], r, now)
+        out += [(item, n * m) for item, n in roll_loot(gd, [r], rng, first_time, vip, entry_cost_id)]
+    return out
 
 
 # --- progress / attempts ------------------------------------------------------------------------------------
@@ -931,8 +936,8 @@ async def pve_battle_end(session: Session, req: pb.PveBattleEndRequest) -> pb.Pv
     prog = record_completion(gd, player, ident, stars, 1, now)
     delta = Delta()
     rng = random.Random()
-    grant_rewards(gd, player, roll_loot(gd, _loot_now(gd, ident, now), rng, first_time, g.is_vip(player, now),
-                                        int(battle_def(gd, ident).get("entryCostId", 0))), delta, now)
+    grant_rewards(gd, player, roll_node_loot(gd, ident, now, rng, first_time, g.is_vip(player, now),
+                                             int(battle_def(gd, ident).get("entryCostId", 0))), delta, now)
     res.inventory_delta.CopyFrom(delta.to_proto())
     res.inventory_delta.MergeFrom(lc_delta)
     res.updated_progress.CopyFrom(prog)
@@ -965,10 +970,10 @@ async def instant_battle(session: Session, req: pb.InstantBattleRequest) -> pb.I
         else:
             consume_item(player, cost_id, cost)
     rng = random.Random()
-    loot = _loot_now(gd, ident, now)
     items: list[tuple[int, int]] = []
     for _ in range(n):
-        items.extend(roll_loot(gd, loot, rng, first_time=False, vip=g.is_vip(player, now), entry_cost_id=cost_id))
+        items.extend(roll_node_loot(gd, ident, now, rng, first_time=False, vip=g.is_vip(player, now),
+                                    entry_cost_id=cost_id))
     grant_rewards(gd, player, items, delta, now)
     if cost_id and cost:
         delta.add(cost_id, -cost)

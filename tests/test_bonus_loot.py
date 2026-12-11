@@ -240,3 +240,93 @@ async def test_mothers_and_fathers_day_double_their_characters_tokens(client, mo
                     assert all(bonus_loot.boosted(gd, k, i) for i in extra)
                     found += bool(extra)
     assert found
+
+
+# --- what a won battle grants on a bonus day ---------------------------------------------------------------------
+
+
+def _bonus_days() -> list[tuple[int, bonus_loot.Bonus]]:
+    """(game day at noon, campaign, bonus) for every kind of bonus the schedule runs (gear / gold / Grand Coins /
+    tokens of every character or of named ones, 2x and 3x: the Monday rotation and its 3x day, the Inferno weeks,
+    Valentine's, the celebrations) on every campaign it runs on."""
+    seen, out = set(), []
+    day0 = datetime(2023, 12, 4, 12, tzinfo=timezone.utc)
+    for i in range(2 * 366):
+        t = int(day0.timestamp()) + i * 86400
+        for b in REAL_ACTIVE(t):
+            for cid in b.campaigns:
+                key = (b.kind.name, b.kind.multiplier, bool(b.kind.units), cid)
+                if key not in seen:
+                    seen.add(key)
+                    out.append((t, cid, b))
+    return out
+
+
+def _boosted_node(gd, campaign_id: int, kind: bonus_loot.Kind) -> tuple[int, int, int, int] | None:
+    from arcane_server import game as g
+    from arcane_server.handlers import campaign as c
+
+    for keys in g.campaign_battle_keys(gd.by_id("campaign")[campaign_id]):
+        for k in keys:
+            if any(r.loot_tag == pb.NONE_aa8b and bonus_loot.boosted(gd, kind, r.item_id) for r in c.node_loot(gd, k)):
+                return k
+    return None
+
+
+async def test_bonus_multiplies_what_drops_on_every_path(client, monkeypatch):
+    """A bonus day multiplies what a boosted range drops (2x / 3x the same drop), it does not roll the item again:
+    with the same rolls, every boosted item comes (multiplier) times its plain-day count and nothing else changes.
+    Every bonus kind and campaign it runs on, a played battle (pve_battle_end) and auto-win x1 / x3 / max
+    (instant_battle). A second roll gave a battle 1 piece of chance gear on a 2x gear day (a player report)."""
+    import random
+    import types
+
+    from arcane_server.handlers import campaign as c
+
+    gm = client.http.app[GAME]
+    gd, p = gm.gamedata, gm.player(client.public_id)
+    monkeypatch.setattr(energy, "spend", lambda *a, **k: None)  # costs are not what is checked here
+    monkeypatch.setattr(c, "consume_item", lambda *a, **k: None)
+    monkeypatch.setattr(c, "attempts_left", lambda *a, **k: None)
+    granted: list[list[tuple[int, int]]] = []
+    real_grant = c.grant_rewards
+    monkeypatch.setattr(c, "grant_rewards", lambda gd_, pl, items, delta, now: (granted.append(list(items)),
+                                                                                 real_grant(gd_, pl, items, delta, now)))
+
+    async def loot(ident, seed: int, how: str) -> dict[int, int]:
+        monkeypatch.setattr(c, "random", types.SimpleNamespace(Random=lambda: random.Random(seed)))
+        granted.clear()
+        if how == "battle":
+            c._PENDING.put(gm, client.public_id, c.PendingBattle(ident, False))
+            await client.call("pve_battle_end", pb.PveBattleEndRequest(win=True, star_level=3), pb.PveBattleEndResponse)
+        else:
+            await client.call("instant_battle", pb.InstantBattleRequest(campaign_identifier=c.ident_msg(ident),
+                                                                       num_battles=int(how)), pb.InstantBattleResponse)
+        out: dict[int, int] = {}
+        for item, n in granted[0]:
+            out[item] = out.get(item, 0) + n
+        return out
+
+    cases = boosted_drops = 0
+    kinds = set()
+    for t, cid, b in _bonus_days():
+        if (ident := _boosted_node(gd, cid, b.kind)) is None:
+            continue  # (the Grand campaign drops no gear: no BONUS there either)
+        kinds.add(b.kind)
+        monkeypatch.setattr(energy, "now_s", lambda t=t: t)
+        monkeypatch.setattr(bonus_loot, "active", REAL_ACTIVE)
+        mult = {r.item_id: 1 + sum(x.kind.multiplier - 1 for x in REAL_ACTIVE(t)  # 2x: +1, 3x: +2, two 2x: +2
+                                   if cid in x.campaigns and bonus_loot.boosted(gd, x.kind, r.item_id))
+                for r in c.node_loot(gd, ident) if r.loot_tag == pb.NONE_aa8b}
+        assert max(mult.values()) >= b.kind.multiplier, (b.kind.title_key, cid)
+        c.get_progress(p, ident).star_level = 3
+        for how in ("battle", "1", "3", "18"):
+            monkeypatch.setattr(bonus_loot, "active", lambda now: ())
+            plain = await loot(ident, cases, how)
+            monkeypatch.setattr(bonus_loot, "active", REAL_ACTIVE)
+            bonus = await loot(ident, cases, how)
+            assert bonus == {i: n * mult.get(i, 1) for i, n in plain.items()}, (b.kind.title_key, cid, how)
+            cases += 1
+            boosted_drops += sum(n for i, n in plain.items() if mult.get(i, 1) > 1)
+    assert kinds == {b.kind for _, _, b in _bonus_days()}  # every kind ran somewhere
+    assert boosted_drops  # the boosted items did drop
