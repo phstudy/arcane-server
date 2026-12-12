@@ -39,7 +39,7 @@ from arcane_server.downloads import WEB_RELEASES, DownloadError, ReleaseAsset, f
 
 DEFAULT_PORT = 18080
 DEFAULT_WEB_CLIENT = VAR_DIR / "web_client"
-WEB_CLIENT_VERSION = "0.1.0"  # the arcane-web release --fetch-web-client installs by default
+WEB_CLIENT_VERSION = "0.1.1"  # the arcane-web release --fetch-web-client installs by default
 WEB_CLIENT_STAMP = ".arcane-web-version"  # in the web client folder: the release fetched into it
 SECRET_FILE = VAR_DIR / "battle_secret"
 # How the hints spell a command: "uv run" on a checkout; the Docker image sets "docker compose run --rm <service>".

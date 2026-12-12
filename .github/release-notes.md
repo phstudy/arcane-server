@@ -1,18 +1,17 @@
-## What's new in 0.15.1
+## What's new in 0.15.2
 
-- Campaign map chests: on accounts imported from a save (and other accounts that did not start with the tutorial),
-  the chest at the end of a map stayed locked after every battle of the map was won. It now opens right after the
-  map's last battle; a chest still locked on a map you already finished opens at your next login. This covers every
-  campaign.
-- Bonus drop days: winning on a node with the BONUS banner now gives double (triple) what dropped, in a played
-  battle and in Auto Win alike. The bonus used to be a separate chance roll, so a battle often gave just one piece.
-- Bonus drop days: 2x gear days now show the game's own 2X gear text instead of the general bonus text, and 3x gear
-  days the general bonus text instead of the 2X one.
-- Gear materials (extracts, binders, reagents) dropped in battles now drop as often as gear of the same tier: 36% for
-  tiers 1-6 (they dropped at 25%).
+- Arcane Play: it brings the browser client 0.1.1. Refreshing the page goes straight back into the game; the
+  Villains campaign map scrolls back to its first map; Evil Queen and every other character that changes form shows
+  the new form; the boss banner names the new boss; spells show their effects in battle; the daily login's calendars
+  can all be opened (#24). See arcane-web's [0.1.1 release](https://github.com/phstudy/arcane-web/releases/tag/v0.1.1).
+- Store: special offers and Mystic Leap bundles have their own tab in the store again, so an offer that popped up on
+  the home screen can be found there afterwards (#24).
+- Quests: lifetime quests that follow your progress (reach a level, own heroes, villains or spells, add friends, and
+  so on) update as soon as you get there. Before, a finished one could still show as unfinished and CLAIM was
+  refused.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.15.1.
+opens. Hosts: update to 0.15.2.
 
 ## Arcane Play: download and play
 
