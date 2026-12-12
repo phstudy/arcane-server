@@ -271,10 +271,20 @@ def _parse_units(v: str) -> tuple[str, ...]:
     return names
 
 
+def _parse_spells(v: str) -> tuple[str, ...]:
+    from arcane_server.accounts import SQUAD_SPELLS
+
+    names = tuple(n.strip().lower() for n in v.split("+"))
+    if not all(n and n.replace("_", "").isalnum() for n in names) or len(names) > SQUAD_SPELLS:
+        raise ValueError(f"must be 1..{SQUAD_SPELLS} spell names joined by + (e.g. clock_tower)")
+    return names
+
+
 def _campaign_squad(game: Game, public_id: str, p: dict[str, Any]) -> str:
     from arcane_server.accounts import GM_CAMPAIGN, SQUAD_SIZE, SQUAD_SPELLS
     from arcane_server.bonus_loot import GRAND_CAMPAIGN
-    from arcane_server.game import playable_units
+    from arcane_server.game import playable_spells, playable_units
+    from arcane_server.proto import serverproto_pb2 as pb
     from arcane_server.unit_stats import rules_for
 
     player = _player(game, public_id)
@@ -283,6 +293,10 @@ def _campaign_squad(game: Game, public_id: str, p: dict[str, Any]) -> str:
                if u.get("battlePrefab")}
     if unknown := [n for n in p["units"] if n not in by_name]:
         raise ScenarioError(f"no playable unit {', '.join(unknown)} (names as their battle bundles: unit_<name>)")
+    spell_by_name = {s["prefab"].split("/")[0].removeprefix("spell_"): int(s["id"]) for s in playable_spells(gd)
+                     if s.get("prefab")}
+    if unknown := [n for n in p["spells"] if n not in spell_by_name]:
+        raise ScenarioError(f"no playable spell {', '.join(unknown)} (names as their bundles: spell_<name>)")
     owned = {u.definition_id for u in player.unit_inventory}
     granted = [n for n in p["units"] if by_name[n] not in owned]
     rules = rules_for(gd)
@@ -296,8 +310,14 @@ def _campaign_squad(game: Game, public_id: str, p: dict[str, Any]) -> str:
     others = [u.definition_id for u in sorted(player.unit_inventory, key=lambda u: (-u.power_rating, u.definition_id))
               if u.definition_id not in named]
     units = (named + others)[:SQUAD_SIZE]
-    spells = [s.definition_id for s in sorted(player.spell_inventory,
-                                              key=lambda s: (-s.power_rating, s.definition_id))][:SQUAD_SPELLS]
+    owned_spells = {s.definition_id for s in player.spell_inventory}
+    for n in p["spells"]:  # the named spells the account lacks, at level 1
+        if spell_by_name[n] not in owned_spells:
+            player.spell_inventory.append(rules.refresh_spell(pb.Spell(definition_id=spell_by_name[n], level=1)))
+    named_spells = [spell_by_name[n] for n in p["spells"]]
+    spells = (named_spells + [s.definition_id for s in sorted(player.spell_inventory,
+                                                              key=lambda s: (-s.power_rating, s.definition_id))
+                              if s.definition_id not in named_spells])[:SQUAD_SPELLS]
     sel = next((s for s in player.squad_selections if (s.game_mode, s.slot) == (GM_CAMPAIGN, GRAND_CAMPAIGN)), None)
     if sel is None:
         sel = player.squad_selections.add(game_mode=GM_CAMPAIGN, slot=GRAND_CAMPAIGN)
@@ -305,7 +325,7 @@ def _campaign_squad(game: Game, public_id: str, p: dict[str, Any]) -> str:
     sel.spell_ids[:] = spells
     sel.leader_unit_id = units[0]
     game.save(public_id)
-    return f"grand campaign squad {units} (gear tier {p['gear']} at least; granted: {', '.join(granted) or 'none'})"
+    return f"grand campaign squad {units}, spells {spells} (gear tier {p['gear']} at least; granted: {', '.join(granted) or 'none'})"
 
 
 
@@ -573,13 +593,16 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in (
         "campaign-squad",
         "the grand campaign's squad: the named units first (granted at level 1 when the account lacks them; at least at "
         "the gear tier, each ability at the top level the tier allows: what an ability does grows with its level), its "
-        "strongest other units after them, its two strongest spells; the account past the tutorial",
+        "strongest other units after them, the named spells (granted at level 1 when the account lacks them), then its "
+        "strongest other spells, two in all; the account past the tutorial",
         "Home > Battle > Adventures > Grand Campaign > a node (1-A) > BATTLE: the squad select shows that squad, "
         "BATTLE plays the battle",
         _campaign_squad,
         {"units": Param("unit names as their battle bundles name them (unit_<name>), joined by +, e.g. "
                         "horned_king+mickey_mouse", _parse_units),
-         "gear": Param("the gear tier the granted units get (1-10; default 1)", _parse_int(1, 10), lambda _p: 1)}),
+         "gear": Param("the gear tier the granted units get (1-10; default 1)", _parse_int(1, 10), lambda _p: 1),
+         "spells": Param("spell names as their bundles name them (spell_<name>), joined by +, e.g. clock_tower; default "
+                         "none named", _parse_spells, lambda _p: ())}),
     Scenario(
         "benefits",
         "the account VIP for some days and holding the passholder pass of the season running now (shown to others)",

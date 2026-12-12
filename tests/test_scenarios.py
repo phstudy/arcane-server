@@ -93,6 +93,10 @@ async def _campaign_squad_lands(c: GameClient, game) -> None:
                        if u.get("battlePrefab") == "unit_horned_king/u_horned_king")
     (sel,) = [s for s in p.squad_selections if (s.game_mode, s.slot) == (GM_CAMPAIGN, GRAND_CAMPAIGN)]
     assert sel.unit_ids[0] == horned_king and len(sel.unit_ids) == 5 and sel.leader_unit_id == horned_king
+    clock_tower = next(int(s["id"]) for s in game.gamedata.table("spell")
+                       if s.get("prefab", "").startswith("spell_clock_tower/"))
+    assert sel.spell_ids[0] == clock_tower and len(sel.spell_ids) == 2  # the named spell first, granted
+    assert any(s.definition_id == clock_tower and s.level == 1 for s in p.spell_inventory)
     (hk,) = [u for u in p.unit_inventory if u.definition_id == horned_king]
     assert hk.gear_tier == 3 and sum(1 for lv in hk.ability_level if lv) >= 3  # its second special unlocks at tier 3
     assert max(hk.ability_level) == 2  # the basic's second level needs tier 3
@@ -213,7 +217,7 @@ LANDS = {
     "expedition-treasure-room": ("expedition-treasure-room:spent=3", _treasure_room_lands),
     "expedition-members": ("expedition-members:difficulty=2,hours=48", _members_lands),
     "unit-star-up": ("unit-star-up", _star_up_lands),
-    "campaign-squad": ("campaign-squad:units=horned_king,gear=3", _campaign_squad_lands),
+    "campaign-squad": ("campaign-squad:units=horned_king,gear=3,spells=clock_tower", _campaign_squad_lands),
     "unit-view": ("unit-view:unit=ariel,tier=2", _unit_view_lands),
     "player-level": ("player-level:level=15", _player_level_lands),
     "level-home": ("level-home:level=90", _level_home_lands),
@@ -304,7 +308,9 @@ async def test_raid_in_progress_members_hit_the_flagged_titan(aiohttp_client, se
                                       "members_hit": 0, "target": 0}),
     ("expedition-treasure-room", {"difficulty": 1, "floor": 1, "spent": 0}),
     ("unit-star-up:unit=12", {"unit": 12}),
-    ("campaign-squad:units=Horned_King+mickey_mouse", {"units": ("horned_king", "mickey_mouse"), "gear": 1}),
+    ("campaign-squad:units=Horned_King+mickey_mouse", {"units": ("horned_king", "mickey_mouse"), "gear": 1,
+                                                       "spells": ()}),
+    ("campaign-squad:units=ariel,spells=Clock_Tower", {"units": ("ariel",), "gear": 1, "spells": ("clock_tower",)}),
     ("unit-view:unit=Ariel", {"unit": "ariel", "level": 1, "tier": 1}),
 ])
 def test_parse_fills_defaults(spec, params):
