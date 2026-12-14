@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import random
+import re
 
 import pytest
 
@@ -34,6 +35,33 @@ def test_a_fix_that_no_longer_matches_fails_the_startup_check(game, monkeypatch)
         assert battle_script.problems(raw) and "found 0 times" in battle_script.problems(raw)[0]
     finally:
         battle_script.fixed_script.cache_clear()
+
+
+RANDOM_PICK = re.compile(r"\[tt\.Mx\(([\w$]+)\.length\)\]\.")  # list[random index].member: a random pick used at once
+
+
+def _unguarded_random_picks(js: str) -> list[int]:
+    """Where the script uses a random element of a list right away (a property or a method of it) with no check that
+    the list has one: an empty list reads a property of undefined and the battle fails. A pick that is only stored
+    and checked later (`n=t[tt.Mx(t.length)];n&&...`) is not one; a length check in the 300 characters before is."""
+    out = []
+    for m in RANDOM_PICK.finditer(js):
+        v = re.escape(m.group(1))
+        if not re.search(rf"0<\(?{v}\.length|0<\({v}=|{v}\.length(&&|>0)|!{v}\.length", js[max(0, m.start() - 300):m.start()]):
+            out.append(m.start())
+    return out
+
+
+def test_no_random_pick_is_used_without_a_length_check(game):
+    """The class of doc-basic-on-imposter: a list that is never empty for the unit the ability was written for can be
+    empty for another caster (Pain and Panic's Imposter keeps their own categories) or in another line-up. The
+    original script has exactly that one site; the fixed script has none."""
+    raw = bytes(game.gamedata.raw["battleScript"])
+    original = battle_script.decode(raw)
+    # the script's random-index helper (minified name, per client build): a new build renames it, update RANDOM_PICK
+    assert original.count("[tt.Mx(") > 100
+    assert len(_unguarded_random_picks(original)) == 1
+    assert _unguarded_random_picks(battle_script.decode(battle_script.fixed_script(raw))) == []
 
 
 def test_clients_download_the_fixed_script_in_its_own_slot(game):

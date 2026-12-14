@@ -1,0 +1,252 @@
+{
+ "cases": [
+  {
+   "fix": "doc-basic-on-imposter",
+   "p0": {
+    "units": [
+     {
+      "id": 8073126432543904,
+      "rarity": 7,
+      "level": 90,
+      "gear_tier": 10,
+      "gear_slots": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ],
+      "ability_level": [
+       5,
+       5,
+       5,
+       5,
+       5
+      ],
+      "stone": 0
+     },
+     {
+      "id": 784150282061646,
+      "rarity": 7,
+      "level": 90,
+      "gear_tier": 10,
+      "gear_slots": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ],
+      "ability_level": [
+       5,
+       5,
+       5,
+       5,
+       5
+      ],
+      "stone": 0
+     },
+     {
+      "id": 7318168185930601,
+      "rarity": 7,
+      "level": 90,
+      "gear_tier": 10,
+      "gear_slots": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ],
+      "ability_level": [
+       5,
+       5,
+       5,
+       5
+      ],
+      "stone": 0
+     },
+     {
+      "id": 4264839534548679,
+      "rarity": 7,
+      "level": 90,
+      "gear_tier": 10,
+      "gear_slots": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ],
+      "ability_level": [
+       5,
+       5,
+       5,
+       5
+      ],
+      "stone": 0
+     },
+     {
+      "id": 7269089438002544,
+      "rarity": 7,
+      "level": 90,
+      "gear_tier": 10,
+      "gear_slots": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ],
+      "ability_level": [
+       5,
+       5,
+       5,
+       5
+      ],
+      "stone": 0
+     }
+    ],
+    "leader": 8073126432543904,
+    "spells": [
+     {
+      "id": 8847748074180172,
+      "level": 4
+     },
+     {
+      "id": 7118259597861864,
+      "level": 4
+     }
+    ]
+   },
+   "p1": {
+    "units": [
+     {
+      "id": 508341540759214,
+      "rarity": 7,
+      "level": 90,
+      "gear_tier": 10,
+      "gear_slots": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ],
+      "ability_level": [
+       5,
+       5,
+       5,
+       5
+      ],
+      "stone": 0
+     },
+     {
+      "id": 1727796772827020,
+      "rarity": 7,
+      "level": 90,
+      "gear_tier": 10,
+      "gear_slots": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ],
+      "ability_level": [
+       5,
+       5,
+       5,
+       5,
+       5
+      ],
+      "stone": 0
+     },
+     {
+      "id": 1581819488991070,
+      "rarity": 7,
+      "level": 90,
+      "gear_tier": 10,
+      "gear_slots": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ],
+      "ability_level": [
+       5,
+       5,
+       5,
+       5
+      ],
+      "stone": 0
+     },
+     {
+      "id": 4155305625026653,
+      "rarity": 7,
+      "level": 90,
+      "gear_tier": 10,
+      "gear_slots": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ],
+      "ability_level": [
+       5,
+       5,
+       5,
+       5,
+       5
+      ],
+      "stone": 0
+     },
+     {
+      "id": 6301771870772202,
+      "rarity": 7,
+      "level": 90,
+      "gear_tier": 10,
+      "gear_slots": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ],
+      "ability_level": [
+       5,
+       5,
+       5,
+       5
+      ],
+      "stone": 0
+     }
+    ],
+    "leader": 508341540759214,
+    "spells": [
+     {
+      "id": 8847748074180172,
+      "level": 4
+     },
+     {
+      "id": 7118259597861864,
+      "level": 4
+     }
+    ]
+   },
+   "seed": 4
+  }
+ ]
+}

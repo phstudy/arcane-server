@@ -145,6 +145,18 @@ FIXES: tuple[Fix, ...] = (
                 "i=new U(this.T6t).Rc(i),this.rn(t,i),this._hu=!1)}",
         why="his damage share passes damage back and forth forever",
     ),
+    Fix(
+        name="doc-basic-on-imposter",
+        # Doc's basic attack has a chance (from its second level on) to grant Tactics to a random 'The Miners'
+        # teammate: it picks one of his living allies with that category, himself included, without checking there
+        # is one. Doc himself always counts, so he never meets an empty list; Pain and Panic's Imposter copies the
+        # target's basic attack but keeps their own categories, so an Imposter of Doc with no Miner beside it reads a
+        # property of undefined and the script throws (measured, original engine: the battle fails; about 1 battle in
+        # 10 of Ascension 2-Q against a team with Doc). With no Miner teammate the Tactics now goes to no one.
+        find="(t=o.vt.ud(o.on(),!0,!1).filter(function(t){return t.O2(X.YX)}))[tt.Mx(t.length)].ui(o,n)",
+        replace="0<(t=o.vt.ud(o.on(),!0,!1).filter(function(t){return t.O2(X.YX)})).length&&t[tt.Mx(t.length)].ui(o,n)",
+        why="an Imposter of Doc throws on its basic attack",
+    ),
 )
 
 
