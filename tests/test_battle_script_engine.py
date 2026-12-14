@@ -22,7 +22,7 @@ from arcane_server.proto import serverproto_pb2 as pb
 PM = pb.BattleLib_PlayerMessage
 # One battle per case: the two sides (every unit maxed, a legal squad), the seed. Played with every fix but the
 # case's own it fails (a script error, or a turn that never returns); with every fix it ends with a winner.
-BUGS = json.loads((Path(__file__).parent / "fixtures/battle_script_bugs.json").read_text())["cases"]
+BUGS = json.loads((Path(__file__).parent / "fixtures/battle_script_bugs.json").read_text(encoding="utf-8"))["cases"]
 NOW = 1_700_000_000  # the wall clock the engine is given (turn timers only), fixed
 DT, UNSCALED_DT = 0.4, 0.1  # per update: battle time, wall time
 MAX_UNSCALED_S = 300.0  # a battle still going after this many updates' wall time has not ended
