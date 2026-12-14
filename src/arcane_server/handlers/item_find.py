@@ -30,7 +30,7 @@ import logging
 
 from arcane_server import energy, item_sources, pack_value
 from arcane_server.handlers import campaign as campaign_mod
-from arcane_server.handlers import events, inbox_store, mystic_leap, raids, sorcery_surge
+from arcane_server.handlers import arena_pack, events, inbox_store, mystic_leap, raids, sorcery_surge
 from arcane_server.item_sources import DAY, Grant
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import Session, rpc
@@ -172,7 +172,8 @@ def find_item(session: Session, item_id: int, now: int) -> pb.ItemFindResponse:
     for flag in FLAGS:
         setattr(res, flag, flag in found)
     if (packs := found.get("pvp_pack")):
-        res.pvp_pack, res.pvp_pack_asset = True, packs[0][0]
+        arts = [k[0] for k in packs]  # the pack's art in each stretch (arena_pack.art): a takeover's first
+        res.pvp_pack, res.pvp_pack_asset = True, next((a for a in arts if a != arena_pack.PACK_ART), arts[0])
     res.player_activity_locations.extend(k[0] for k in found.get("player_activity_locations", ()))
     return res
 

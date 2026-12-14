@@ -61,7 +61,7 @@ from arcane_server import content_data, clock
 from arcane_server import loot
 from arcane_server import tutorial
 from arcane_server import passholder_chests, store_gear, store_limits, vip
-from arcane_server.handlers import passport
+from arcane_server.handlers import arena_pack, passport
 from arcane_server.config import PROJECT_ROOT
 from arcane_server.unit_stats import f32
 from arcane_server.clock import current_timezone, day_end, day_start, local_day
@@ -623,6 +623,9 @@ def refresh_daily_activities(session: Session) -> bool:
     current = {a.definition_id for a in p.activities if a.type == pb.DAILY_PLAYER_ACTIVITY}
     if state.get("daily_day") == today and current <= {q.id for q in DAILY_QUESTS}:
         changed = conformed
+        if state.get("arena_pack_day") != today:  # today's set predates the Arena Pack (arena_pack.py)
+            p.activities.extend(arena_pack.activities(session.game.gamedata, today))
+            changed = True
         if state.get("optional_day") != today:
             # today's set was handed out before the optional quests existed: add them, keep the rest
             p.activities.extend(_quest_activity(q, today, p.level) for q in OPTIONAL_QUESTS)
@@ -638,8 +641,9 @@ def refresh_daily_activities(session: Session) -> bool:
         del p.activities[:]
         p.activities.extend(keep)
         p.activities.extend(_daily_activities(now, p.level))
+        p.activities.extend(arena_pack.activities(session.game.gamedata, today))  # the daily Arena Pack (own module)
         p.day_end_timestamp = day_end(now)
-    state["daily_day"] = state["optional_day"] = today
+    state["daily_day"] = state["optional_day"] = state["arena_pack_day"] = today
     _save_state(session.game, session.public_id, state)
     session.save()
     return True
@@ -837,7 +841,8 @@ async def claim_activity(session: Session, req: pb.ClaimActivityRequest) -> pb.C
         rewards = a.rewards
     res = pb.ClaimActivityResponse(definition_id=a.definition_id, validated=True)
     items = _reward_items(rewards, _is_vip(p, _now()))
-    if a.type in DAILY_TYPES:  # Sorcery Surge II / III: the server pays the multiplied rewards (the client shows x N)
+    if a.type in DAILY_TYPES and not arena_pack.is_activity(a):  # Sorcery Surge II / III: the server pays the
+        # multiplied rewards of the quest list (the client shows x N); the Arena Pack's currency is one pack a day
         from arcane_server.handlers.sorcery_surge import quest_multiplier
 
         m = quest_multiplier(p, _now())
@@ -1453,6 +1458,7 @@ def player_store(session: Session, now: int) -> pb.StoreResponse:
     mystic_leap.add_store_tab(session, store, state)  # the limited Mystic Leap bundles (own module)
     sorcery_surge.add_store_tabs(session, store, state)  # the lifetime Sorcery Surge packs (own module)
     showdown_store.add_store_tab(session, store, state)  # the Summoner Showdown season's packs (own module)
+    arena_pack.add_store_tabs(session, store)  # the daily Arena Pack tabs, hidden (own module)
     login_calendars.add_store_tab(session, store)  # the limited-time login calendars (own module)
     stamps.badge_store(session.game, store)  # stamp badges on the items that earn stamps (own module)
     _add_tutorial_pack(session, store)
@@ -1656,6 +1662,8 @@ def _special_offer(session: Session, store_item_id: int) -> pb.StoreItem | None:
 
     if showdown_store.is_item(store_item_id):
         return showdown_store.current_item(session, store_item_id)
+    if arena_pack.is_item(store_item_id):
+        return arena_pack.current_item(session, store_item_id)
     if login_calendars.is_item(store_item_id):
         return login_calendars.current_item(session, store_item_id)
     if (reward := stamps.reward_item(session.game, store_item_id)) is not None:  # a stamp card chest / special slot
@@ -1788,6 +1796,8 @@ async def _buy_store_item(session: Session, req: pb.BuyStoreItemRequest) -> pb.B
 
     if showdown_store.is_item(req.store_item_id):
         return await showdown_store.buy(session, req)
+    if arena_pack.is_item(req.store_item_id):
+        return await arena_pack.buy(session, req)
     res = pb.BuyStoreItemResponse()
     base = _store_index(rules_of(session.game)).get(req.store_item_id)
     receiver = None

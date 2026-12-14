@@ -17,8 +17,9 @@ from arcane_server.battle_server import battle as battle_mod
 from arcane_server.battle_server import seeding
 from arcane_server.battle_server.battle import parse_control
 from arcane_server.battle_server.engine import EngineCommand
-from arcane_server.battle_server.server import SECRET_HEADER, SERVER, BattleServerSettings, create_app
-from arcane_server.config import AI_LEVELS
+from arcane_server.battle_server.server import SERVER, BattleServerSettings, create_app
+from arcane_server.config import AI_LEVELS, load_settings
+from arcane_server.remote_battles import internal_headers
 from arcane_server.proto import serverproto_pb2 as pb
 
 SECRET = "s3cret"
@@ -113,7 +114,7 @@ async def bserver(aiohttp_client):
     game = web.Application()
 
     async def battle_end(request: web.Request) -> web.Response:
-        assert request.headers[SECRET_HEADER] == SECRET
+        assert internal_headers(SECRET).items() <= request.headers.items()
         reports.append(pb.MultiplayerBattleEndRequest.FromString(await request.read()))
         report_headers.append(dict(request.headers))
         return web.Response(text="ok")
@@ -140,7 +141,7 @@ async def register(client, battle_id: str, humans: int, **kw) -> web.Response:
     players = [{"player_id": pid, "token": f"tok{pid}", "public_id": f"P{pid}"} for pid in range(humans)]
     body = {"battle_id": battle_id, "kind": "pvp", "report_token": "report",
             "bootstrap": base64.b64encode(bootstrap(humans).SerializeToString()).decode(), "players": players, **kw}
-    return await client.post("/internal/battles", json=body, headers={SECRET_HEADER: SECRET})
+    return await client.post("/internal/battles", json=body, headers=internal_headers(SECRET))
 
 
 async def receive_until_end(ws) -> tuple[list[str], list[pb.BattleLib_UpdateResult]]:
@@ -165,7 +166,7 @@ def test_control_messages():
 
 
 async def test_registration_needs_secret_and_matching_players(bserver):
-    r = await bserver.post("/internal/battles", json={}, headers={SECRET_HEADER: "wrong"})
+    r = await bserver.post("/internal/battles", json={}, headers=internal_headers("wrong"))
     assert r.status == 403
     bad = await register(bserver, "b0", 1, players=[{"player_id": 7, "token": "t"}])
     assert bad.status == 400
@@ -173,6 +174,36 @@ async def test_registration_needs_secret_and_matching_players(bserver):
     assert (await register(bserver, "b1", 1)).status == 409
     with pytest.raises(WSServerHandshakeError):
         await bserver.ws_connect("/?battle_id=b1&player_token=nope")  # wrong token
+
+
+async def test_a_game_server_on_other_code_cannot_register(bserver):
+    """Out-of-step deploys fail the battle's start (remote_battles.PROTOCOL), not its scoring."""
+    ok = await register(bserver, "b1", 1)
+    assert ok.status == 200 and ok.headers[remote_battles.PROTOCOL_HEADER] == str(remote_battles.PROTOCOL)
+    body = {"battle_id": "b2", "kind": "pvp", "report_token": "r", "players": [],
+            "bootstrap": base64.b64encode(bootstrap(0).SerializeToString()).decode()}
+    for old in ({remote_battles.SECRET_HEADER: SECRET},  # protocol 1: no header
+                {**internal_headers(SECRET), remote_battles.PROTOCOL_HEADER: str(remote_battles.PROTOCOL + 1)}):
+        r = await bserver.post("/internal/battles", json=body, headers=old)
+        assert r.status == 409 and "same release" in await r.text()
+    assert "b2" not in bserver.app[SERVER].battles
+
+
+async def test_the_game_server_refuses_a_battle_server_on_other_code(aiohttp_client, monkeypatch):
+    """A battle server on older code answers the registration without remote_battles.PROTOCOL_HEADER."""
+    async def registered(_request: web.Request) -> web.Response:
+        return web.json_response({"state": "waiting"})
+
+    old = web.Application()
+    old.router.add_post("/internal/battles", registered)
+    old_client = await aiohttp_client(old)
+    monkeypatch.setenv("ARCANE_BATTLE_SERVER", "battle.test:1")
+    monkeypatch.setenv("ARCANE_BATTLE_SECRET", SECRET)
+    monkeypatch.setenv("ARCANE_BATTLE_SERVER_INTERNAL", str(old_client.make_url("")).rstrip("/"))
+    settings = load_settings()
+    assert settings.battle_server_internal == str(old_client.make_url("")).rstrip("/")
+    with pytest.raises(remote_battles.BattleServerUnavailable, match="same release"):
+        await remote_battles.register(settings, "b1", "pvp", b"", [], "report")
 
 
 async def test_battle_against_the_engine_ai(bserver):
@@ -198,16 +229,6 @@ async def test_battle_against_the_engine_ai(bserver):
     assert "b1" not in bserver.app[SERVER].battles and ("close",) in engine.calls
 
 
-async def test_battle_end_reports_the_engines_star_count(bserver):
-    """The engine's own star count per team goes to the game server with the result (PvE stars)."""
-    assert (await register(bserver, "b9", 1)).status == 200
-    ws = await bserver.ws_connect("/?battle_id=b9&player_token=tok0")
-    await ws.send_str("rc:1")
-    assert (await asyncio.wait_for(ws.receive(), 5)).data == "rc:3"
-    await receive_until_end(ws)
-    assert bserver.report_headers[-1][remote_battles.STARS_HEADER] == "2,0"
-
-
 async def test_battle_end_reports_the_engines_unit_results(bserver):
     """Every unit's end state (persistent id, alive, health) goes to the game server with the result: towers, raids,
     expeditions and club war keep the health of characters and bosses between battles."""
@@ -218,6 +239,19 @@ async def test_battle_end_reports_the_engines_unit_results(bserver):
     await receive_until_end(ws)
     units = remote_battles.decode_units(bserver.report_headers[-1][remote_battles.UNITS_HEADER])
     assert [(u.persistent_id, u.is_alive, u.health_percent) for u in units] == [(1, True, 0.25), (7, False, 0.0)]
+
+
+async def test_battle_end_reports_the_engines_stars_and_the_survivors(bserver):
+    """The result's MultiplayerBattleTeamResult.star_count is the engine's star rating per team (what the original
+    battle server sent; the daily Arena Pack counts it), the surviving characters per team go in their own header."""
+    assert (await register(bserver, "b11", 1)).status == 200
+    ws = await bserver.ws_connect("/?battle_id=b11&player_token=tok0")
+    await ws.send_str("rc:1")
+    assert (await asyncio.wait_for(ws.receive(), 5)).data == "rc:3"
+    await receive_until_end(ws)
+    report = bserver.reports[-1]
+    assert [(t.team_id, t.star_count) for t in report.team_results] == [(0, 2), (1, 0)]
+    assert remote_battles.decode_counts(bserver.report_headers[-1][remote_battles.SURVIVORS_HEADER]) is not None
 
 
 async def test_two_humans_wait_for_each_other_and_forfeit(bserver):
@@ -337,7 +371,7 @@ async def _register_at(bserver, battle_id: str, bs: pb.BattleLib_Bootstrap, leve
     players = [{"player_id": pid, "token": f"tok{pid}", "public_id": f"P{pid}"} for pid in range(humans)]
     body = {"battle_id": battle_id, "kind": "pvp", "report_token": "report", "ai_level": level, "players": players,
             "bootstrap": base64.b64encode(bs.SerializeToString()).decode()}
-    return await bserver.post("/internal/battles", json=body, headers={SECRET_HEADER: SECRET})
+    return await bserver.post("/internal/battles", json=body, headers=internal_headers(SECRET))
 
 
 def _script(engine: FakeEngine) -> str:

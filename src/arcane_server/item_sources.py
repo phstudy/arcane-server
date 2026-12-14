@@ -586,13 +586,24 @@ def koth_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
 
 
 def pvp_pack_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
-    """The arena takeover's pack (live_content.py) while the takeover runs."""
+    """The daily Arena Pack and its Friendly Brawls twin (handlers/arena_pack.py), one of each a day: what they hold
+    changes with the PvP season and an arena takeover (live_content.py), so one grant set per stretch between those."""
     from arcane_server import live_content
+    from arcane_server.handlers import arena_pack, pvp
 
+    cuts = {lo, hi}
+    i = pvp.season_index(lo)
+    while (start := pvp.season_bounds(i)[0]) < hi:
+        cuts.add(max(start, lo))
+        i += 1
     for tk in live_content.takeovers():
-        if (tk.end or hi) > lo and tk.begin < hi:
-            yield from _pairs("pvp_pack", ((i, 1) for i in tk.pack_items), tk.begin, tk.end or hi, 1,
-                              (Row("pvp_pack", (tk.home.pvp_pack_asset,)),))
+        cuts.update(t for t in (tk.begin, tk.end) if lo < t < hi)
+    points = sorted(cuts)
+    for a, b in zip(points, points[1:]):
+        days = -(-(b - a) // DAY)
+        row = (Row("pvp_pack", (arena_pack.art(a),)),)
+        for _ in arena_pack.KINDS:
+            yield from _pairs("pvp_pack", arena_pack.contents(game.gamedata, a), a, b, days, row)
 
 
 def showdown_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
@@ -843,7 +854,8 @@ MODULES: dict[str, tuple[str, ...]] = {
     "club_war": ("club_war",),
     "club_quests": ("club_quests",),
     "clubs": ("club_requests",),
-    "pvp": ("arena", "koth", "pvp_pack"),
+    "pvp": ("arena", "koth"),
+    "arena_pack": ("pvp_pack",),
     "summoner_showdown": ("showdown",),
     "leaderboards": ("contests",),
     "passport": ("passport",),
@@ -857,7 +869,7 @@ NO_ITEMS_MODULES: dict[str, str] = {
     "boot": "boot RPCs: no rewards",
     "account": "redemption codes (admin-made, redemption.py) and energy refills bought with gems: no content rewards",
     "units": "spends items on upgrades; grants only the excess-token conversion of what another source gave",
-    "social_pvp": "friendly brawls: no rewards (refunds the bolster cost only)",
+    "social_pvp": "friendly brawls: no rewards of their own (refunds the bolster cost only; their daily pack: arena_pack)",
     "event_mail": "announcement mail without attachments",
     "store_mail": "announcement mail without attachments",
     "feature_mail": "the mail of other systems' rewards (raids, Club Conquest, calendars): granted by their sources",

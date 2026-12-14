@@ -202,7 +202,7 @@ def _inbox_message(conn: sqlite3.Connection, tz: _Tz) -> None:
 def _shop_state(conn: sqlite3.Connection, tz: _Tz) -> None:
     def fix(s: dict, pid: str) -> dict:
         z = tz(pid)
-        for k in ("daily_day", "optional_day", "watch_ad_done"):
+        for k in ("daily_day", "optional_day", "arena_pack_day", "watch_ad_done"):
             if k in s:
                 s[k] = day(s[k], z)
         for v in s.get("day_count", {}).values():

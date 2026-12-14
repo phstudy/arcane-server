@@ -181,7 +181,9 @@ ARCANE_PROFILE=multiplayer ARCANE_PUBLIC_BASE_URL=http://your-host:18080 \
 ARCANE_PROFILE=multiplayer ARCANE_BATTLE_SECRET=<same> uv run python -m arcane_server.battle_server
 ```
 
-Players join from the multiplayer app by scanning the QR code on `/join`.
+Players join from the multiplayer app by scanning the QR code on `/join`. Run both from the same version and restart
+both after an update: a game server and a battle server of versions that score battles differently refuse each other,
+so battles do not start until both run the same version.
 
 #### The battle host
 

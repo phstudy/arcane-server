@@ -209,6 +209,12 @@ async def _inbox_claimed_mail_lands(c: GameClient, game) -> None:
         game.settings = s
 
 
+async def _arena_pack_lands(c, game) -> None:
+    p = (await c.call("player", pb.PlayerRequest(), pb.PlayerResponse)).player
+    a = next(a for a in p.activities if a.definition_id == 8030963971435510)  # constants.playerActivities.dailyPvp
+    assert (a.current_value, a.required_value) == (7, 10) and p.level >= 27
+
+
 # Every scenario: a spec to apply (its required params) and what the client then finds. A new scenario adds its row.
 LANDS = {
     "raid-reward": ("raid-reward:raid=jafar", _raid_lands),
@@ -226,6 +232,7 @@ LANDS = {
     "club-war-registration": ("club-war-registration", _club_war_registration_lands),
     "special-offer-sold-out": ("special-offer-sold-out", _special_offer_sold_out_lands),
     "inbox-claimed-mail": ("inbox-claimed-mail:claimed=3", _inbox_claimed_mail_lands),
+    "arena-pack": ("arena-pack:stars=7", _arena_pack_lands),
 }
 
 

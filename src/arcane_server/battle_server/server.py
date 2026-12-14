@@ -2,7 +2,8 @@
 
 Routes
 - `GET /?battle_id=..&player_token=..` websocket of a client (protocol: battle.py, design doc).
-- `POST /internal/battles` (game server, header X-Arcane-Battle-Secret): register a battle. JSON body
+- `POST /internal/battles` (game server, remote_battles.internal_headers: the secret and the battle protocol, which
+  the reply repeats; another protocol -> 409): register a battle. JSON body
   {"battle_id", "kind", "bootstrap": base64 BattleLib_Bootstrap, "report_token",
    "players": [{"player_id", "token", "public_id"}], "ai_level"}  -- one entry per human player who will connect;
   ai_level (config.AI_LEVELS): how the engine-played players play, a script per level (insearch.level_scripts).
@@ -27,7 +28,8 @@ from aiohttp import WSMsgType, web
 
 from arcane_server import battle_bootstrap as bb, battle_script, smart_ai, websockets
 from arcane_server.config import AI_LEVELS
-from arcane_server.remote_battles import STARS_HEADER, UNITS_HEADER, encode_units
+from arcane_server.remote_battles import (PROTOCOL, PROTOCOL_HEADER, SECRET_HEADER, SURVIVORS_HEADER, UNITS_HEADER,
+                                          encode_counts, encode_units, internal_headers, protocol_problem)
 from arcane_server.battle_server import seeding
 from arcane_server.battle_server.battle import Battle, Human, Outcome
 from arcane_server.battle_server.engine import EngineCommand, EngineProcess
@@ -35,7 +37,6 @@ from arcane_server.proto import serverproto_pb2 as pb
 
 log = logging.getLogger(__name__)
 
-SECRET_HEADER = "X-Arcane-Battle-Secret"
 WS_PING_INTERVAL_S = 5.0  # the client drops a socket the server does not ping (WebSocketSharp EmitOnPing)
 
 
@@ -90,7 +91,7 @@ class BattleServer:
         """True when done (accepted, or refused for good)."""
         body = pb.MultiplayerBattleEndRequest(
             battle_id=outcome.battle_id, winning_team_id=outcome.winning_team, end_battle_auth_token=outcome.report_token,
-            team_results=[pb.MultiplayerBattleTeamResult(team_id=t, star_count=n) for t, n in enumerate(outcome.survivors)],
+            team_results=[pb.MultiplayerBattleTeamResult(team_id=t, star_count=n) for t, n in enumerate(outcome.stars)],
             activity_results=[pb.MultiplayerBattleActivity(player_account_id=who, activity_def_id=a, tracker_id=t,
                                                            activity_value=v) for who, a, t, v in outcome.activities],
         ).SerializeToString()
@@ -99,10 +100,12 @@ class BattleServer:
         url = f"{self.settings.game_url}/internal/multiplayer_battle_end"
         try:
             async with self._http.post(url, data=body, headers={
-                    SECRET_HEADER: self.settings.secret, STARS_HEADER: ",".join(map(str, outcome.stars)),
-                    UNITS_HEADER: encode_units(outcome.units)}) as r:
+                    **internal_headers(self.settings.secret), UNITS_HEADER: encode_units(outcome.units),
+                    SURVIVORS_HEADER: encode_counts(outcome.survivors)}) as r:
                 if r.status != 200:
-                    log.warning("battle %s: game server answered %d to the result", outcome.battle_id, r.status)
+                    log.log(logging.ERROR if r.status == 409 else logging.WARNING,
+                            "battle %s: game server answered %d to the result: %s", outcome.battle_id, r.status,
+                            (await r.text())[:400])
                 return r.status < 500
         except (aiohttp.ClientError, TimeoutError) as e:
             log.warning("battle %s: reporting the result failed: %s", outcome.battle_id, e)
@@ -169,20 +172,25 @@ class BattleServer:
 SERVER = web.AppKey("battle_server", BattleServer)
 
 
-def _check_secret(request: web.Request) -> None:
+def _check_internal(request: web.Request) -> None:
+    """The game server's call: its secret, and its battle protocol (remote_battles.protocol_problem)."""
     server = request.app[SERVER]
     if not hmac.compare_digest(request.headers.get(SECRET_HEADER, ""), server.settings.secret):
         raise web.HTTPForbidden()
+    if (problem := protocol_problem(request.headers, "game server")) is not None:
+        log.error("%s", problem)
+        raise web.HTTPConflict(text=problem)
 
 
 async def http_register(request: web.Request) -> web.Response:
-    _check_secret(request)
+    _check_internal(request)
     battle = request.app[SERVER].register(await request.json())
-    return web.json_response({"battle_id": battle.id, "state": battle.state.value})
+    return web.json_response({"battle_id": battle.id, "state": battle.state.value},
+                             headers={PROTOCOL_HEADER: str(PROTOCOL)})
 
 
 async def http_status(request: web.Request) -> web.Response:
-    _check_secret(request)
+    _check_internal(request)
     return web.json_response({"battles": [b.status() for b in request.app[SERVER].battles.values()]})
 
 

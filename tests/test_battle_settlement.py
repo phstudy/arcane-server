@@ -5,9 +5,9 @@ does ask later gets the same result, counted once (battle_settlement.py)."""
 from __future__ import annotations
 
 import pytest
-from conftest import battle_server_reports
+from conftest import battle_server_reports, report_token
 
-from arcane_server import battle_settlement
+from arcane_server import battle_settlement, remote_battles
 from arcane_server.app import GAME
 from arcane_server.handlers import pvp
 from arcane_server.proto import serverproto_pb2 as pb
@@ -47,6 +47,18 @@ def test_every_remote_battle_kind_settles_with_a_registered_result_rpc():
     assert battle_settlement.problems() == []
     with pytest.raises(ValueError, match="RESULT_RPC"):
         battle_settlement.check_kind("raid")
+
+
+async def test_a_result_from_a_battle_server_on_other_code_is_refused(client):
+    """A protocol-1 battle server sends survivors as star_count: refused (409, how to fix) instead of mis-scored."""
+    m, g = await arena_match(client), game(client)
+    body = pb.MultiplayerBattleEndRequest(battle_id=m.battle_id, winning_team_id=0,
+                                          end_battle_auth_token=report_token(g, m.battle_id),
+                                          team_results=[pb.MultiplayerBattleTeamResult(team_id=0, star_count=5)])
+    r = await client.http.post("/internal/multiplayer_battle_end", data=body.SerializeToString(),
+                               headers={remote_battles.SECRET_HEADER: g.settings.battle_secret})
+    assert r.status == 409 and "same release" in await r.text()
+    assert pvp._PENDING.get(g, m.battle_id).winner_team is None
 
 
 async def test_arena_win_counts_without_the_clients_result_call(client):

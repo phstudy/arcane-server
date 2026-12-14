@@ -13,7 +13,7 @@ from conftest import TEST_NOW
 
 START = int(TEST_NOW.timestamp())
 TWO_YEARS = 730 * 86400
-EMPTY_IN_THIS_CONTENT = {"pvp_pack"}  # content/live/pvp_takeovers.json lists no takeover
+EMPTY_IN_THIS_CONTENT: set[str] = set()  # every source grants something in this content
 NO_FIND_ROW = ("contests", "login_calendars", "stamps", "streak", "showdown", "mail", "flash_gifts", "friends")
 
 

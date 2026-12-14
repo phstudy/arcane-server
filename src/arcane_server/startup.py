@@ -95,7 +95,7 @@ def content_checks() -> tuple[Check, ...]:
         video_waves,
     )
     from arcane_server.handlers import (
-        campaign, club_quests, club_war, event_mail, events, expeditions, feature_mail, festivals, flash_gifts, gift_drops, inbox_store,
+        arena_pack, campaign, club_quests, club_war, event_mail, events, expeditions, feature_mail, festivals, flash_gifts, gift_drops, inbox_store,
         leaderboards, login_calendars, mystic_leap, passport, pvp, raid_milestones, raids, showdown_store, sorcery_surge,
         special_offers, stamps, summoner_showdown,
     )
@@ -133,6 +133,8 @@ def content_checks() -> tuple[Check, ...]:
               lambda g: served_gamedata.client_script_problems(g)),
         Check("summoner_showdown", "content/summoner_showdown is inconsistent",
               lambda g: summoner_showdown.content_problems(g.gamedata) + showdown_store.content_problems(g)),
+        Check("arena_pack", "the daily Arena Pack (handlers/arena_pack.py, content/pvp/arena_pack.json) is inconsistent",
+              arena_pack.content_problems),
         Check("special_offers", "content/store/special_offers.json is inconsistent", special_offers.content_problems),
         Check("expeditions", "expedition chests (handlers/expeditions.py) are inconsistent", expeditions.content_problems),
         Check("festivals", "festivals (handlers/festivals.py) reference missing content", festivals.content_problems),

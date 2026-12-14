@@ -1167,9 +1167,11 @@ async def limited_time_arena_battle_result(session: Session, req: pb.LimitedTime
     if opp is not None:
         res.opponent_profile.CopyFrom(pvp.profile_simple(opp))
     # ARENA READY / PVP BRAWLER daily quests and the Arena Pack (round info texts: as normal PvP battles)
+    from arcane_server.handlers import arena_pack
     from arcane_server.handlers.inbox_store import record_activity
 
     record_activity(session, "pvp_battle")
+    arena_pack.record_battle(session, "pvp", b, won)
     pstate = pvp._load_state(session)
     ps = pvp.roll_pvp(session, pstate, now)
     ps.daily_battle_count += 1

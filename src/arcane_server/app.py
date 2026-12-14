@@ -96,30 +96,25 @@ async def http_auth_token(request: web.Request) -> web.Response:
     return _envelope_response(pb.ResponseEnvelope(payload=res.SerializeToString(), correlation_id=req.correlation_id))
 
 
-def _stars(header: str) -> tuple[int, ...]:
-    """remote_battles.STARS_HEADER ("2,0") -> (2, 0); missing or malformed -> ()."""
-    try:
-        return tuple(int(x) for x in header.split(",")) if header else ()
-    except ValueError:
-        return ()
-
-
 async def internal_battle_end(request: web.Request) -> web.Response:
     """Battle server -> game server: a remote battle's winner (body: MultiplayerBattleEndRequest; the auth token is
-    the battle's report token). Needs the shared secret."""
+    the battle's report token). Needs the shared secret and this code's battle protocol."""
     settings, game = request.app[SETTINGS], request.app[GAME]
     if not settings.battle_secret or not hmac.compare_digest(
             request.headers.get(remote_battles.SECRET_HEADER, ""), settings.battle_secret):
         raise web.HTTPForbidden()
+    if (problem := remote_battles.protocol_problem(request.headers, "battle server")) is not None:
+        log.error("%s", problem)
+        raise web.HTTPConflict(text=problem)
     req = pb.MultiplayerBattleEndRequest.FromString(await request.read())
-    survivors = {t.team_id: int(t.star_count) for t in req.team_results}  # surviving characters per team (ours)
+    survivors = remote_battles.decode_counts(request.headers.get(remote_battles.SURVIVORS_HEADER, ""))
+    stars = pvp.reported_stars(req)  # the engine's star rating per team
     activities = pvp.reported_activities(req)
     units = remote_battles.decode_units(request.headers.get(remote_battles.UNITS_HEADER, ""))
-    if not pvp.report_battle_outcome(game, req.battle_id, req.winning_team_id, req.end_battle_auth_token,
-                                     [survivors[t] for t in sorted(survivors)] if survivors else None,
-                                     activities=activities, units=units) and not remote_pve.report(
+    if not pvp.report_battle_outcome(game, req.battle_id, req.winning_team_id, req.end_battle_auth_token, survivors,
+                                     activities=activities, units=units, stars=stars) and not remote_pve.report(
             game, req.battle_id, req.winning_team_id, req.end_battle_auth_token,
-            _stars(request.headers.get(remote_battles.STARS_HEADER, "")), activities, units):  # a browser's PvE battle
+            tuple(stars or ()), activities, units):  # a browser's PvE battle
         log.warning("battle end for unknown battle %s", req.battle_id)
         raise web.HTTPNotFound()
     log.info("battle %s: team %d won (battle server)", req.battle_id, req.winning_team_id)

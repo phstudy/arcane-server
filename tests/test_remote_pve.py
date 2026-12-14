@@ -12,6 +12,9 @@ from arcane_server.app import GAME, create_app
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import RpcError, Session
 
+# the battle server's report: the engine's star rating per team (MultiplayerBattleTeamResult.star_count)
+STARS_2_0 = [pb.MultiplayerBattleTeamResult(team_id=0, star_count=2), pb.MultiplayerBattleTeamResult(team_id=1)]
+
 
 @pytest.fixture(autouse=True)
 def registered(battle_server):
@@ -98,14 +101,15 @@ async def test_internal_battle_end_routes_pve_reports(client):
     g, session = game(client), Session(client.public_id, game(client))
     t = await remote_pve.start(session, "pve", bootstrap())
     body = pb.MultiplayerBattleEndRequest(battle_id=t.battle_id, winning_team_id=0,
-                                          end_battle_auth_token=token(g, t.battle_id)).SerializeToString()
-    r = await client.http.post("/internal/multiplayer_battle_end", data=body, headers={
-        remote_battles.SECRET_HEADER: g.settings.battle_secret, remote_battles.STARS_HEADER: "2,0"})
+                                          end_battle_auth_token=token(g, t.battle_id),
+                                          team_results=STARS_2_0).SerializeToString()
+    r = await client.http.post("/internal/multiplayer_battle_end", data=body,
+                               headers=remote_battles.internal_headers(g.settings.battle_secret))
     assert r.status == 200
     assert remote_pve.take(g, t.battle_id, client.public_id) == remote_pve.Result(True, 2)
     r = await client.http.post("/internal/multiplayer_battle_end", data=pb.MultiplayerBattleEndRequest(
         battle_id="nope", end_battle_auth_token="x").SerializeToString(),
-        headers={remote_battles.SECRET_HEADER: g.settings.battle_secret})
+        headers=remote_battles.internal_headers(g.settings.battle_secret))
     assert r.status == 404
 
 
@@ -191,8 +195,9 @@ async def test_remote_end_takes_the_trackers_from_the_report(client, monkeypatch
     report.activity_results.add(player_account_id=client.public_id, activity_def_id=11, tracker_id=22,
                                 activity_value=33)
     report.activity_results.add(player_account_id="SOMEONE", activity_def_id=44, tracker_id=55, activity_value=66)
-    r = await client.http.post("/internal/multiplayer_battle_end", data=report.SerializeToString(), headers={
-        remote_battles.SECRET_HEADER: g.settings.battle_secret, remote_battles.STARS_HEADER: "2,0"})
+    report.team_results.extend(STARS_2_0)
+    r = await client.http.post("/internal/multiplayer_battle_end", data=report.SerializeToString(),
+                               headers=remote_battles.internal_headers(g.settings.battle_secret))
     assert r.status == 200
     claim = pb.PveBattleEndRequest(win=True, star_level=3)
     claim.activity_results.add(activity_def_id=11, tracker_def_id=22, activity_value=999999)

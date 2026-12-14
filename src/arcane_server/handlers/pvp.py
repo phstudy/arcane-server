@@ -55,7 +55,7 @@ from arcane_server.clock import day_end
 from arcane_server.config import battle_address
 from arcane_server.game import next_koth_payout, shown_avatar
 from arcane_server.gamedata import Gamedata
-from arcane_server.handlers import club_quests, clubs, leaderboards
+from arcane_server.handlers import arena_pack, club_quests, clubs, leaderboards
 from arcane_server.handlers.inbox_store import record_activity
 from arcane_server.inventory import consume_item
 from arcane_server.pending_battles import PendingBattles
@@ -326,6 +326,7 @@ class PendingBattle:
     activities: list[list[int]] | None = None
     # every unit's end state [persistent id, alive, health percent] (battle server report; club war defenders)
     units: list[list[float]] | None = None
+    stars: list[int] | None = None  # the engine's star rating per team (battle server report; the Arena Pack)
     web: bool = False  # started by a browser (remote_pve): an end before the report is retried, not a loss
     started: int = 0  # real time it started (remote_pve.awaiting)
 
@@ -393,9 +394,9 @@ async def register_remote(game, battle_id: str, kind: str, bootstrap: pb.BattleL
 def report_battle_outcome(game, battle_id: str, winning_team_id: int, token: str | None = None,
                           survivors: list[int] | None = None,
                           activities: dict[str, list[list[int]]] | None = None,
-                          units: list[pb.UnitBattleResult] | None = None) -> bool:
+                          units: list[pb.UnitBattleResult] | None = None, stars: list[int] | None = None) -> bool:
     """Record a remote battle's winner (team 0 = the attacking player) and, if reported, the surviving characters
-    per team, each player's battle trackers (`activities`: public id -> [activity id, tracker id, value]) for
+    and the engine's stars per team, each player's battle trackers (`activities`: public id -> [activity id, tracker id, value]) for
     every human in it and every unit's end state. For the battle server; `token` must be the battle's report
     token. Each human's result is then settled right away (battle_settlement), whether their client asks or not."""
     found: list[PendingBattle] = []
@@ -407,6 +408,7 @@ def report_battle_outcome(game, battle_id: str, winning_team_id: int, token: str
             return False
         b.winner_team = int(winning_team_id)
         b.survivors = survivors
+        b.stars = stars or None
         if activities is not None:
             b.activities = activities.get(b.public_id, [])
         if units:
@@ -1208,9 +1210,15 @@ async def multiplayer_battle_end(session: Session, req: pb.MultiplayerBattleEndR
     """Battle server -> game server: the winner of a remote battle (auth token = the battle's report token, which
     no client ever sees). Our battle server uses POST /internal/multiplayer_battle_end (app.py) instead."""
     if not report_battle_outcome(session.game, req.battle_id, req.winning_team_id, req.end_battle_auth_token,
-                                 activities=reported_activities(req)):
+                                 activities=reported_activities(req), stars=reported_stars(req)):
         raise RpcError(pb.NOT_FOUND, f"no battle {req.battle_id}")
     return pb.MultiplayerBattleEndResponse()
+
+
+def reported_stars(req: pb.MultiplayerBattleEndRequest) -> list[int] | None:
+    """The engine's star rating per team (MultiplayerBattleTeamResult.star_count), in team order; None if none."""
+    got = {int(t.team_id): int(t.star_count) for t in req.team_results}
+    return [got.get(t, 0) for t in range(max(got) + 1)] if got else None
 
 
 def reported_activities(req: pb.MultiplayerBattleEndRequest) -> dict[str, list[list[int]]]:
@@ -1234,6 +1242,7 @@ async def multiplayer_battle_result(session: Session, req: pb.MultiplayerBattleR
     club_quests.record(session, "arena")  # club quest TASK_CLUB_PVP_ATTEMPTS
     if won:
         record_activity(session, "pvp_win")  # optional daily quest DAILY_PVP_OPTIONAL
+    arena_pack.record_battle(session, "pvp", b, won)  # the daily Arena Pack's stars
     state = _load_state(session)
     ps = roll_pvp(session, state, now)
     apply_pvp_result(gd, ps, won)

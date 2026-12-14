@@ -471,6 +471,21 @@ def _settle(game: Game, public_id: str) -> None:
     game.save(public_id)
 
 
+def _parse_pack_kind(v: str) -> str:
+    if v not in ("pvp", "social"):
+        raise ValueError("pvp (the Arena Pack) or social (the Friendly Brawls reward)")
+    return v
+
+
+def _arena_pack(game: Game, public_id: str, p: dict[str, Any]) -> str:
+    from arcane_server.handlers import arena_pack
+
+    player = _player(game, public_id, "PVP" if p["kind"] == "pvp" else "SOCIAL_PVP")
+    session = SimpleNamespace(game=game, public_id=public_id, player=player, save=lambda: game.save(public_id),
+                              pending_dynamic=[])
+    return arena_pack.scenario_progress(session, p["kind"], p["stars"])
+
+
 def _parse_offer(v: str) -> str:
     from arcane_server.handlers import special_offers
 
@@ -655,6 +670,16 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in (
         _special_offer_sold_out,
         {"offer": Param("the offer's key (content/store/special_offers.json); default the first limited offer on "
                         "sale now", _parse_offer, lambda _p: "")}),
+    Scenario(
+        "arena-pack",
+        "today's daily Arena Pack (or the Friendly Brawls reward) at `stars` of 10, none of its currency; the account "
+        "at PvP's (Friendly Brawls') level",
+        "BATTLE > PvP Modes (Friendly Brawls): the pack shows the stars; win battles to 10, tap it: claimed and opened "
+        "(OPEN NOW when the currency is held)",
+        _arena_pack,
+        {"kind": Param("pvp (the Arena Pack) or social (the Friendly Brawls reward); default pvp", _parse_pack_kind,
+                       lambda _p: "pvp"),
+         "stars": Param("stars collected today, 0..10; default 7", _parse_int(0, 10), lambda _p: 7)}),
     Scenario(
         "inbox-claimed-mail",
         "reward mail already claimed (`claimed` gift mails), one gift still to claim, one with a zero attachment and "

@@ -437,11 +437,13 @@ async def battle_server_reports(client, battle_id: str, winning_team: int = 0, s
     game = client.http.app[GAME]
     b = remote_pve._BATTLES.get(game, battle_id)
     token = b.report_token if b is not None else report_token(game, battle_id)
-    body = pb.MultiplayerBattleEndRequest(battle_id=battle_id, winning_team_id=winning_team, end_battle_auth_token=token)
+    body = pb.MultiplayerBattleEndRequest(battle_id=battle_id, winning_team_id=winning_team, end_battle_auth_token=token,
+                                          team_results=[pb.MultiplayerBattleTeamResult(team_id=t, star_count=n)
+                                                        for t, n in enumerate(stars)])
     for a, t, v in activities:
         body.activity_results.add(player_account_id=client.public_id, activity_def_id=a, tracker_id=t, activity_value=v)
     r = await client.http.post("/internal/multiplayer_battle_end", data=body.SerializeToString(), headers={
-        remote_battles.SECRET_HEADER: game.settings.battle_secret, remote_battles.STARS_HEADER: ",".join(map(str, stars)),
+        **remote_battles.internal_headers(game.settings.battle_secret),
         remote_battles.UNITS_HEADER: remote_battles.encode_units(units)})
     assert r.status == 200, f"battle end report: HTTP {r.status}"
 

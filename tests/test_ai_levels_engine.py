@@ -20,7 +20,8 @@ from arcane_server import opponents, smart_ai
 from arcane_server.battle_server import battle as battle_mod
 from arcane_server.battle_server import insearch
 from arcane_server.battle_server.engine import EngineCommand
-from arcane_server.battle_server.server import SECRET_HEADER, SERVER, BattleServerSettings, create_app
+from arcane_server.battle_server.server import SERVER, BattleServerSettings, create_app
+from arcane_server.remote_battles import internal_headers
 from arcane_server.battle_bootstrap import player_spell, player_unit
 from arcane_server.config import load_settings
 from arcane_server.gamedata import Gamedata
@@ -151,7 +152,7 @@ async def _play(aiohttp_client, monkeypatch, bs: pb.BattleLib_Bootstrap, level: 
     body = {"battle_id": battle_id, "kind": "test", "report_token": "report", "ai_level": level,
             "bootstrap": base64.b64encode(bb.bootstrap_bytes(bs)).decode(),  # as every battle start serializes it
             "players": [{"player_id": human, "token": "tok0", "public_id": "P0"}]}
-    assert (await client.post("/internal/battles", json=body, headers={SECRET_HEADER: SECRET})).status == 200
+    assert (await client.post("/internal/battles", json=body, headers=internal_headers(SECRET))).status == 200
     ws = await client.ws_connect(f"/?battle_id={battle_id}&player_token=tok0")
     await ws.send_str("rc:1")
     while (await asyncio.wait_for(ws.receive(), 120)).data != "rc:3":

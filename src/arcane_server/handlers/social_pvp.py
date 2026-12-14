@@ -29,7 +29,7 @@ Human friends (an account a device claimed, with a battle server configured), as
   player's squad fights at max level, stars, ability and spell levels, gear tier 10 and its sorcerer stones at the top
   grade for that battle (the lobby
   previews it with maxed_units_and_spells: the whole collection maxed).
-- No rewards, no trophies, no daily limit.
+- No rewards (besides the stars of the daily FRIENDLY BRAWLS REWARD: arena_pack.py), no trophies, no daily limit.
 
 Open challenges in chat (send_social_pvp_open_challenge): a player posts "looking for Friendly Brawls" to their club
 chat (a SOCIAL_OPEN_CHALLENGE system message carrying the post id; other channels have no other readers here). A
@@ -580,6 +580,9 @@ def battle_result(session: Session, reported_id: str) -> pb.MultiplayerBattleRes
     """multiplayer_battle_result of a friendly brawl (called by the PvP area)."""
     b, won = pvp._finish_remote("social", session, reported_id)
     _record(session.game, session.public_id, b.opponent_id, won)
+    from arcane_server.handlers import arena_pack
+
+    arena_pack.record_battle(session, "social", b, won)  # the daily Friendly Brawls reward's stars
     res = pb.MultiplayerBattleResultResponse(inventory_delta=pb.InventoryDelta(), is_winner=won)
     from arcane_server.handlers import leaderboards
 
