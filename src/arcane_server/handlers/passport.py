@@ -800,7 +800,9 @@ def apply_level_ups(session: Session, delta: pb.InventoryDelta) -> None:
             _add(lu, it.id, it.count)
         if got.HasField("player_level_up"):
             lu.player_level_up.CopyFrom(got.player_level_up)
-        delta.passport_season_level_up.SetInParent()
+        # present even when the reached tiers pay nothing on the player's tracks (free tiers without a reward): a
+        # tier-up without it closes the app on its tier popup
+        lu.SetInParent()
         _store(session.game, session.public_id, state)
     for a, q in _season_activities(session, slot):
         if q.spec.state == "passport_level":

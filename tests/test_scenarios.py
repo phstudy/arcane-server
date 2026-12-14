@@ -17,7 +17,9 @@ from arcane_server.app import create_app
 from arcane_server.config import load_settings, load_toggles, settings_problems
 from arcane_server.content import ContentError
 from arcane_server.handlers import clubs, raids
+from arcane_server.inventory import item_count
 from arcane_server.proto import serverproto_pb2 as pb
+from arcane_server.rpc import Session
 from test_raids import CLUB_ID, USER_ID
 
 pytestmark = pytest.mark.requires_client_data
@@ -147,6 +149,21 @@ async def _benefits_lands(c: GameClient, game) -> None:
     assert any(i.id == season.passport_item and i.count for i in p.item_inventory), (season.passport_item, season.id, [i.id for i in p.item_inventory])
 
 
+async def _passport_tier_lands(c: GameClient, game) -> None:
+    from arcane_server import clock
+    from arcane_server.handlers import passport
+    from arcane_server.inventory import grant_item
+
+    slot = passport.current_slot(game, clock.now())
+    tier = next((t for t in range(2, len(slot.season.rewards)) if not slot.season.rewards[t][0]), 2)
+    session = Session(c.public_id, game)
+    assert passport.level_for(passport.catalog(game), item_count(session.player, slot.season.xp_item)) == tier - 1
+    grant_item(session.player, slot.season.xp_item, 1)
+    d = pb.InventoryDelta()
+    passport.apply_level_ups(session, d)
+    assert d.passport_season_level_up.HasField("inventory_delta")  # the tier popup needs it
+
+
 async def _club_war_registration_lands(c: GameClient, game) -> None:
     from arcane_server.handlers import club_war
 
@@ -229,6 +246,7 @@ LANDS = {
     "level-home": ("level-home:level=90", _level_home_lands),
     "level-home-club": ("level-home-club:level=90", _level_home_club_lands),
     "benefits": ("benefits", _benefits_lands),
+    "passport-tier": ("passport-tier", _passport_tier_lands),
     "club-war-registration": ("club-war-registration", _club_war_registration_lands),
     "special-offer-sold-out": ("special-offer-sold-out", _special_offer_sold_out_lands),
     "inbox-claimed-mail": ("inbox-claimed-mail:claimed=3", _inbox_claimed_mail_lands),

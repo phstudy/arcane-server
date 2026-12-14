@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import struct
 
 import pytest
@@ -498,3 +499,32 @@ async def test_free_passport_passes_toggle_grants_both_each_run(client, clock):
     assert item_count(p, slot.season.passport_item) == 1 and item_count(p, slot.season.platinum_item) == 1
     store = await client.call("store", pb.StoreRequest(), pb.StoreResponse)
     assert not _pass_items(store)  # nothing to sell
+
+
+async def test_every_tier_up_carries_an_inventory_delta(client, clock, monkeypatch):
+    """A tier-up always carries an inventory_delta, also on tiers that pay nothing on the player's tracks (most
+    early seasons' free tiers 6, 9, 11, ...). Without it the app closed itself on the tier popup during Auto Win
+    bursts and quest claims. Every served season, every tier one call at a time (as an auto-win burst climbs),
+    without a pass and with Gold."""
+    g = game(client)
+    cat = P.catalog(g)
+    await client.call("player", pb.PlayerRequest(), pb.PlayerResponse)
+    session = _session(client)
+    base = P.current_slot(g, NOW)
+    bad = []
+    for n, (passes, season) in enumerate((x, s) for x in ("free", "gold") for s in cat.seasons):
+        slot = dataclasses.replace(base, season=season, run=base.run + 1 + n)
+        monkeypatch.setattr(P, "current_slot", lambda _g, _now=None, slot=slot: slot)
+        P._current(session)  # a new run of this season: no XP, no passes
+        p = session.player
+        if passes == "gold":
+            grant_item(p, season.passport_item, 1)
+        for lvl in range(2, len(season.rewards)):
+            grant_item(p, season.xp_item, cat.xp_required[lvl] - item_count(p, season.xp_item))
+            d = pb.InventoryDelta()
+            P.apply_level_ups(session, d)
+            if not d.HasField("passport_season_level_up"):
+                bad.append((passes, season.name_key, lvl, "no level-up"))
+            elif not d.passport_season_level_up.HasField("inventory_delta"):
+                bad.append((passes, season.name_key, lvl, "level-up without inventory_delta"))
+    assert not bad, f"{len(bad)} tier-ups the app cannot show, e.g. {bad[:5]}"

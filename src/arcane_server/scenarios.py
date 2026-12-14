@@ -391,6 +391,31 @@ def _benefits(game: Game, public_id: str, p: dict[str, Any]) -> str:
     return f"VIP for {p['vip_days']} days, the {p['pass']} pass of season {season.id}"
 
 
+def _passport_tier(game: Game, public_id: str, p: dict[str, Any]) -> str:
+    """The season running now at one XP short of a tier, every tier below it paid (no backlog popup)."""
+    from arcane_server import clock
+    from arcane_server.handlers import passport
+    from arcane_server.inventory import consume_item, grant_item, item_count
+
+    player = _player(game, public_id, "PASSPORT_SEASON")
+    run = SimpleNamespace(game=game, public_id=public_id, player=player, save=lambda: game.save(public_id))
+    slot, state = passport._current(run, clock.now())
+    season, cat = slot.season, passport.catalog(game)
+    tier = p["tier"] or next((t for t in range(2, len(season.rewards)) if not season.rewards[t][0]), 2)
+    if not 2 <= tier < len(season.rewards):
+        raise ScenarioError(f"season {season.id} has tiers 2..{len(season.rewards) - 1}, not {tier}")
+    xp = cat.xp_required[tier] - 1
+    if have := item_count(player, season.xp_item):
+        consume_item(player, season.xp_item, have)
+    grant_item(player, season.xp_item, xp)
+    for key in ("rewarded", "rewarded_gold", "rewarded_platinum"):
+        state[key] = tier - 1
+    passport._store(game, public_id, state)
+    game.save(public_id)
+    free = "no free reward" if not season.rewards[tier][0] else "a free reward"
+    return f"season {season.id}: {xp} passholder XP, one short of tier {tier} ({free})"
+
+
 def _club_war_registration(game: Game, public_id: str, p: dict[str, Any]) -> str:
     """The account's club in a fresh war's REGISTRATION phase (started a minute ago), nobody registered: the original's
     schedule state (a war from Monday / Thursday 10:00 Pacific), reached on either profile."""
@@ -625,6 +650,14 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in (
         _benefits,
         {"vip_days": Param("days of VIP from now, 1..60; default 7", _parse_int(1, 60), lambda _p: 7),
          "pass": Param("gold | platinum; default gold", _parse_pass, lambda _p: "gold")}),
+    Scenario(
+        "passport-tier",
+        "the season running now one passholder XP short of a tier (tiers below it paid): the next won battle, auto "
+        "win or claimed quest reaches it",
+        "Campaign > a 3-star node > AUTO x1: the passholder tier popup over the auto-win rewards",
+        _passport_tier,
+        {"tier": Param("the tier to reach, 2..50; default the season's first tier without a free reward (else 2)",
+                       _parse_int(2, 50), lambda _p: 0)}),
     Scenario(
         "club-war-registration",
         "the account (at the club conquest's level, in a club: its own when it has none) and its club in a new war's "
