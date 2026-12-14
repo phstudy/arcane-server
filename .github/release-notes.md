@@ -1,12 +1,11 @@
-## What's new in 0.16.1
+## What's new in 0.16.2
 
-- Battles: a battle no longer freezes when Pain and Panic copy Doc's basic attack with Imposter. With no Miners
-  character on their team, the battle could stop on a character's turn and never go on (auto battle too), for
-  example in Ascension 2-Q against a team with Doc.
+- Passholder: Auto Win, quest claims and other passholder XP (won battles, store XP packs and passes, buying a tier)
+  no longer close the game when they reach a passholder tier with no free reward. The tier popup opens and shows
+  what Gold gives on that tier.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.16.1; with a separate battle server, update and restart it too (it plays the remote
-battles).
+opens. Hosts: update to 0.16.2.
 
 ## Arcane Play: download and play
 
