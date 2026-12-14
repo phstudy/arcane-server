@@ -1,23 +1,12 @@
-## What's new in 0.16.0
+## What's new in 0.16.1
 
-- PvP: the daily ARENA PACK on the PvP screens works. It used to stay locked on "NEXT IN:". Each day, PvP Arena and
-  Summoner Showdown battles fill its 10 stars (3 for a win, fewer for a loss by how the battle went); at 10 stars tap
-  it to open it: 10,000 gold and a token of each character or spell the current PvP season features. Friendly Brawls
-  fill the FRIENDLY BRAWLS REWARD the same way. Both start over at your day's end.
-- Tower Exchange: SPELLS PACK V can be opened and bought. Tapping it shows the pack's details (5 spell tokens, each
-  one of the spells that exchange also sells); CONFIRM buys and opens it. Buying needs an app built with
-  arcane-patcher 0.11.0 or later: in an app built with an older one, CONFIRM closes the game before anything is
-  bought, so rebuild it first.
-- Hosts with a separate battle server: run the game server and the battle server from the same version and restart
-  both after updating. A battle server of an older version is refused (battles do not start) instead of scoring
-  battles wrong. The offline app and Arcane Play run both together and need nothing.
-- Also since 0.15.0: campaign map chests open on every account once the map is won; bonus drop days double (triple)
-  what drops and show the game's own 2X gear text; gear materials drop as often as gear of their tier; Arcane Play
-  brings the browser client 0.1.1; special offers and Mystic Leap bundles have their own store tab again; lifetime
-  quests update as soon as you reach them.
+- Battles: a battle no longer freezes when Pain and Panic copy Doc's basic attack with Imposter. With no Miners
+  character on their team, the battle could stop on a character's turn and never go on (auto battle too), for
+  example in Ascension 2-Q against a team with Doc.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.16.0.
+opens. Hosts: update to 0.16.1; with a separate battle server, update and restart it too (it plays the remote
+battles).
 
 ## Arcane Play: download and play
 
