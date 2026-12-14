@@ -1149,6 +1149,49 @@ def chest_problems(game: Game) -> list[str]:
     return out
 
 
+# Store packs sold in an exchange slot (ShipmentItem.store_item, e.g. the Tower Exchange's SPELLS PACK V): the slot
+# carries the pack's card but no contents (content/store/exchange_packs.json, an estimate: the original's odds are not
+# known). Each pack is `draws` cards, each `count` of one of `items` at equal odds.
+EXCHANGE_PACKS = "store/exchange_packs.json"
+
+
+@cache
+def _exchange_pack_contents() -> dict[int, loot.Table]:
+    return {int(p["store_item"]): loot.split_draws([(int(i), p["count"] * p["draws"]) for i in p["items"]], p["draws"])
+            for p in content_data.doc(EXCHANGE_PACKS)["packs"]}
+
+
+def _exchange_templates(game: Game) -> list[pb.Shipment]:
+    """Every exchange the server can serve: the store's (captured, raid) and the tower events'."""
+    from arcane_server.handlers import events
+
+    return [*_shipment_templates(game.gamedata).values(), *events.catalog(game).exchanges.values()]
+
+
+def exchange_pack_problems(game: Game) -> list[str]:
+    """Startup check: every exchange slot that sells a store pack has its contents in EXCHANGE_PACKS (else buying it
+    takes the price and grants nothing), and every listed pack is sold somewhere, its items gamedata items."""
+    types = loot.item_types(game.gamedata)
+    sold = {slot.store_item.id: slot.store_item.name_key for sh in _exchange_templates(game) for slot in sh.items
+            if slot.HasField("store_item")}
+    out = [f"exchange slot store item {sid} {name} has no contents: add it to content/{EXCHANGE_PACKS} (its cards and "
+           "the items each card picks from)"
+           for sid, name in sorted(sold.items()) if not pack_table_of_exchange(sid)]
+    for p in content_data.doc(EXCHANGE_PACKS)["packs"]:
+        sid = int(p["store_item"])
+        if sid not in sold:
+            out.append(f"{EXCHANGE_PACKS}: store item {sid} is sold in no exchange")
+        if not (p["draws"] > 0 and p["count"] > 0 and p["items"]):
+            out.append(f"{EXCHANGE_PACKS}: store item {sid} needs draws, count and items")
+        out += [f"{EXCHANGE_PACKS}: store item {sid}: {i} is no gamedata item" for i in p["items"] if int(i) not in types]
+    return out
+
+
+def pack_table_of_exchange(store_item_id: int) -> loot.Table:
+    """The drop table of an exchange slot's store pack ([] when there is none)."""
+    return list(_exchange_pack_contents().get(store_item_id, ()))
+
+
 def _event_window(game: Game | None, group: int, now: int):
     """The running window of event group `group` at game time `now` (None: not running, or no game to ask)."""
     from arcane_server.handlers import events
@@ -1579,6 +1622,8 @@ def pack_table(game: Game, it: pb.StoreItem) -> loot.Table:
         return list(stated)
     if passholder_chests.is_chest(it.id):
         return list(passholder_chests.table(game.gamedata, passholder_chests.BY_ID[it.id].tier))
+    if exchange := pack_table_of_exchange(it.id):
+        return exchange
     single, n = _single_pack(it)
     return loot.pack_table(_valuation(game.gamedata), single.item_counts, n)
 
@@ -1671,6 +1716,29 @@ def _special_offer(session: Session, store_item_id: int) -> pb.StoreItem | None:
     return special_offers.current_item(session, store_item_id) or festivals.current_item(store_item_id, _now())
 
 
+def _exchange_pack(session: Session, store_item_id: int) -> pb.StoreItem | None:
+    """A store pack an exchange slot of this player's sells (the Tower Exchange's SPELLS PACK V), for its details
+    popup (the client asks store_item for it when the slot is tapped). It is
+    bought only through its slot (buy_shipment_item), never as a store item: _offered_item does not know it."""
+    if store_item_id in _store_index(rules_of(session.game)):
+        return None
+    ships, _, _ = _shipments(session)
+    slot = next((i for sh in ships for i in sh.items if i.HasField("store_item") and i.store_item.id == store_item_id),
+                None)
+    if slot is None:
+        return None
+    item = pb.StoreItem()
+    item.CopyFrom(slot.store_item)
+    return item
+
+
+def _detailed_item(session: Session, store_item_id: int) -> pb.StoreItem:
+    """The item the details popup (store_item / store_item_info) shows: a special offer, an exchange's pack or this
+    player's copy of a store item."""
+    return (_special_offer(session, store_item_id) or _exchange_pack(session, store_item_id)
+            or _offered_item(session, store_item_id, _load_state(session.game, session.public_id), _now()))
+
+
 @rpc("store", pb.StoreRequest)
 async def store(session: Session, req: pb.StoreRequest) -> pb.StoreResponse:
     return player_store(session, _now())
@@ -1678,8 +1746,7 @@ async def store(session: Session, req: pb.StoreRequest) -> pb.StoreResponse:
 
 @rpc("store_item_info", pb.StoreItemInfoRequest)
 async def store_item_info(session: Session, req: pb.StoreItemInfoRequest) -> pb.StoreItemInfoResponse:
-    if (offer := _special_offer(session, req.store_item_id)) is None:
-        offer = _offered_item(session, req.store_item_id, _load_state(session.game, session.public_id), _now())
+    offer = _detailed_item(session, req.store_item_id)
     store_limits.settle(offer, _now())  # the details popup's buy buttons: as the store's card (a used-up limit's cooldown)
     return pb.StoreItemInfoResponse(item=offer)
 
@@ -1742,8 +1809,7 @@ async def store_item(session: Session, req: pb.StoreItemRequest) -> pb.StoreItem
 
     if sorcery_surge.is_item(req.store_item_id):
         return sorcery_surge.details(session, sorcery_surge.BY_ID[req.store_item_id])
-    it = _special_offer(session, req.store_item_id) or _offered_item(
-        session, req.store_item_id, _load_state(session.game, session.public_id), _now())
+    it = _detailed_item(session, req.store_item_id)
     res = pb.StoreItemResponse(title_loc_key=it.name_key, short_description_loc_key=it.subtitle_key)
     n = 0
     for slot in pack_table(session.game, it):
@@ -1937,16 +2003,29 @@ def _find_slot(shipments: list[pb.Shipment], slot_id: str) -> tuple[pb.Shipment,
     raise RpcError(pb.NOT_FOUND, f"no shipment item {slot_id}")
 
 
-def _buy_slot(session: Session, sh: pb.Shipment, idx: int, state: dict, delta: pb.InventoryDelta) -> None:
+def _slot_pack(session: Session, sh: pb.Shipment, idx: int) -> loot.Table | None:
+    """Refuses a slot that can't be bought; the drop table of the store pack it sells (None: it sells an item). A
+    pack without contents is not sold: paying for it would grant nothing (exchange_pack_problems keeps the served
+    ones filled)."""
     slot = sh.items[idx]
     if slot.purchased:
         raise RpcError(pb.BAD_REQUEST, f"shipment item {slot.id} already purchased")
     if slot.is_locked or sh.is_locked:
         raise RpcError(pb.BAD_REQUEST, f"shipment item {slot.id} is locked")
-    p = session.player
-    _pay(p, delta, [(slot.cost.item_id, slot.cost.count)])
-    if slot.HasField("store_item"):
-        _grant(session, delta, _roll_pack(session.game, slot.store_item, random.Random()), cards=True)
+    if not slot.HasField("store_item"):
+        return None
+    table = pack_table(session.game, slot.store_item)
+    if not any(s.options for s in table):
+        raise RpcError(pb.BAD_REQUEST, f"shipment item {slot.id}: store item {slot.store_item.id} has no contents")
+    return table
+
+
+def _buy_slot(session: Session, sh: pb.Shipment, idx: int, state: dict, delta: pb.InventoryDelta) -> None:
+    slot = sh.items[idx]
+    table = _slot_pack(session, sh, idx)
+    _pay(session.player, delta, [(slot.cost.item_id, slot.cost.count)])
+    if table is not None:
+        _grant(session, delta, loot.roll(table, random.Random()), cards=True)
     else:
         _grant(session, delta, [(slot.item.item_id, slot.item.count)])
     state["shipments"][str(sh.def_id)]["purchased"].append(idx)
@@ -1990,6 +2069,8 @@ async def buy_all_shipment_items(session: Session, req: pb.BuyAllShipmentItemsRe
     for item_id, count in total.items():  # all or nothing
         if item_count(session.player, item_id) < count:
             raise RpcError(pb.BAD_REQUEST, f"not enough of item {item_id} to buy all")
+    for i in todo:
+        _slot_pack(session, sh, i)
     res = pb.BuyAllShipmentItemsResponse()
     for i in todo:
         _buy_slot(session, sh, i, state, res.inventory_delta)

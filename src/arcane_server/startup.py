@@ -84,6 +84,12 @@ class Check:
     run: Callable[[Game], list[str]]
 
 
+def _store_catalog_problems(game) -> list[str]:
+    from arcane_server import store_catalog
+
+    return store_catalog.problems(game)
+
+
 @cache
 def content_checks() -> tuple[Check, ...]:
     """CONTENT_CHECKS (built on first use: the handlers import most of the server)."""
@@ -118,10 +124,12 @@ def content_checks() -> tuple[Check, ...]:
               lambda g: feature_mail.content_problems(g) + pvp.mail_problems(g.gamedata) + passport.mail_problems(g)),
         Check("achievements", "achievements (content/live/achievements.json) use unknown kinds",
               lambda g: inbox_store.achievement_problems()),
-        Check("store", "content store items (content/store/event_store.json, chest_contents.json, passholder_chests.py) "
-              "do not resolve",
+        Check("store", "content store items (content/store/event_store.json, chest_contents.json, exchange_packs.json, "
+              "passholder_chests.py) do not resolve",
               lambda g: inbox_store.content_problems(g) + inbox_store.chest_problems(g)
-              + passholder_chests.problems(g)),
+              + inbox_store.exchange_pack_problems(g) + passholder_chests.problems(g)),
+        Check("store_catalog", "a store item the server hands out has no resolver or nothing to give "
+              "(store_catalog.SYSTEMS)", _store_catalog_problems),
         Check("required_parts", "a mode instance lacks a part the client shows or needs (required_parts.PARTS)",
               required_parts.problems),
         Check("video_waves", "battle waves (content/campaigns, content/events) do not resolve", video_waves.content_problems),
