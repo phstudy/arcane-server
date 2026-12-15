@@ -298,8 +298,9 @@ async def test_auto_complete_unlocks_after_clearing_the_tier(client, game, cat, 
     assert got.get(tower.coins, 0) > 0 and got.get(MILESTONE_POINTS, 0) > 0  # every floor's regular loot
     st = await status()
     assert (st.current_node, st.times_completed) == (len(m.nodes), 2)
-    again = await client.call_raw("tower_event_auto_win", pb.TowerEventAutoWinRequest(id=tid))
-    assert again.response_code == pb.BAD_REQUEST  # restart first
+    again = await client.call("tower_event_auto_win", pb.TowerEventAutoWinRequest(id=tid), pb.TowerEventAutoWinResponse)
+    assert again.inventory_delta.items  # no restart needed (tests/test_tower_auto_complete.py: every state)
+    assert (await status()).times_completed == 3
 
 
 @pytest.mark.parametrize("group", LANE)

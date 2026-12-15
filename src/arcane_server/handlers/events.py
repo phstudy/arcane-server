@@ -2043,6 +2043,54 @@ async def claim_event_milestone_reward(
     return pb.ClaimEventMilestoneRewardResponse(inventory_delta=delta.to_proto())
 
 
+def scenario_tower_auto_complete(session: Session, now: int, tower: str) -> str:
+    """Quick-entry scenario (scenarios.py): a tower whose AUTO COMPLETE the app offers, in the state players
+    reported it doing nothing. `event`: tier I of the tower event running now cleared in this run (on its last
+    floor, not restarted), with the tower energy for one auto complete. `endurance`: the account VIP (7 days when
+    it is not), Towers of Endurance tower I reached floor 3, restarted today and its first floor won again.
+    ValueError when no tower event runs (`event`)."""
+    from arcane_server.game import is_vip
+
+    gd, player = session.game.gamedata, session.player
+    if tower == "endurance":
+        if not is_vip(player, now):
+            player.vip_expire_timestamp = now + 7 * 86400
+        run = standard_tower_run(session)
+        m = run.tower.maps[0]
+        st = _fresh_tower_status(gd, m)
+        del st.unit_states[:]
+        st.unit_states.extend(_enemy_states(gd, m, 1))
+        st.current_node, st.highest_node_reached, st.refresh_timestamp = 1, 3, day_end(now)
+        _save_tower_status(session, run, st)
+        session.save()
+        return f"Towers of Endurance tower I: restarted today, on floor 2 of the 3 reached; VIP until {player.vip_expire_timestamp}"
+    cat = cat_of(session)
+    t = next(iter(served(cat, now).tower_events), None)
+    if t is None:
+        when = datetime.fromtimestamp(now, zone(CALENDAR_TZ)).isoformat()
+        raise ValueError(f"no tower event runs at game time {when}")
+    sync_tower_window(session, cat, t)
+    run = _event_run(cat, t)
+    m = run.tower.maps[0]
+    st = _fresh_tower_status(gd, m)
+    for s in st.unit_states:
+        s.Clear()
+    st.current_node = st.highest_node_reached = len(m.nodes)
+    st.times_completed = 1
+    _save_tower_status(session, run, st)
+    cost_id, cost = int(m.auto_complete_cost_id), int(m.auto_complete_cost_count)
+    if energy.is_energy(gd, cost_id):
+        energy.settle(gd, player, cost_id, now)
+        if (short := cost - item_count(player, cost_id)) > 0:
+            energy.grant(gd, player, cost_id, short, now)
+    else:
+        from arcane_server.inventory import grant_item
+
+        grant_item(player, cost_id, max(0, cost - item_count(player, cost_id)))
+    session.save()
+    return f"tower event {t.content_id} (group {t.event_group_id}): tier I cleared, {cost} energy for its auto complete"
+
+
 @rpc("get_event_milestone_contributions", pb.GetEventMilestoneContributionsRequest)
 async def get_event_milestone_contributions(
     session: Session, req: pb.GetEventMilestoneContributionsRequest
@@ -2074,7 +2122,7 @@ async def get_event_milestone_contributions(
 # completed until it is restarted):
 # - progress never expires by itself; a restart is allowed once per player-local day (refresh_timestamp = the next
 #   local midnight after a restart; 0 for a map never restarted);
-# - VIP auto win: right after a restart, collect the loot of every node up to the furthest node
+# - VIP auto win: after a restart, collect the loot of every node from the current one up to the furthest node
 #   ever reached, as if won; the map then waits for the next restart. Counts those nodes for the daily quest.
 
 STANDARD_TOWER_ID = 1368886641235536
@@ -2587,9 +2635,10 @@ async def tower_battle_end(session: Session, req: pb.TowerBattleEndRequest) -> p
 
 @rpc("tower_auto_win", pb.TowerAutoWinRequest)
 async def tower_auto_win(session: Session, req: pb.TowerAutoWinRequest) -> pb.TowerAutoWinResponse:
-    """VIP auto complete: right after a restart, the loot of every node up to the
-    furthest one
-    ever reached; the map then waits for the next restart."""
+    """VIP auto complete: the loot of every floor from the current one up to the furthest one ever reached, as if
+    won; the map then waits for the next restart. The app sends it whenever the current floor is below the furthest
+    one, so also after a restart and some floors won again: those floors gave their loot already, the rest is
+    collected. The app shows nothing when it is refused."""
     from arcane_server.game import is_vip
     from arcane_server.handlers.inbox_store import record_daily
 
@@ -2600,22 +2649,22 @@ async def tower_auto_win(session: Session, req: pb.TowerAutoWinRequest) -> pb.To
         raise RpcError(pb.BAD_REQUEST, "tower auto win needs VIP")
     run, m = _playable_tower_map(session, req.id, now)
     st = load_tower_status(session, run, req.id.map_id)
-    if st.auto_win_used or st.current_node != 0:
-        raise RpcError(pb.BAD_REQUEST, "restart the tower to auto win")
-    n = min(int(st.highest_node_reached), len(m.nodes))
+    first, n = int(st.current_node), min(int(st.highest_node_reached), len(m.nodes))
     if n == 0:
-        raise RpcError(pb.BAD_REQUEST, "no tower battle won yet")
+        raise RpcError(pb.BAD_REQUEST, "no tower battle won yet")  # the app: VIP_TOWER_MIN_COMPLETIONS_ALERT
+    if st.auto_win_used or first >= n:
+        raise RpcError(pb.BAD_REQUEST, "restart the tower to auto win")  # the app: VIP_TOWER_COMPLETED_ALERT
     delta = Delta()
     rng = random.Random()
-    for node in m.nodes[:n]:
+    for node in m.nodes[first:n]:
         grant_rewards(gd, player, roll_loot(gd, list(node.battle_data.possible_reward_ranges), rng, False), delta, now)
     del st.unit_states[:]
     st.current_node = n
     st.auto_win_used = True
     if n >= len(m.nodes):
         st.times_completed += 1
-    record_daily(session, "tower_battle", n)  # the quest counts every auto-won node
-    club_quests.record(session, "defeat", sum(len(_enemy_states(gd, m, i)) for i in range(n)))
+    record_daily(session, "tower_battle", n - first)  # the quest counts every auto-won node
+    club_quests.record(session, "defeat", sum(len(_enemy_states(gd, m, i)) for i in range(first, n)))
     _save_tower_status(session, run, st)
     _expire_tower_caches(session)
     session.save()
@@ -2669,10 +2718,11 @@ async def instant_battle_tower_event(
 
 @rpc("tower_event_auto_win", pb.TowerEventAutoWinRequest)
 async def tower_event_auto_win(session: Session, req: pb.TowerEventAutoWinRequest) -> pb.TowerEventAutoWinResponse:
-    """AUTO COMPLETE of a tower event tier the player cleared in this run (TowerStatus.auto_complete_enabled):
-    from the tier's first node (right after clearing it, refresh_tower restarts it), pay the map's
-    auto_complete cost (= every node's entry cost) and get every node's regular loot, as if won; the tier is then
-    complete again. Counts every node for the daily quest, like the standard tower's auto win."""
+    """AUTO COMPLETE of a tower event tier the player cleared in this run (TowerStatus.auto_complete_enabled): pay
+    the map's auto_complete cost (= every node's entry cost) and get every node's regular loot, as if won ("Spend
+    '{0}' Tower Energy to Collect all rewards from battle nodes from this Tier"); the tier is then complete again.
+    From any floor: the app sends it whatever the current one is and shows nothing when it is refused, so right
+    after clearing the tier too. Counts every node for the daily quest, like the standard tower's auto win."""
     from arcane_server.handlers.inbox_store import record_daily
 
     gd, player, now = session.game.gamedata, session.player, _now()
@@ -2682,8 +2732,6 @@ async def tower_event_auto_win(session: Session, req: pb.TowerEventAutoWinReques
     st = load_tower_status(session, run, req.id.map_id)
     if not st.auto_complete_enabled:
         raise RpcError(pb.BAD_REQUEST, "complete this tier once to unlock auto complete")
-    if st.current_node != 0:
-        raise RpcError(pb.BAD_REQUEST, "restart the tier to auto complete it")
     _spend(gd, player, int(m.auto_complete_cost_id), int(m.auto_complete_cost_count), now)
     delta = Delta()
     rng = random.Random()

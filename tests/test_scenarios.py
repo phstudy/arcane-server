@@ -177,6 +177,22 @@ async def _club_war_registration_lands(c: GameClient, game) -> None:
     assert list(war.registered_player_ids) == [game.player(c.public_id).id]
 
 
+async def _tower_auto_complete_lands(c: GameClient, game) -> None:
+    """The app offers AUTO COMPLETE on tier I right after clearing it, and the server answers it."""
+    from arcane_server.handlers import events
+    from test_tower_auto_complete import event_client_sends
+
+    (t,) = events.served(events.catalog(game), events._now()).tower_events
+    tid = pb.TowerIdentifier(tower_id=t.content_id, map_id=t.maps[0].id.map_id)
+    tower = (await c.call("tower", pb.TowerRequest(towers_def_ids=[t.content_id]), pb.TowerResponse)).towers[0]
+    st = (await c.call("tower_status", pb.TowerStatusRequest(towers=[tid]), pb.TowerStatusResponse)).statuses[0]
+    m = tower.maps[0]
+    assert st.current_node == len(m.nodes) and st.times_completed == 1
+    assert event_client_sends(m, st, item_count(game.player(c.public_id), m.auto_complete_cost_id))
+    res = await c.call("tower_event_auto_win", pb.TowerEventAutoWinRequest(id=tid), pb.TowerEventAutoWinResponse)
+    assert res.inventory_delta.items
+
+
 async def _special_offer_sold_out_lands(c: GameClient, game) -> None:
     import time
 
@@ -248,10 +264,23 @@ LANDS = {
     "benefits": ("benefits", _benefits_lands),
     "passport-tier": ("passport-tier", _passport_tier_lands),
     "club-war-registration": ("club-war-registration", _club_war_registration_lands),
+    "tower-auto-complete": ("tower-auto-complete", _tower_auto_complete_lands),
     "special-offer-sold-out": ("special-offer-sold-out", _special_offer_sold_out_lands),
     "inbox-claimed-mail": ("inbox-claimed-mail:claimed=3", _inbox_claimed_mail_lands),
     "arena-pack": ("arena-pack:stars=7", _arena_pack_lands),
 }
+
+
+def _in_a_tower_event(monkeypatch, game) -> None:
+    """Pin the handler clocks to a time a tower event runs (the weekly calendar has days without one)."""
+    from arcane_server.handlers import events
+    from test_events import first_time, pin_clocks
+
+    pin_clocks(monkeypatch, first_time(events.catalog(game), lambda ws: any(w.lane == "tower" for w in ws)))
+
+
+# what a scenario needs of the calendar before it applies (a fixed time, not the day the suite runs)
+CALENDAR = {"tower-auto-complete": _in_a_tower_event}
 
 
 def test_every_scenario_has_a_check():
@@ -261,11 +290,13 @@ def test_every_scenario_has_a_check():
 
 
 @pytest.mark.parametrize("name", sorted(scenarios.SCENARIOS))
-async def test_every_scenario_applies_to_a_fresh_account(aiohttp_client, settings, name):
+async def test_every_scenario_applies_to_a_fresh_account(aiohttp_client, settings, monkeypatch, name):
     # a brand-new account, still in the tutorial at level 1, in no club
     server = await aiohttp_client(create_app(dataclasses.replace(
         settings, toggles=dataclasses.replace(settings.toggles, skip_tutorial=False))))
     game = server.app[GAME_KEY]
+    if name in CALENDAR:
+        CALENDAR[name](monkeypatch, game)
     c = await GameClient(server, "test-" + uuid.uuid4().hex).login()
     spec, lands = LANDS[name]
     assert scenarios.apply(game, c.public_id, spec)

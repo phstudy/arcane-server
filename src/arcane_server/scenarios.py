@@ -496,6 +496,23 @@ def _settle(game: Game, public_id: str) -> None:
     game.save(public_id)
 
 
+def _parse_tower_kind(v: str) -> str:
+    if v not in ("event", "endurance"):
+        raise ValueError("event (the tower event running now) or endurance (the Towers of Endurance, as a VIP)")
+    return v
+
+
+def _tower_auto_complete(game: Game, public_id: str, p: dict[str, Any]) -> str:
+    from arcane_server.handlers import events
+
+    player = _player(game, public_id, "TOWER")
+    session = SimpleNamespace(game=game, public_id=public_id, player=player, save=lambda: game.save(public_id))
+    try:
+        return events.scenario_tower_auto_complete(session, events._now(), p["tower"])
+    except ValueError as e:
+        raise ScenarioError(str(e)) from None
+
+
 def _parse_pack_kind(v: str) -> str:
     if v not in ("pvp", "social"):
         raise ValueError("pvp (the Arena Pack) or social (the Friendly Brawls reward)")
@@ -695,6 +712,16 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in (
                        _parse_unit),
          "level": Param("unit level; default 1", _parse_int(1, 100), lambda _p: 1),
          "tier": Param("gear tier; default 1", _parse_int(1, 20), lambda _p: 1)}),
+    Scenario(
+        "tower-auto-complete",
+        "a tower whose AUTO COMPLETE the app offers, in the state players reported it doing nothing: tower=event: "
+        "tier I of the tower event running now cleared in this run (not restarted), with the energy for one auto "
+        "complete; tower=endurance: VIP, Towers of Endurance tower I reached floor 3, restarted today and floor 1 won "
+        "again; the account at the towers' level",
+        "Home > Events > the tower event > tier I (event) or Home > Towers of Endurance > tower I (endurance): AUTO "
+        "COMPLETE, OK: the rewards popup, the tier / tower on its furthest floor",
+        _tower_auto_complete,
+        {"tower": Param("event | endurance; default event", _parse_tower_kind, lambda _p: "event")}),
     Scenario(
         "special-offer-sold-out",
         "a rotating special offer on sale now bought up to its limit (the account past the tutorial)",
