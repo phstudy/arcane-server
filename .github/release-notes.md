@@ -1,12 +1,10 @@
-## What's new in 0.16.3
+## What's new in 0.16.4
 
-- Towers: AUTO COMPLETE works again. A cleared event tower tier auto-completes from any floor without restarting
-  first, at the full tier price, with every floor's rewards. VIP auto complete in the Towers of Endurance works again
-  after a restart where you already won some floors: it gives the rewards of the floors from where you are up to
-  the furthest one you reached.
+- Tower events: RESTART now resets every tier of the event, as the game's warning says. First-time rewards, chests
+  and completions are kept, so AUTO COMPLETE stays available.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.16.3.
+opens. Hosts: update to 0.16.4.
 
 ## Arcane Play: download and play
 
