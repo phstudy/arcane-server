@@ -1,11 +1,12 @@
-## What's new in 0.16.2
+## What's new in 0.16.3
 
-- Passholder: Auto Win, quest claims and other passholder XP (won battles, store XP packs and passes, buying a tier)
-  no longer close the game when they reach a passholder tier with no free reward. The tier popup opens and shows
-  what Gold gives on that tier.
+- Towers: AUTO COMPLETE works again. A cleared event tower tier auto-completes from any floor without restarting
+  first, at the full tier price, with every floor's rewards. VIP auto complete in the Towers of Endurance works again
+  after a restart where you already won some floors: it gives the rewards of the floors from where you are up to
+  the furthest one you reached.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.16.2.
+opens. Hosts: update to 0.16.3.
 
 ## Arcane Play: download and play
 
