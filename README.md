@@ -7,8 +7,10 @@ talk to the unmodified client it includes the client's protocol definitions (`pr
 includes the server-side data the client cannot provide (`content/`: campaign waves, battle setups, event, raid,
 tower, store and reward definitions), which describes how the discontinued service ran.
 
-It serves what the v29 client talks to (accounts, campaign, events, towers and trials, store, inbox, clubs, raids,
-expeditions, PvP, club war, leaderboards) and real-time PvP and club war battles on a separate battle server.
+It serves what the v29 client talks to (accounts, campaign, events, towers and trials, store and exchanges, special
+offers, festivals and login calendars, inbox, passholder seasons and quests, friends, clubs, raids, expeditions,
+PvP with Summoner Showdown and the daily Arena Pack, club war, leaderboards) and real-time PvP and club war battles on
+a separate battle server.
 
 The companion patcher turns your own copy of the v29 Android client into one of two apps:
 
@@ -181,9 +183,11 @@ ARCANE_PROFILE=multiplayer ARCANE_PUBLIC_BASE_URL=http://your-host:18080 \
 ARCANE_PROFILE=multiplayer ARCANE_BATTLE_SECRET=<same> uv run python -m arcane_server.battle_server
 ```
 
-Players join from the multiplayer app by scanning the QR code on `/join`. Run both from the same version and restart
-both after an update: a game server and a battle server of versions that score battles differently refuse each other,
-so battles do not start until both run the same version.
+Players join from the multiplayer app by scanning the QR code on `/join`. Run both from the same release and restart
+both after an update. Every call between them carries a battle protocol number; when the two numbers differ (a battle
+server left on older code that scores battles differently), each side refuses the other and battles do not start
+until both run the same release, rather than being scored wrong. A release that leaves the protocol unchanged still
+works with the other side's older version, but restarting both is the safe habit.
 
 #### The battle host
 
@@ -261,6 +265,10 @@ address and the page answers loopback host names only.
 | `ARCANE_WEB_CLIENT_DIR` | | the built browser client served at `/play/` |
 | `ARCANE_LOCAL_WEB_CONTENT` | off (`1` from `arcane_server.local` and Arcane Play on a loopback host) | `1`: the browser client on this computer reads the imported content set from the server (`GET /web/content`), so it needs no import of its own; loopback `ARCANE_HOST` only, and only for this computer's own browser (no proxy or tunnel, no other site's name) |
 | `ARCANE_GAME_EPOCH` | | the start of the game calendar |
+| `ARCANE_GAME_FROZEN` | off | `1`: the game calendar stands still at `ARCANE_GAME_EPOCH` (which must be a date): for pinned test runs |
+| `ARCANE_SEED_PLAYER` | | a saved player (a `PlayerResponse` or response-envelope `.bin` file) every new account starts from |
+| `ARCANE_CONTENT_CHECKS` | `stamp` | `stamp`: the startup content checks run once per code, content set and settings, and are skipped while none of them changes; `always`: run them on every start |
+| `ARCANE_GAME_INTERNAL_URL`, `ARCANE_BATTLE_SERVER_INTERNAL` | `http://127.0.0.1:<port>` | the address each server calls the other at, when they are not on the same computer |
 | `ARCANE_EMAIL_CONNECT` | `off` | Settings > EMAIL: off, the server collects no email addresses and the game shows no EMAIL button; `on` offers it (the server never keeps the address, only whether one was verified) |
 | `ARCANE_EMAIL_DELIVERY` | `smtp` if `ARCANE_SMTP_HOST` is set, else `inbox` | how Settings > EMAIL's verification PIN reaches the player: a real email, or the in-game inbox |
 | `ARCANE_SMTP_HOST`, `ARCANE_SMTP_PORT`, `ARCANE_SMTP_FROM` | `587` for the port | the SMTP server and From address the PIN mail goes out with (STARTTLS) |
