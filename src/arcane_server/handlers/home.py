@@ -583,7 +583,8 @@ async def tower_status_rpc(session: Session, req: pb.TowerStatusRequest) -> pb.T
 
 @rpc("refresh_tower", pb.RefreshTowerRequest)
 async def refresh_tower(session: Session, req: pb.RefreshTowerRequest) -> pb.RefreshTowerResponse:
-    """Restart a map (standard tower: once per day; tower events: any time), see events.restart_tower."""
+    """Restart (standard tower: the map, once per day; tower events: every map of the event, any time), see
+    events.restart_tower."""
     events_mod.restart_tower(session, req.id, _now())
     session.save()
     return pb.RefreshTowerResponse()

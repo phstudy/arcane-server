@@ -193,6 +193,28 @@ async def _tower_auto_complete_lands(c: GameClient, game) -> None:
     assert res.inventory_delta.items
 
 
+async def _tower_restart_lands(c: GameClient, game) -> None:
+    """Tier I cleared (AUTO COMPLETE lit), tier II on floor 3 with a hero defeated; restarting tier I puts both on
+    floor 1, AUTO COMPLETE still lit on tier I, and no hero state (the defeat) left on tier II."""
+    from arcane_server.handlers import events
+
+    (t,) = events.served(events.catalog(game), events._now()).tower_events
+    one, two = (pb.TowerIdentifier(tower_id=t.content_id, map_id=m.id.map_id) for m in t.maps[:2])
+
+    async def status(tid):
+        return (await c.call("tower_status", pb.TowerStatusRequest(towers=[tid]), pb.TowerStatusResponse)).statuses[0]
+
+    st1, st2 = await status(one), await status(two)
+    assert st1.times_completed == 1 and st1.auto_complete_enabled and st1.claimed_progression_loot
+    assert st2.current_node == 2
+    defeated = [s.definition_id for s in st2.unit_states if not s.is_enemy and s.definition_id and not s.is_alive]
+    assert defeated
+    await c.call("refresh_tower", pb.RefreshTowerRequest(id=one), pb.RefreshTowerResponse)
+    st1, st2 = await status(one), await status(two)
+    assert (st1.current_node, st2.current_node) == (0, 0) and st1.auto_complete_enabled
+    assert not [s for s in st2.unit_states if not s.is_enemy]
+
+
 async def _special_offer_sold_out_lands(c: GameClient, game) -> None:
     import time
 
@@ -265,6 +287,7 @@ LANDS = {
     "passport-tier": ("passport-tier", _passport_tier_lands),
     "club-war-registration": ("club-war-registration", _club_war_registration_lands),
     "tower-auto-complete": ("tower-auto-complete", _tower_auto_complete_lands),
+    "tower-restart": ("tower-restart", _tower_restart_lands),
     "special-offer-sold-out": ("special-offer-sold-out", _special_offer_sold_out_lands),
     "inbox-claimed-mail": ("inbox-claimed-mail:claimed=3", _inbox_claimed_mail_lands),
     "arena-pack": ("arena-pack:stars=7", _arena_pack_lands),
@@ -280,7 +303,7 @@ def _in_a_tower_event(monkeypatch, game) -> None:
 
 
 # what a scenario needs of the calendar before it applies (a fixed time, not the day the suite runs)
-CALENDAR = {"tower-auto-complete": _in_a_tower_event}
+CALENDAR = {"tower-auto-complete": _in_a_tower_event, "tower-restart": _in_a_tower_event}
 
 
 def test_every_scenario_has_a_check():

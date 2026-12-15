@@ -2043,6 +2043,56 @@ async def claim_event_milestone_reward(
     return pb.ClaimEventMilestoneRewardResponse(inventory_delta=delta.to_proto())
 
 
+def _scenario_tower_event(session: Session, now: int) -> TowerRun:
+    """The tower event running at game time `now`, its run synced (ValueError when none runs)."""
+    cat = cat_of(session)
+    t = next(iter(served(cat, now).tower_events), None)
+    if t is None:
+        when = datetime.fromtimestamp(now, zone(CALENDAR_TZ)).isoformat()
+        raise ValueError(f"no tower event runs at game time {when}")
+    sync_tower_window(session, cat, t)
+    return _event_run(cat, t)
+
+
+def _scenario_tier_cleared(session: Session, run: TowerRun, m: pb.TowerMap) -> None:
+    """Tier `m` cleared once in this run and not restarted: on its last floor, as the final win leaves it."""
+    st = _fresh_tower_status(session.game.gamedata, m)
+    for s in st.unit_states:
+        s.Clear()
+    st.current_node = st.highest_node_reached = len(m.nodes)
+    st.times_completed = 1
+    _save_tower_status(session, run, st)
+
+
+def scenario_tower_restart(session: Session, now: int) -> str:
+    """Quick-entry scenario (scenarios.py): the tower event running now with tier I cleared in this run and its chest
+    claimed (a cleared tier's map takes any tap as "open the chest" until it is), tier II climbed to floor 3 (floors
+    1-2 won; the account's first hero defeated there, its second at 40% health), as a player leaves them right
+    before restarting tier I. ValueError when no tower event runs."""
+    gd, player = session.game.gamedata, session.player
+    run = _scenario_tower_event(session, now)
+    one, two = run.tower.maps[0], run.tower.maps[1]
+    _scenario_tier_cleared(session, run, one)
+    st = load_tower_status(session, run, one.id.map_id)
+    st.claimed_progression_loot = True
+    _save_tower_status(session, run, st)
+    heroes = [u.definition_id for u in player.unit_inventory[:2]]
+    st = _fresh_tower_status(gd, two)  # the state two wins leave, slot for slot (_tower_battle_start / _end)
+    st.unit_states.extend(pb.UnitBattleState(definition_id=h, is_alive=k != 0, health_percent=0.4 * k)
+                          for k, h in enumerate(heroes))
+    for node in (1, 2):
+        for s in st.unit_states:
+            if s.is_enemy:
+                s.Clear()
+        st.unit_states.extend(_enemy_states(gd, two, node))
+    st.current_node = st.highest_node_reached = 2
+    _save_tower_status(session, run, st)
+    session.save()
+    t = run.event
+    return (f"tower event {t.content_id} (group {t.event_group_id}): tier I cleared (chest claimed), tier II on floor 3 "
+            f"(heroes {heroes}: the first defeated, the second at 40%)")
+
+
 def scenario_tower_auto_complete(session: Session, now: int, tower: str) -> str:
     """Quick-entry scenario (scenarios.py): a tower whose AUTO COMPLETE the app offers, in the state players
     reported it doing nothing. `event`: tier I of the tower event running now cleared in this run (on its last
@@ -2064,20 +2114,10 @@ def scenario_tower_auto_complete(session: Session, now: int, tower: str) -> str:
         _save_tower_status(session, run, st)
         session.save()
         return f"Towers of Endurance tower I: restarted today, on floor 2 of the 3 reached; VIP until {player.vip_expire_timestamp}"
-    cat = cat_of(session)
-    t = next(iter(served(cat, now).tower_events), None)
-    if t is None:
-        when = datetime.fromtimestamp(now, zone(CALENDAR_TZ)).isoformat()
-        raise ValueError(f"no tower event runs at game time {when}")
-    sync_tower_window(session, cat, t)
-    run = _event_run(cat, t)
+    run = _scenario_tower_event(session, now)
     m = run.tower.maps[0]
-    st = _fresh_tower_status(gd, m)
-    for s in st.unit_states:
-        s.Clear()
-    st.current_node = st.highest_node_reached = len(m.nodes)
-    st.times_completed = 1
-    _save_tower_status(session, run, st)
+    _scenario_tier_cleared(session, run, m)
+    t = run.event
     cost_id, cost = int(m.auto_complete_cost_id), int(m.auto_complete_cost_count)
     if energy.is_energy(gd, cost_id):
         energy.settle(gd, player, cost_id, now)
@@ -2124,6 +2164,8 @@ async def get_event_milestone_contributions(
 #   local midnight after a restart; 0 for a map never restarted);
 # - VIP auto win: after a restart, collect the loot of every node from the current one up to the furthest node
 #   ever reached, as if won; the map then waits for the next restart. Counts those nodes for the daily quest.
+# Tower events only: a restart resets every map of the event's run at once (the game's own warning says restarting
+# resets every tier of the event), any time; completions, furthest node and claimed chests stay (restart_tower).
 
 STANDARD_TOWER_ID = 1368886641235536
 # The floors' enemy waves (content/towers/endurance.json "floors"): the tower definition
@@ -2417,21 +2459,38 @@ def _playable_tower_map(session: Session, tid: pb.TowerIdentifier, now: int) -> 
     return run, run.map(tid.map_id)
 
 
-def restart_tower(session: Session, tid: pb.TowerIdentifier, now: int) -> None:
-    """Restart a map (refresh_tower): back to node 0 with fresh enemies and heroes; completion count, furthest node
-    and the claimed chest are kept. The standard tower allows one restart per player-local day."""
-    run = tower_run(session, tid.tower_id, now)
-    m = run.map(tid.map_id)
-    old = load_tower_status(session, run, tid.map_id)
-    if run.standard and now < old.refresh_timestamp:
-        raise RpcError(pb.BAD_REQUEST, "tower restart is only available once per day")
-    st = _fresh_tower_status(session.game.gamedata, m)
+def _restarted_status(gd: Gamedata, m: pb.TowerMap, old: pb.TowerStatus) -> pb.TowerStatus:
+    """`old` restarted: node 0, its fresh enemies, no heroes (health and defeats cleared), no auto win used. Kept:
+    times_completed (AUTO COMPLETE stays enabled, exchange slots stay unlocked), highest_node_reached (first-time
+    loot is paid only past it while the map was never completed) and claimed_progression_loot (the chest once).
+    refresh_timestamp is the caller's (the standard tower's once-a-day limit)."""
+    st = _fresh_tower_status(gd, m)
     st.times_completed = old.times_completed
     st.highest_node_reached = old.highest_node_reached
     st.claimed_progression_loot = old.claimed_progression_loot
-    if run.standard:
-        st.refresh_timestamp = day_end(now)
-    _save_tower_status(session, run, st)
+    return st
+
+
+def restart_tower(session: Session, tid: pb.TowerIdentifier, now: int) -> None:
+    """Restart (refresh_tower). Towers of Endurance: the one map, once per player-local day. Tower event: EVERY map
+    of the event's run, any number of times. The game's own warning says restarting resets progress for every tier
+    of the event and keeps first-time rewards; after a restart the app forgets its status of every tier of that
+    tower and reads them all back (get_scheduled_events). A tower battle in flight on a restarted map is dropped."""
+    run = tower_run(session, tid.tower_id, now)
+    named = run.map(tid.map_id)  # NOT_FOUND for a map the tower does not have
+    maps = [named] if run.standard else list(run.tower.maps)
+    old = {m.id.map_id: load_tower_status(session, run, m.id.map_id) for m in maps}
+    if run.standard and now < old[tid.map_id].refresh_timestamp:
+        raise RpcError(pb.BAD_REQUEST, "tower restart is only available once per day")
+    for m in maps:
+        st = _restarted_status(session.game.gamedata, m, old[m.id.map_id])
+        if run.standard:
+            st.refresh_timestamp = day_end(now)
+        _save_tower_status(session, run, st)
+    pending = _PENDING.get(session.game, session.public_id)
+    if pending is not None and pending.kind == "tower" and pending.tower[0] == run.tower_id and pending.tower[1] in old:
+        _PENDING.pop(session.game, session.public_id)
+    _expire_tower_caches(session)
 
 
 def _spend(gd: Gamedata, player: pb.Player, cost_id: int, cost: int, now: int) -> None:

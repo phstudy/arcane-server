@@ -513,6 +513,17 @@ def _tower_auto_complete(game: Game, public_id: str, p: dict[str, Any]) -> str:
         raise ScenarioError(str(e)) from None
 
 
+def _tower_restart(game: Game, public_id: str, p: dict[str, Any]) -> str:
+    from arcane_server.handlers import events
+
+    player = _player(game, public_id, "TOWER")
+    session = SimpleNamespace(game=game, public_id=public_id, player=player, save=lambda: game.save(public_id))
+    try:
+        return events.scenario_tower_restart(session, events._now())
+    except ValueError as e:
+        raise ScenarioError(str(e)) from None
+
+
 def _parse_pack_kind(v: str) -> str:
     if v not in ("pvp", "social"):
         raise ValueError("pvp (the Arena Pack) or social (the Friendly Brawls reward)")
@@ -722,6 +733,15 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in (
         "COMPLETE, OK: the rewards popup, the tier / tower on its furthest floor",
         _tower_auto_complete,
         {"tower": Param("event | endurance; default event", _parse_tower_kind, lambda _p: "event")}),
+    Scenario(
+        "tower-restart",
+        "the tower event running now with tier I cleared in this run (its chest claimed) and tier II climbed to "
+        "floor 3 (a hero defeated there, one damaged): the state right before restarting tier I; the account at "
+        "the towers' level",
+        "Home > Events > the tower event > tier I: RESTART, the warning's RESTART (every tier resets): the tiers 0 / "
+        "N, tier II locked again; tier I on floor 1 with AUTO COMPLETE still lit, which opens tier II on floor 1",
+        _tower_restart,
+        {}),
     Scenario(
         "special-offer-sold-out",
         "a rotating special offer on sale now bought up to its limit (the account past the tutorial)",
