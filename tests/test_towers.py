@@ -255,7 +255,7 @@ async def test_personal_milestones(client, game, tower, spec, active):
     res = await client.call("get_event_milestone_rewards", pb.GetEventMilestoneRewardsRequest(
         reward_table_id=tower.milestones), pb.GetEventMilestoneRewardsResponse)
     table = res.reward_table
-    assert table.milestone_point_item_id == MILESTONE_POINTS and not table.club_rewards
+    assert table.milestone_point_item_id == MILESTONE_POINTS and len(table.club_rewards) == 20  # club: test_tower_club.py
     assert [r.required_value for r in table.personal_rewards] == [m["points"] for m in spec["milestones"]]
     k = next(i for i, m in enumerate(spec["milestones"]) if [x["id"] for x in m["rewards"]] == [tower.token])
     assert table.personal_rewards[k].background_image.startswith("store_char_2x_")

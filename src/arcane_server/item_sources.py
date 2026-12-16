@@ -284,7 +284,7 @@ def events_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
 
 def tower_events_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
     """Tower events while they run: each floor's loot and each map's progression rewards once a run, the milestone
-    rewards once a run, and the tower exchange (restocked during the run)."""
+    rewards (personal and club) once a run, and the tower exchange (restocked during the run)."""
     from arcane_server.handlers import events
 
     cat = events.catalog(game)
@@ -306,6 +306,8 @@ def tower_events_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
             if (table := cat.milestones.get(t.milestone_reward_table_id)) is not None:
                 for r in table.personal_rewards:
                     yield from _ranges("tower_events", r.items, begin, end, 1, tuple(all_rows), "milestone")
+                for r in table.club_rewards:
+                    yield from _ranges("tower_events", r.items, begin, end, 1, tuple(all_rows), "club milestone")
             if (ex := cat.exchanges.get(t.shipment_def_id)) is not None:
                 yield from _shipment(game, "tower_events", ex, begin, end)
 
@@ -849,6 +851,7 @@ MODULES: dict[str, tuple[str, ...]] = {
     "stamps": ("stamps",),
     "raids": ("raids",),
     "raid_milestones": ("raids",),
+    "tower_club": ("tower_events",),
     "club_dungeon": ("club_dungeon",),
     "expeditions": ("expeditions",),
     "club_war": ("club_war",),

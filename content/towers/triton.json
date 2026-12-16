@@ -1728,6 +1728,208 @@
    ]
   }
  ],
+ "club_milestones": [
+  {
+   "points": 24600,
+   "background_image": "store_coins_2x_m/coins_2x_m",
+   "rewards": [
+    {
+     "id": 13,
+     "count": 5000
+    }
+   ]
+  },
+  {
+   "points": 49200,
+   "background_image": "store_potions_2x_m/potions_2x_m",
+   "rewards": [
+    {
+     "id": 26,
+     "count": 2500
+    }
+   ]
+  },
+  {
+   "points": 73800,
+   "background_image": "store_char_2x_king_triton/char_2x_king_triton",
+   "rewards": [
+    {
+     "id": 8411592585918351,
+     "count": 2
+    }
+   ]
+  },
+  {
+   "points": 123000,
+   "background_image": "store_coins_2x_ultimate/coins_2x_ultimate",
+   "rewards": [
+    {
+     "id": 6463010382463932,
+     "count": 25
+    }
+   ]
+  },
+  {
+   "points": 172200,
+   "background_image": "store_coins_2x_m/coins_2x_m",
+   "rewards": [
+    {
+     "id": 13,
+     "count": 10000
+    }
+   ]
+  },
+  {
+   "points": 221400,
+   "background_image": "store_coins_2x_club/coins_2x_club",
+   "rewards": [
+    {
+     "id": 3058145459290044,
+     "count": 2000
+    }
+   ]
+  },
+  {
+   "points": 270600,
+   "background_image": "store_gems_2x_m/gems_2x_m",
+   "rewards": [
+    {
+     "id": 31,
+     "count": 50
+    }
+   ]
+  },
+  {
+   "points": 319800,
+   "background_image": "store_coins_2x_m/coins_2x_m",
+   "rewards": [
+    {
+     "id": 13,
+     "count": 10000
+    }
+   ]
+  },
+  {
+   "points": 369000,
+   "background_image": "store_coins_2x_ultimate/coins_2x_ultimate",
+   "rewards": [
+    {
+     "id": 6463010382463932,
+     "count": 25
+    }
+   ]
+  },
+  {
+   "points": 430500,
+   "background_image": "store_char_2x_king_triton/char_2x_king_triton",
+   "rewards": [
+    {
+     "id": 8411592585918351,
+     "count": 2
+    }
+   ]
+  },
+  {
+   "points": 504300,
+   "background_image": "store_pouch_2x_ability_s_b/pouch_2x_ability_s_b",
+   "rewards": [
+    {
+     "id": 3883066061505188,
+     "count": 5
+    }
+   ]
+  },
+  {
+   "points": 578100,
+   "background_image": "store_coins_2x_club/coins_2x_club",
+   "rewards": [
+    {
+     "id": 3058145459290044,
+     "count": 4000
+    }
+   ]
+  },
+  {
+   "points": 651900,
+   "background_image": "store_char_2x_king_triton/char_2x_king_triton",
+   "rewards": [
+    {
+     "id": 8411592585918351,
+     "count": 2
+    }
+   ]
+  },
+  {
+   "points": 725700,
+   "background_image": "store_coins_2x_ultimate/coins_2x_ultimate",
+   "rewards": [
+    {
+     "id": 6463010382463932,
+     "count": 50
+    }
+   ]
+  },
+  {
+   "points": 799500,
+   "background_image": "store_gems_2x_m/gems_2x_m",
+   "rewards": [
+    {
+     "id": 31,
+     "count": 50
+    }
+   ]
+  },
+  {
+   "points": 922500,
+   "background_image": "store_char_2x_king_triton/char_2x_king_triton",
+   "rewards": [
+    {
+     "id": 8411592585918351,
+     "count": 3
+    }
+   ]
+  },
+  {
+   "points": 1045500,
+   "background_image": "store_pouch_2x_ability_s_b/pouch_2x_ability_s_b",
+   "rewards": [
+    {
+     "id": 3883066061505188,
+     "count": 10
+    }
+   ]
+  },
+  {
+   "points": 1168500,
+   "background_image": "store_coins_2x_club/coins_2x_club",
+   "rewards": [
+    {
+     "id": 3058145459290044,
+     "count": 4000
+    }
+   ]
+  },
+  {
+   "points": 1291500,
+   "background_image": "store_pouch_2x_ability_gamma/pouch_2x_ability_gamma",
+   "rewards": [
+    {
+     "id": 6221535176831871,
+     "count": 5
+    }
+   ]
+  },
+  {
+   "points": 1414500,
+   "background_image": "store_char_2x_king_triton/char_2x_king_triton",
+   "rewards": [
+    {
+     "id": 8411592585918351,
+     "count": 4
+    }
+   ]
+  }
+ ],
  "tower_event": {
   "contentId": "7712109999548389",
   "eventGroupId": "3641853082371457",

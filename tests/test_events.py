@@ -631,7 +631,7 @@ async def test_tower_event_battles_milestones_and_replays(client, game, rapunzel
     # milestones: 5 wins + 2 replays = 1400 points -> reward 0 (1650) not yet; give the rest
     table = await client.call("get_event_milestone_rewards", pb.GetEventMilestoneRewardsRequest(
         reward_table_id=RAPUNZEL_MILESTONES), pb.GetEventMilestoneRewardsResponse)
-    assert len(table.reward_table.personal_rewards) == 20 and not table.reward_table.club_rewards
+    assert len(table.reward_table.personal_rewards) == 20 and len(table.reward_table.club_rewards) == 20  # club: test_tower_club.py
     assert not any(r.claimed for r in table.reward_table.personal_rewards)
     early = await client.call_raw("claim_event_milestone_reward", pb.ClaimEventMilestoneRewardRequest(
         reward_table_id=RAPUNZEL_MILESTONES, reward_id=0))

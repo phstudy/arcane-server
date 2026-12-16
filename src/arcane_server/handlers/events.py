@@ -5,10 +5,10 @@ standard Towers of Endurance battles, which share the tower-event engine (ATower
 Content. Event definitions are server-side data that the client never had in gamedata, so they come from server content
 (content/events/catalog.json, content/towers/<name>.json "tower_event" / "tower" / "milestone_table"); tower events
 whose definition was never known (Stitch, Gargoyles, Hunchback, King Triton) are rebuilt in
-content/towers/<name>.json (floors, exchange, personal milestones; Stitch's TowerEvent is known, the other three's
-TowerEvent / EventGroup are hand-written). Story events whose definition was never known (The Path of Peril, ...) are
-rebuilt in content/events/<name>.json (`_content_events`: group and event headers shaped like the catalog's, tiers and
-the player event statuses in the content). Catalog events whose tiers have no loot (Into the Unknown)
+content/towers/<name>.json (floors, exchange, personal and club milestones; Stitch's TowerEvent is known, the other
+three's TowerEvent / EventGroup are hand-written). Story events whose definition was never known (The Path of Peril,
+...) are rebuilt in content/events/<name>.json (`_content_events`: group and event headers shaped like the
+catalog's, tiers and the player event statuses in the content). Catalog events whose tiers have no loot (Into the Unknown)
 carry it in the catalog, as do the items decided to be added to catalog tiers (first-clear tokens and trophies). A
 catalog event, event group or tower event is served only if everything it references exists in the content the client
 gets: every image/scene's asset bundle is in the client's bundle list, and every battle restriction, item and enemy unit
@@ -64,7 +64,7 @@ from arcane_server import content_data, clock, energy, live_content, remote_pve,
 from arcane_server.battle_restrictions import restriction_problem
 from arcane_server.clock import current_timezone, day_end, zone
 from arcane_server.gamedata import Gamedata
-from arcane_server.handlers import club_quests, leaderboards, passport, raid_milestones
+from arcane_server.handlers import club_quests, leaderboards, passport, raid_milestones, tower_club
 from arcane_server.handlers.campaign import Delta, grant_rewards, roll_loot
 from arcane_server.inventory import consume_item, item_count
 from arcane_server.pending_battles import PendingBattles
@@ -96,8 +96,9 @@ LEADER_SLOT = bb.LEADER_SLOT
 # tiers without loot carry the loot decided for them).
 # content/towers/<name>.json (content_data.TOWERS): each tower event's TowerEvent ("tower_event"); a tower whose
 # definition, exchange and milestone table were never known has them reconstructed in its content ("maps",
-# "exchange", "milestones", see _content_tower), one whose EventGroup was never known has it hand-written
-# ("event_group"); the Rapunzel tower's content has its definition ("tower") and milestone table ("milestone_table").
+# "exchange", "milestones", "club_milestones", see _content_tower), one whose EventGroup was never known has it
+# hand-written ("event_group"); the Rapunzel tower's content has its definition ("tower") and milestone table
+# ("milestone_table").
 # Story events whose definition was never known: content/events/<name>.json (see _content_events).
 
 # --- daily events ---------------------------------------------------------------------------------------------
@@ -678,6 +679,9 @@ def _content_tower(gd: Gamedata, spec: dict, te: pb.TowerEvent) -> tuple[pb.Towe
     for i, ms in enumerate(spec["milestones"]):
         table.personal_rewards.add(id=i, required_value=ms["points"], background_image=ms["background_image"],
                                    items=_loot(ms["rewards"])[1])
+    for i, ms in enumerate(spec.get("club_milestones", ())):
+        table.club_rewards.add(id=i, required_value=ms["points"], background_image=ms["background_image"],
+                               items=_loot(ms["rewards"])[1])
 
     return tower, table
 
@@ -903,7 +907,7 @@ def _build_catalog(gd: Gamedata, bundles: set[str], loc: dict[str, str]) -> Cata
             if problem := chk.assets(env):
                 raise RuntimeError(f"content/towers/{name}.json battle_environment {env}: {problem}")
             cat.tower_battle_envs[tower.def_id] = env
-        for r in table.personal_rewards:
+        for r in (*table.personal_rewards, *table.club_rewards):
             if chk.assets(r.background_image):
                 r.background_image = ""
         cat.milestones[table.id] = table
@@ -912,8 +916,7 @@ def _build_catalog(gd: Gamedata, bundles: set[str], loc: dict[str, str]) -> Cata
             continue
         t = content_data.parse(ms["table"], pb.EventMilestoneRewardTable)
         t.id = int(ms["id"])
-        del t.club_rewards[:]  # no club points on a solo server
-        for r in t.personal_rewards:
+        for r in (*t.personal_rewards, *t.club_rewards):
             r.claimed = False
             if chk.assets(r.background_image):
                 r.background_image = ""
@@ -1639,12 +1642,15 @@ def resolve_expired_milestones(session: Session, cat: Catalog, s: Served, now: i
         due = [r for r in table.personal_rewards if r.id not in claimed and r.required_value <= points]
         if points:
             consume_item(player, table.milestone_point_item_id, points)
-        if not due:
+        ended = pb.TowerEvent(content_id=t.content_id, begin_timestamp=run[0])  # the run (its begin = its key)
+        club_due = tower_club.resolve_due(session.game, player.id, table, ended)
+        if not due and not club_due:
             continue
         delta = Delta()
-        for r in due:
+        for r in due + club_due:
             grant_rewards(gd, player, roll_loot(gd, list(r.items), random.Random(), True), delta, now)
-        _store(session, f"ms:{table.id}", run[0], json.dumps(sorted(claimed | {r.id for r in due})).encode())
+        if due:
+            _store(session, f"ms:{table.id}", run[0], json.dumps(sorted(claimed | {r.id for r in due})).encode())
         out.table_ids.append(table.id)
         out.rewards.append(delta.to_proto())
         out.analytics_tag.append(f"tower:{t.content_id}")
@@ -1967,6 +1973,7 @@ def milestone_status(session: Session, cat: Catalog, table_id: int, t: pb.TowerE
                                        expiration_timestamp=t.end_timestamp)
     for r in table.personal_rewards:
         st.personal_rewards.add(id=r.id, required_value=r.required_value, claimed=r.id in claimed)
+    tower_club.fill_status(session.game, session.player.id, table, t, _now(), st)
     return st
 
 
@@ -1998,7 +2005,9 @@ async def get_event_milestone_rewards(
     claimed = _claimed(session, req.reward_table_id, t)
     for r in table.personal_rewards:
         r.claimed = r.id in claimed
-    return pb.GetEventMilestoneRewardsResponse(reward_table=table)
+    res = pb.GetEventMilestoneRewardsResponse(reward_table=table)
+    tower_club.fill_table(session.game, session.player.id, t, _now(), table, res)
+    return res
 
 
 @rpc("claim_event_milestone_reward", pb.ClaimEventMilestoneRewardRequest)
@@ -2015,17 +2024,22 @@ async def claim_event_milestone_reward(
         return expeditions.claim(session, req.reward_table_id, req.reward_id)
     gd, player, now = session.game.gamedata, session.player, _now()
     cat = cat_of(session)
-    if req.is_club_reward:
-        raise RpcError(pb.BAD_REQUEST, "no club milestone rewards on a solo server")
     from arcane_server.handlers import summoner_showdown  # its milestone tables (own area)
 
-    if summoner_showdown.owns_milestone_table(session.game, req.reward_table_id, now):
+    if not req.is_club_reward and summoner_showdown.owns_milestone_table(session.game, req.reward_table_id, now):
         return summoner_showdown.claim_milestone(session, req.reward_table_id, req.reward_id, now)
     t = _tower_for_table(cat, req.reward_table_id, now)
     if t is None:
         raise RpcError(pb.NOT_FOUND, f"milestone table {req.reward_table_id} is not active")
     sync_tower_window(session, cat, t)
     table = cat.milestones[req.reward_table_id]
+    if req.is_club_reward:  # a tower event's club milestone (tower_club)
+        reward = tower_club.claimable(session.game, player.id, table, t, req.reward_id, now)
+        delta = Delta()
+        grant_rewards(gd, player, roll_loot(gd, list(reward.items), random.Random(), True), delta, now)
+        tower_club.mark_claimed(session.game, player.id, t, {reward.id})
+        session.save()
+        return pb.ClaimEventMilestoneRewardResponse(inventory_delta=delta.to_proto())
     reward = next((r for r in table.personal_rewards if r.id == req.reward_id), None)
     if reward is None:
         raise RpcError(pb.NOT_FOUND, f"milestone reward {req.reward_id}")
@@ -2143,7 +2157,11 @@ async def get_event_milestone_contributions(
 
     if expeditions.owns_table(session.game, req.reward_table_id, _now()):
         return expeditions.contributions(session)
-    return pb.GetEventMilestoneContributionsResponse()  # club contributions: no club members on a solo server
+    t = _tower_for_table(cat_of(session), req.reward_table_id, _now())
+    if t is None:
+        return pb.GetEventMilestoneContributionsResponse()
+    return pb.GetEventMilestoneContributionsResponse(
+        club_members=tower_club.club_member_rows(session.game, session.player.id, t, _now()))
 
 
 # --- towers: Towers of Endurance and tower events ---------------------------------------------------------------
@@ -2459,6 +2477,13 @@ def _playable_tower_map(session: Session, tid: pb.TowerIdentifier, now: int) -> 
     return run, run.map(tid.map_id)
 
 
+def _credit_club(session: Session, run: TowerRun, delta: Delta) -> None:
+    """The Event Tower XP a tower event battle just granted counts for the player's club too (tower_club.credit)."""
+    table = cat_of(session).milestones.get(run.event.milestone_reward_table_id) if run.event is not None else None
+    if table is not None:
+        tower_club.credit(session.game, session.player.id, run.event, delta.items.get(table.milestone_point_item_id, 0))
+
+
 def _restarted_status(gd: Gamedata, m: pb.TowerMap, old: pb.TowerStatus) -> pb.TowerStatus:
     """`old` restarted: node 0, its fresh enemies, no heroes (health and defeats cleared), no auto win used. Kept:
     times_completed (AUTO COMPLETE stays enabled, exchange slots stay unlocked), highest_node_reached (first-time
@@ -2654,6 +2679,7 @@ def _tower_battle_end(session: Session, req: Any) -> pb.InventoryDelta:
         delta = Delta()
         loot = roll_loot(gd, list(m.nodes[node_index].battle_data.possible_reward_ranges), random.Random(), first_time)
         grant_rewards(gd, player, loot, delta, now)
+        _credit_club(session, run, delta)
         out = delta.to_proto()
     out.MergeFrom(lc_delta)
     _save_tower_status(session, run, st)
@@ -2768,6 +2794,7 @@ async def instant_battle_tower_event(
         items += roll_loot(gd, list(node.possible_reward_ranges), rng, False)
     delta = Delta()
     grant_rewards(gd, player, items, delta, now)
+    _credit_club(session, run, delta)
     if cost_id and cost:
         delta.add(cost_id, -cost)
     club_quests.record(session, "defeat", len(_enemy_states(gd, m, node_index)) * n)
@@ -2796,6 +2823,7 @@ async def tower_event_auto_win(session: Session, req: pb.TowerEventAutoWinReques
     rng = random.Random()
     for node in m.nodes:
         grant_rewards(gd, player, roll_loot(gd, list(node.battle_data.possible_reward_ranges), rng, False), delta, now)
+    _credit_club(session, run, delta)
     delta.add(int(m.auto_complete_cost_id), -int(m.auto_complete_cost_count))
     del st.unit_states[:]
     st.current_node = len(m.nodes)

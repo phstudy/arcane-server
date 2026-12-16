@@ -71,6 +71,13 @@ def _tower_milestones(game):
             yield f"tower event {t.content_id}", f"milestone table {t.milestone_reward_table_id} missing"
 
 
+def _tower_club_milestones(game):
+    cat = _cat(game)
+    for t in cat.tower_events.values():
+        if (table := cat.milestones.get(t.milestone_reward_table_id)) is not None and not table.club_rewards:
+            yield f"tower event {t.content_id}", f"milestone table {table.id} has no club milestones"
+
+
 def _tower_floors(game):
     cat = _cat(game)
     for t in cat.tower_events.values():
@@ -300,6 +307,7 @@ def _named_exchanges(game):
 PARTS: tuple[Part, ...] = (
     Part("event tower", "exchange", "TowerEvent.shipment_def_id: the tower's exchange tab", _tower_exchange),
     Part("event tower", "milestones", "TowerEvent.milestone_reward_table_id: the milestone popup", _tower_milestones),
+    Part("event tower", "club milestones", "the milestone popup's CLUB tab", _tower_club_milestones),
     Part("event tower", "floors", "tower map nodes: enemy preview, rewards, battle", _tower_floors),
     Part("event tower", "tier chests", "TowerMap.progression_rewards: the chest after the last floor", _tower_chests),
     Part("event tower", "mail", "inbox: coming soon / started", _group_mail("tower")),

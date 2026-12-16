@@ -1816,6 +1816,208 @@
    ]
   }
  ],
+ "club_milestones": [
+  {
+   "points": 24730,
+   "background_image": "store_coins_2x_m/coins_2x_m",
+   "rewards": [
+    {
+     "id": 13,
+     "count": 5000
+    }
+   ]
+  },
+  {
+   "points": 49460,
+   "background_image": "store_potions_2x_m/potions_2x_m",
+   "rewards": [
+    {
+     "id": 26,
+     "count": 2500
+    }
+   ]
+  },
+  {
+   "points": 74190,
+   "background_image": "store_char_2x_frollo/char_2x_frollo",
+   "rewards": [
+    {
+     "id": 4039394079051214,
+     "count": 2
+    }
+   ]
+  },
+  {
+   "points": 123650,
+   "background_image": "store_coins_2x_ultimate/coins_2x_ultimate",
+   "rewards": [
+    {
+     "id": 6463010382463932,
+     "count": 25
+    }
+   ]
+  },
+  {
+   "points": 173110,
+   "background_image": "store_coins_2x_m/coins_2x_m",
+   "rewards": [
+    {
+     "id": 13,
+     "count": 10000
+    }
+   ]
+  },
+  {
+   "points": 222570,
+   "background_image": "store_coins_2x_club/coins_2x_club",
+   "rewards": [
+    {
+     "id": 3058145459290044,
+     "count": 2000
+    }
+   ]
+  },
+  {
+   "points": 272030,
+   "background_image": "store_char_2x_frollo/char_2x_frollo",
+   "rewards": [
+    {
+     "id": 4039394079051214,
+     "count": 2
+    }
+   ]
+  },
+  {
+   "points": 321490,
+   "background_image": "store_coins_2x_m/coins_2x_m",
+   "rewards": [
+    {
+     "id": 13,
+     "count": 10000
+    }
+   ]
+  },
+  {
+   "points": 370950,
+   "background_image": "store_coins_2x_ultimate/coins_2x_ultimate",
+   "rewards": [
+    {
+     "id": 6463010382463932,
+     "count": 25
+    }
+   ]
+  },
+  {
+   "points": 432780,
+   "background_image": "store_char_2x_frollo/char_2x_frollo",
+   "rewards": [
+    {
+     "id": 4039394079051214,
+     "count": 2
+    }
+   ]
+  },
+  {
+   "points": 506970,
+   "background_image": "store_pouch_2x_ability_s_b/pouch_2x_ability_s_b",
+   "rewards": [
+    {
+     "id": 3883066061505188,
+     "count": 5
+    }
+   ]
+  },
+  {
+   "points": 581160,
+   "background_image": "store_coins_2x_club/coins_2x_club",
+   "rewards": [
+    {
+     "id": 3058145459290044,
+     "count": 4000
+    }
+   ]
+  },
+  {
+   "points": 655350,
+   "background_image": "store_char_2x_frollo/char_2x_frollo",
+   "rewards": [
+    {
+     "id": 4039394079051214,
+     "count": 2
+    }
+   ]
+  },
+  {
+   "points": 729540,
+   "background_image": "store_coins_2x_ultimate/coins_2x_ultimate",
+   "rewards": [
+    {
+     "id": 6463010382463932,
+     "count": 50
+    }
+   ]
+  },
+  {
+   "points": 803730,
+   "background_image": "store_gems_2x_m/gems_2x_m",
+   "rewards": [
+    {
+     "id": 31,
+     "count": 50
+    }
+   ]
+  },
+  {
+   "points": 927380,
+   "background_image": "store_char_2x_frollo/char_2x_frollo",
+   "rewards": [
+    {
+     "id": 4039394079051214,
+     "count": 3
+    }
+   ]
+  },
+  {
+   "points": 1051030,
+   "background_image": "store_pouch_2x_ability_s_b/pouch_2x_ability_s_b",
+   "rewards": [
+    {
+     "id": 3883066061505188,
+     "count": 10
+    }
+   ]
+  },
+  {
+   "points": 1174680,
+   "background_image": "store_coins_2x_club/coins_2x_club",
+   "rewards": [
+    {
+     "id": 3058145459290044,
+     "count": 4000
+    }
+   ]
+  },
+  {
+   "points": 1298330,
+   "background_image": "store_pouch_2x_ability_gamma/pouch_2x_ability_gamma",
+   "rewards": [
+    {
+     "id": 6221535176831871,
+     "count": 5
+    }
+   ]
+  },
+  {
+   "points": 1421980,
+   "background_image": "store_char_2x_frollo/char_2x_frollo",
+   "rewards": [
+    {
+     "id": 4039394079051214,
+     "count": 4
+    }
+   ]
+  }
+ ],
  "tower_event": {
   "contentId": "2950045293063645",
   "eventGroupId": "5188672630864482",
