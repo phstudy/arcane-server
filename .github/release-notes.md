@@ -1,10 +1,15 @@
-## What's new in 0.16.4
+## What's new in 0.16.5
 
-- Tower events: RESTART now resets every tier of the event, as the game's warning says. First-time rewards, chests
-  and completions are kept, so AUTO COMPLETE stays available.
+- Club Expeditions: a full clear now reaches every club milestone on every tier. Your clubmates finish the lower
+  floors on their own once the newest floor is done. Kida rewards follow the original's pace: about 16 per expedition
+  at the top tier.
+- Raids: your clubmates now count toward the raid milestones and clear raids at an active club's pace, so the top raid
+  milestones are reachable.
+- Club quests: a full club can reach every tier.
+- Tower events: club milestones are back, fed by your clubmates.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.16.4.
+opens. Hosts: update to 0.16.5.
 
 ## Arcane Play: download and play
 
