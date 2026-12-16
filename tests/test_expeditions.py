@@ -291,7 +291,7 @@ async def test_club_milestones_on_the_club_total_claimed_by_each_member(member, 
     member once (claim_event_milestone_reward), the status carries club_points / club_rewards."""
     game = _game(server)
     await _start(member, 8)
-    table = ex.club_milestones(8)
+    table = ex.club_milestones(game, 8)
     assert [(n, it) for n, it, _ in table[:3]] == [(5000, [(ex.GOLD, 50000)]), (10000, [(ex.GRAND_COIN, 5500)]),
                                                    (15000, [(ex.CLUB_COIN, 9500)])]  # tier 9, measured on the device
     st = _state(server)
@@ -320,10 +320,10 @@ async def test_club_milestones_on_the_club_total_claimed_by_each_member(member, 
     st = _state(server)
     ex.player_state(st, USER_ID)["xp"] = 0
     _put_state(server, st)
-    if ex.club_xp(game, _club(server), _state(server), ex._now()) < table[-1][0]:
-        far = await member.call_raw("claim_event_milestone_reward", pb.ClaimEventMilestoneRewardRequest(
-            reward_table_id=tid, reward_id=len(table) - 1, is_club_reward=True))
-        assert far.response_code != pb.OK  # not reached
+    assert ex.club_xp(game, _club(server), _state(server), ex._now()) < table[-1][0]
+    far = await member.call_raw("claim_event_milestone_reward", pb.ClaimEventMilestoneRewardRequest(
+        reward_table_id=tid, reward_id=len(table) - 1, is_club_reward=True))
+    assert far.response_code != pb.OK  # not reached
     lb = await member.call("get_expedition_leaderboard", pb.GetExpeditionLeaderboardRequest(), pb.GetExpeditionLeaderboardResponse)
     assert len(lb.leaderboard) > 1
 
@@ -415,6 +415,52 @@ def test_chest_titles_name_the_floor_not_the_difficulty(difficulty):
         assert _chest_title(boss) == ("EXPEDITION_FLOOR_COMPLETE_CHEST_TITLE", floor + 1)
         assert _chest_title(room)[0] == "EXPEDITION_CHEST_REWARD"
         assert boss.tier_index == room.tier_index == floor
+
+
+def _loss_free_full_clear(game, difficulty: int) -> int:
+    """The least XP of clearing every room of the board without a loss, counted from the board here: 3 won battles
+    per battle room, one battle per boss (the hit and the kill), every beacon chamber filled to its target with each
+    deployment's XP rounded down (at most one XP lost per character placed)."""
+    rate = float(game.gamedata.single("constants")["expeditionPointsPerDeployPower"])
+    xp = 0
+    for f in range(ex.NUM_FLOORS):
+        for r in ex.floor_board(f).rooms:
+            if r.type == ex.BATTLE:
+                xp += 3 * 100
+            elif r.type == ex.BOSS:
+                xp += 100 + 25
+            elif r.type == ex.DEPLOY:
+                xp += max(0, int(ex.deploy_target(game, difficulty, f) * rate) - ex.DEPLOY_MAX_UNITS)
+    return xp
+
+
+@pytest.mark.parametrize("difficulty", range(len(ex.TIERS)))
+def test_a_full_clear_reaches_every_club_milestone(server, difficulty):
+    """Every tier: the club milestones rise, the 5,000 / 10,000 / 15,000 measured on the device at tier 9 come first, and a club that
+    clears the whole board without losing earns the last one (the original's intent: 2022-02-12 lowered the tier 6-8
+    thresholds so clubs could reach them, 2022-03-08 fixed the layouts "that prevented 100% completion")."""
+    game = _game(server)
+    needs = [n for n, _, _ in ex.club_milestones(game, difficulty)]
+    assert needs[:3] == [5000, 10000, 15000]
+    assert all(a < b for a, b in zip(needs, needs[1:])), needs
+    assert needs[-1] <= _loss_free_full_clear(game, difficulty) == ex.full_clear_xp(game, difficulty)
+    assert needs[-1] >= 0.9 * _loss_free_full_clear(game, difficulty)  # the last milestone takes (nearly) the whole board
+    assert ex.milestone_problems(game) == []
+
+
+def test_kida_per_expedition_as_the_official_cap(server):
+    """Kida tokens of one expedition, club milestones and chests together: about 16 at tier 9 (2022-03-08: everyone
+    capped at 114 after about seven weekly expeditions, chests included), fewer on lower tiers."""
+    game = _game(server)
+
+    def kida(d: int) -> int:
+        chests = sum(n for f in range(ex.NUM_FLOORS) for i, n in ex.floor_rewards(d, f) + ex.chest_rewards(d, f)
+                     if i == ex.KIDA_TOKEN)
+        return chests + sum(n for _, items, _ in ex.club_milestones(game, d) for i, n in items if i == ex.KIDA_TOKEN)
+
+    per_tier = [kida(d) for d in range(len(ex.TIERS))]
+    assert per_tier[-1] == 16 and 114 / 7 - 1 <= per_tier[-1] <= 114 / 7 + 1, per_tier
+    assert all(a <= b for a, b in zip(per_tier, per_tier[1:])) and per_tier[0] > 0, per_tier
 
 
 def test_chest_tables_are_consistent(server):

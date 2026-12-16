@@ -13,6 +13,7 @@ from synthetic_archive import synthetic_archive  # noqa: F401  (fixture)
 from test_expeditions import USER_ID, _battle, _club, _energy, _game, _put_state, _start, _state, member  # noqa: F401
 
 from arcane_server.handlers import expeditions as ex
+from arcane_server.inventory import item_count
 from arcane_server.proto import serverproto_pb2 as pb
 
 pytestmark = pytest.mark.usefixtures("synthetic_archive")
@@ -215,3 +216,94 @@ async def test_the_members_scenario_replays_instead_of_piling_up(member, server)
     first = ex.scenario_members_progress(game, _club(server), player, 4, 0, 6, ex._now())
     again = ex.scenario_members_progress(game, _club(server), player, 4, 0, 6, ex._now())
     assert first == again > 0
+
+
+async def test_once_the_newest_floor_is_done_the_members_go_back_to_lower_floors(member, server):  # noqa: F811
+    """Without marks the members finish the newest floor, then the rooms the lower floors still have open (newest
+    floor first), so a club whose leader marks nothing still clears the whole board."""
+    game = _game(server)
+    await _start(member, 0)
+    st = _state(server)
+    ex._clear_floor(st, 1)  # floor 2 cleared, floor 1 untouched apart from its boss (the way down to floor 2)
+    _complete(st, 0, _boss(0))
+    st["highest"] = 2
+    for r in ex.floor_board(2).rooms:  # the newest floor (3) has nothing left for them
+        if r.type in (ex.BATTLE, ex.DEPLOY, ex.BOSS):
+            _complete(st, 2, r)
+    f, r = ex.ai_target(game, st, ex._now())
+    assert f == 0 and r.type in (ex.BATTLE, ex.DEPLOY), (f, r)
+    while (target := ex.ai_target(game, st, ex._now())) is not None:
+        _complete(st, *target)
+    assert all(ex.floor_progress(st, f) == 1.0 for f in range(3))
+
+
+async def _boss_kill(member, server, floor: int) -> None:  # noqa: F811
+    boss = _boss(floor)
+    end = await _battle(member, server, floor, boss.x, boss.y, boss=True, win=True)
+    assert end.room_completed
+
+
+def _at_tier_strength(monkeypatch, game, difficulty: int) -> None:
+    """The club's server-played members as a club playing that tier: every character at the tier's recommended
+    level, stars and gear tier (the test population's members are weaker than a top-tier club)."""
+    from arcane_server.handlers import clubs
+    from arcane_server.unit_stats import rules_for
+
+    level, rarity, gear = ex.TIERS[difficulty]
+    rules, plain, made = rules_for(game.gamedata), clubs.member_player, {}
+
+    def strong(game_, pid):
+        p = plain(game_, pid)
+        if p is None or pid == USER_ID:
+            return p
+        if pid not in made:
+            made[pid] = q = copy.deepcopy(p)
+            for u in q.unit_inventory:
+                u.level, u.rarity, u.gear_tier = max(u.level, level), max(u.rarity, rarity), max(u.gear_tier, gear)
+                u.gear_slot_equipped[:] = [True] * 6
+                rules.refresh(u)
+        return made[pid]
+
+    monkeypatch.setattr(clubs, "member_player", strong)
+
+
+async def test_a_club_without_marks_clears_the_top_tier_and_claims_every_milestone(member, server, monkeypatch):  # noqa: F811
+    """A full season of the top tier with the server-played members (at the tier's strength) and no marks, the player
+    landing each floor's final blow (as the members leave it): every room of every floor ends completed, the club
+    total passes the last club milestone, and the player claims it through claim_event_milestone_reward."""
+    from arcane_server.handlers import events
+
+    game = _game(server)
+    club, difficulty = _club(server), len(ex.TIERS) - 1
+    _at_tier_strength(monkeypatch, game, difficulty)
+    _, season_start, _ = ex.season_of(game, ex._now())
+    t = season_start
+    monkeypatch.setattr(ex, "_now", lambda: t)  # the RPCs see the loop's game time
+    monkeypatch.setattr(events, "_now", lambda: t)
+    await _start(member, difficulty)
+    _energy(server, 1000)
+    st = _state(server)
+    end = ex.season_end(game, st)
+    while t < end - 1 and any(ex.floor_progress(st, f) < 1.0 for f in range(ex.NUM_FLOORS)):
+        t = min(end - 1, t + 1800)
+        st = _state(server)
+        ex.advance(game, club, st, t)
+        _put_state(server, st)
+        for f in range(ex.unlocked_floor(game, st, t) + 1):
+            rs = ex._room_state_ro(st, f, _boss(f).index)
+            if not rs.get("done") and float(rs.get("health", 1.0)) <= ex.AI_BOSS_FLOOR + 1e-9:
+                await _boss_kill(member, server, f)
+                st = _state(server)
+    assert [ex.floor_progress(st, f) for f in range(ex.NUM_FLOORS)] == [1.0] * ex.NUM_FLOORS
+    table = ex.club_milestones(game, difficulty)
+    total = ex.club_xp(game, club, st, t)
+    assert total >= ex.full_clear_xp(game, difficulty) >= table[-1][0], (total, table[-1][0])
+    status = (await member.call("get_expedition_status", pb.ExpeditionStatusRequest(),
+                                pb.ExpeditionStatusResponse)).status.milestone_reward_status
+    assert status.club_points == total
+    kida = item_count(game.player(USER_ID), ex.KIDA_TOKEN)
+    res = await member.call("claim_event_milestone_reward", pb.ClaimEventMilestoneRewardRequest(
+        reward_table_id=status.reward_table_id, reward_id=len(table) - 1, is_club_reward=True),
+        pb.ClaimEventMilestoneRewardResponse)
+    assert [(i.id, i.count) for i in res.inventory_delta.items] == [(ex.KIDA_TOKEN, table[-1][1][0][1])]
+    assert item_count(game.player(USER_ID), ex.KIDA_TOKEN) == kida + table[-1][1][0][1]

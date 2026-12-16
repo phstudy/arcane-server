@@ -30,7 +30,8 @@ expeditionPointsPerDeployPower, the energy's energyConstants), so it is rebuilt 
 
 Server-played members (Toggles.server_played_club_members, single-player): they progress the board too, pushing
 toward the rooms the club has marked (mark_room), else along the cheapest way to the floor's boss, which they leave at
-AI_BOSS_FLOOR for the player to finish; then the floor's beacons, then its other rooms. Their XP, battle wins and boss
+AI_BOSS_FLOOR for the player to finish; then the floor's beacons, then its other rooms, then the lower floors' rooms
+left open. Their XP, battle wins and boss
 damage are what they did (advance()).
 
 Storage (main SQLite DB): expedition(club_id, season, data JSON) — club-wide board progress plus a "players"
@@ -145,20 +146,30 @@ TRIGGER_TOKEN, DIE_TOKEN, BUCKET_TOKEN = 8577946658178907, 8301139718387521, 776
 
 # Club milestones (EXPEDITION_INFO; since 2021-12-18: battles and beacon assignments earn the club XP; every member can
 # claim a milestone the club reaches; progress resets with each new expedition): the club's XP is its members' sum. Tier
-# 9 (measured on the device, club total 10,094: the first two claimable, the third at 15,000; that club had 10,094 a day into the
-# week, so a season's total runs to tens of thousands): 50,000 gold, 5,500 Grand coins, 9,500 club coins. The later
-# thresholds and rewards are estimates; the thresholds are the same on every tier (a battle earns the same XP), the
-# rewards scale with the tier. (required club XP, [(item, count)] at tier 9, background image).
-CLUB_MILESTONES_T9 = (
+# 9 (measured on the device, club total 10,094: the first two claimable, the third at 15,000): 5,000 / 10,000 / 15,000
+# XP for 50,000 gold, 5,500 Grand coins, 9,500 club coins. Those three thresholds hold on every tier (a battle earns the
+# same XP on every tier). The later thresholds are not known (estimates): each is a share of the tier's loss-free full
+# clear (full_clear_xp, CLUB_MILESTONE_SHARES), the last a little under it, so a club that clears the whole board earns
+# every milestone, as the original meant (2022-02-12: tier 6-8 thresholds "decreased ... to ensure participating Clubs
+# in those tiers were correctly able to obtain those rewards"; 2022-03-08: "fixed the layout issues that prevented 100%
+# completion"). The rewards scale with the tier. Kida tokens: the 2022-03-08 note capped everyone at 114 after about
+# seven weekly expeditions (from 2022-01-20), "the max number any single person should have", chests included, so a
+# full clear of tier 9 gives about 16: the chests' 6 (CHEST_TOTALS) + 4 + 6 here. (tier 9 club XP measured on the
+# device or None for a share of the full clear, [(item, count)] at tier 9, background image).
+CLUB_MILESTONES_T9: tuple[tuple[int | None, list[tuple[int, int]], str], ...] = (
     (5000, [(GOLD, 50000)], "store_coins_2x_m/coins_2x_m"),
     (10000, [(GRAND_COIN, 5500)], "store_2x_currency_grand/2x_currency_grand"),
     (15000, [(CLUB_COIN, 9500)], "store_coins_2x_club/coins_2x_club"),
-    (25000, [(PASSHOLDER_COIN, 1500)], "store_coins_2x_passholder/coins_2x_passholder"),
-    (40000, [(KIDA_TOKEN, 30)], "store_char_2x_kida/char_2x_kida"),
-    (60000, [(GOLD, 150000)], "store_coins_2x_m/coins_2x_m"),
-    (80000, [(GAMMA_RUNE, 25)], "store_pouch_2x_ability_gamma/pouch_2x_ability_gamma"),
-    (100000, [(KIDA_TOKEN, 40)], "store_char_2x_kida/char_2x_kida"),
+    (None, [(PASSHOLDER_COIN, 1500)], "store_coins_2x_passholder/coins_2x_passholder"),
+    (None, [(KIDA_TOKEN, 4)], "store_char_2x_kida/char_2x_kida"),
+    (None, [(GOLD, 150000)], "store_coins_2x_m/coins_2x_m"),
+    (None, [(GAMMA_RUNE, 25)], "store_pouch_2x_ability_gamma/pouch_2x_ability_gamma"),
+    (None, [(KIDA_TOKEN, 6)], "store_char_2x_kida/char_2x_kida"),
 )
+# The estimated milestones' thresholds: these shares of the tier's loss-free full clear, rounded down to
+# CLUB_MILESTONE_STEP (estimate; tier 9: 20,500 / 25,000 / 29,000 / 33,000 / 39,500).
+CLUB_MILESTONE_SHARES = (0.50, 0.60, 0.70, 0.80, 0.95)
+CLUB_MILESTONE_STEP = 500
 # Server-played members (Toggles.server_played_club_members) play the board themselves (estimates): each looks in
 # every AI_VISIT_S (seeded per member and season, the first visit AI_FIRST_VISIT_S after the start) and spends the
 # expedition energy the gamedata gives them (start count, regeneration, cap) at ENERGY_COST a battle, after filling the
@@ -300,16 +311,23 @@ def boss_of(season: int, floor: int) -> tuple[str, int]:
     return BOSSES[floor % len(BOSSES)]
 
 
+def _ref_unit(difficulty: int, floor: int) -> pb.Unit:
+    level, rarity, gear = enemy_stats(difficulty, floor)
+    return pb.Unit(definition_id=REF_BOSS, level=level, rarity=rarity, gear_tier=gear, gear_slot_equipped=[True] * 6)
+
+
 def _ref_score(game: Game, difficulty: int, floor: int) -> int:
     """The collection score of a character at the floor's enemy level, stars and gear tier (gear fully equipped,
     abilities not counted): the strength a chamber's target is measured in (estimate)."""
-    level, rarity, gear = enemy_stats(difficulty, floor)
-    ref = pb.Unit(definition_id=REF_BOSS, level=level, rarity=rarity, gear_tier=gear, gear_slot_equipped=[True] * 6)
-    return collection_power.scores_for(game.gamedata).unit(ref)
+    return collection_power.scores_for(game.gamedata).unit(_ref_unit(difficulty, floor))
 
 
 def deploy_target(game: Game, difficulty: int, floor: int) -> int:
-    return max(1, _ref_score(game, difficulty, floor) * DEPLOY_TARGET_UNITS)
+    return _deploy_target(game.gamedata, difficulty, floor)
+
+
+def _deploy_target(gd: Gamedata, difficulty: int, floor: int) -> int:
+    return max(1, collection_power.scores_for(gd).unit(_ref_unit(difficulty, floor)) * DEPLOY_TARGET_UNITS)
 
 
 def deploy_score(game: Game, units: list[pb.Unit]) -> int:
@@ -409,7 +427,29 @@ def _chest_table(difficulty: int) -> tuple[tuple[tuple[tuple[int, int], ...], ..
 
 
 def content_problems(game: Game) -> list[str]:
-    """Startup check: the chest tables cover every tier, resolve in gamedata and split exactly."""
+    """Startup check: the chest tables cover every tier, resolve in gamedata and split exactly; every tier's club
+    milestones rise and a loss-free full clear reaches them all (milestone_problems)."""
+    return chest_problems(game) + milestone_problems(game)
+
+
+def milestone_problems(game: Game) -> list[str]:
+    """Every tier's club milestone thresholds rise strictly, and the last is within the tier's loss-free full clear
+    (full_clear_xp): a club that clears the board earns every milestone."""
+    estimated = sum(need is None for need, _, _ in CLUB_MILESTONES_T9)
+    if estimated != len(CLUB_MILESTONE_SHARES):
+        return [f"CLUB_MILESTONE_SHARES has {len(CLUB_MILESTONE_SHARES)} shares for {estimated} estimated milestones"]
+    problems = []
+    for d in range(len(TIERS)):
+        needs, full = [need for need, _, _ in club_milestones(game, d)], full_clear_xp(game, d)
+        if any(b <= a for a, b in zip(needs, needs[1:])):
+            problems.append(f"tier {d + 1}: club milestone thresholds {needs} do not rise")
+        if needs[-1] > full:
+            problems.append(f"tier {d + 1}: the last club milestone needs {needs[-1]} XP, a full clear earns {full}")
+    return problems
+
+
+def chest_problems(game: Game) -> list[str]:
+    """The chest tables cover every tier, resolve in gamedata and split exactly."""
     items_ = game.gamedata.by_id("inventoryItem")
     problems = [] if len(CHEST_TOTALS) == len(TIERS) else [f"CHEST_TOTALS has {len(CHEST_TOTALS)} tiers, not {len(TIERS)}"]
     problems += [f"NOT_LISTED item {i} is also in LISTED_ITEMS" for i in NOT_LISTED if i in LISTED_ITEMS]
@@ -747,18 +787,21 @@ def _nearest_step(st: dict[str, Any], floor: int, goals: list[Room], blocked: fr
 def ai_target(game: Game, st: dict[str, Any], now: int, blocked: frozenset[int] = frozenset()) -> tuple[int, Room] | None:
     """Where the server-played members fight next: toward the club's marked rooms (the nearest one; the newest floor
     first; a completed, unreachable or finished room counts as no mark), else on the newest floor along the cheapest
-    way to its boss (down to AI_BOSS_FLOOR), then its beacon chambers, then its other battle rooms. `blocked`: rooms
-    this member cannot take now (a beacon chamber it has no characters left for). (floor, room) or None."""
+    way to its boss (down to AI_BOSS_FLOOR), then its beacon chambers, then its other battle rooms; once the newest
+    floor has nothing left for them, the floors below it the same way, newest first, so the club finishes the board
+    without marks. `blocked`: rooms this member cannot take now (a beacon chamber it has no characters left for).
+    (floor, room) or None."""
     top = unlocked_floor(game, st, now)
     for f in range(top, -1, -1):
         board = floor_board(f)
         marks = [r for x, y in st["marked"].get(str(f), []) if (r := board.at(int(x), int(y))) is not None]
         if (step := _nearest_step(st, f, marks, blocked)) is not None:
             return f, step
-    rooms = floor_board(top).rooms
-    for kinds in ((BOSS,), (DEPLOY,), (BATTLE,)):
-        if (step := _nearest_step(st, top, [r for r in rooms if r.type in kinds], blocked)) is not None:
-            return top, step
+    for f in range(top, -1, -1):
+        rooms = floor_board(f).rooms
+        for kinds in ((BOSS,), (DEPLOY,), (BATTLE,)):
+            if (step := _nearest_step(st, f, [r for r in rooms if r.type in kinds], blocked)) is not None:
+                return f, step
     return None
 
 
@@ -897,10 +940,38 @@ def definition(game: Game, now: int, st: dict[str, Any] | None = None) -> pb.Exp
     return d
 
 
-def club_milestones(difficulty: int) -> list[tuple[int, list[tuple[int, int]], str]]:
-    """The club milestones of a tier: tier 9's (CLUB_MILESTONES_T9), the reward counts scaled to the tier."""
-    k = _tier_scale(difficulty)
-    return [(need, [(item, _round(n * k)) for item, n in items], image) for need, items, image in CLUB_MILESTONES_T9]
+def full_clear_xp(game: Game, difficulty: int) -> int:
+    """The least Club Expedition XP a club earns by clearing every room of the board at `difficulty` without losing a
+    battle: every battle room's battles (BATTLE_XP each), each floor boss in one battle (BATTLE_XP + BOSS_KILL_XP) and
+    every beacon chamber filled to its target (expeditionPointsPerDeployPower per point of deploy score; each
+    deployment's XP is rounded down, so up to one XP per character placed, DEPLOY_MAX_UNITS, is lost)."""
+    return _full_clear_xp(game.gamedata, difficulty)
+
+
+@cache
+def _full_clear_xp(gd: Gamedata, difficulty: int) -> int:
+    rate = float(gd.single("constants").get("expeditionPointsPerDeployPower") or 0.0125)
+    xp = 0
+    for f in range(NUM_FLOORS):
+        rooms = floor_board(f).rooms
+        target = _deploy_target(gd, difficulty, f)
+        xp += sum(r.type == BATTLE for r in rooms) * BATTLES_PER_ROOM * BATTLE_XP
+        xp += sum(r.type == BOSS for r in rooms) * (BATTLE_XP + BOSS_KILL_XP)
+        xp += sum(r.type == DEPLOY for r in rooms) * max(0, int(target * rate) - DEPLOY_MAX_UNITS)
+    return xp
+
+
+def club_milestones(game: Game, difficulty: int) -> list[tuple[int, list[tuple[int, int]], str]]:
+    """The club milestones of a tier: tier 9's (CLUB_MILESTONES_T9) with the reward counts scaled to the tier; the
+    estimated thresholds are CLUB_MILESTONE_SHARES of the tier's full clear (full_clear_xp)."""
+    k, full = _tier_scale(difficulty), full_clear_xp(game, difficulty)
+    shares = iter(CLUB_MILESTONE_SHARES)
+    out = []
+    for need, items, image in CLUB_MILESTONES_T9:
+        if need is None:
+            need = int(next(shares) * full) // CLUB_MILESTONE_STEP * CLUB_MILESTONE_STEP
+        out.append((need, [(item, _round(n * k)) for item, n in items], image))
+    return out
 
 
 def milestone_table(game: Game, now: int, st: dict[str, Any] | None, ps: dict[str, Any] | None,
@@ -910,7 +981,7 @@ def milestone_table(game: Game, now: int, st: dict[str, Any] | None, ps: dict[st
                                      description="MILESTONE_CLUB_EXPEDITION_REWARD_DESC", id=milestone_table_id(season),
                                      expiration_timestamp=end)
     claimed = set(ps["milestones"]) if ps else set()
-    for i, (need, items, image) in enumerate(club_milestones(int(st["difficulty"]) if st else 0)):
+    for i, (need, items, image) in enumerate(club_milestones(game, int(st["difficulty"]) if st else 0)):
         r = t.club_rewards.add(id=i, required_value=need, claimed=i in claimed, background_image=image)
         for item, n in items:
             r.items.add(item_id=item, count_min=n, count_max=n, guaranteed=True)
@@ -962,7 +1033,7 @@ def status(game: Game, st: dict[str, Any], pid: str, now: int, club_id: str = ""
     ms = s.milestone_reward_status
     ms.reward_table_id, ms.milestone_point_item_id, ms.expiration_timestamp = milestone_table_id(season), MILESTONE_ITEM, end
     ms.stamped_public_club_id, ms.club_points = club_id, points
-    for i, (need, _, _) in enumerate(club_milestones(int(st["difficulty"]))):
+    for i, (need, _, _) in enumerate(club_milestones(game, int(st["difficulty"]))):
         ms.club_rewards.add(id=i, required_value=need, claimed=i in ps["milestones"])
     return s
 
@@ -1725,7 +1796,7 @@ def claim(session: Session, table_id: int, reward_id: int) -> pb.ClaimEventMiles
     assert c is not None
     if table_id != milestone_table_id(int(c.st["season"])):
         raise RpcError(pb.BAD_REQUEST, "that expedition has ended")
-    table = club_milestones(int(c.st["difficulty"]))
+    table = club_milestones(c.game, int(c.st["difficulty"]))
     if not 0 <= reward_id < len(table):
         raise RpcError(pb.NOT_FOUND, f"expedition milestone {reward_id}")
     if reward_id in c.ps["milestones"]:
@@ -1760,12 +1831,12 @@ def resolve_expired(session: Session, now: int) -> list[tuple[int, pb.InventoryD
     _, _, end = season_of(game, now - season_length(game))
     advance(game, m.club_id, st, end)
     have = club_xp(game, m.club_id, st, end)
-    due = [i for i, (need, _, _) in enumerate(club_milestones(int(st["difficulty"])))
+    due = [i for i, (need, _, _) in enumerate(club_milestones(game, int(st["difficulty"])))
            if i not in ps["milestones"] and need <= have]
     out = []
     if due:
         delta = Delta()
-        table = club_milestones(int(st["difficulty"]))
+        table = club_milestones(game, int(st["difficulty"]))
         for i in due:
             grant_rewards(game.gamedata, player, table[i][1], delta, now)
         ps["milestones"] = sorted(set(ps["milestones"]) | set(due))

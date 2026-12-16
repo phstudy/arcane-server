@@ -144,7 +144,7 @@ def content_checks() -> tuple[Check, ...]:
         Check("arena_pack", "the daily Arena Pack (handlers/arena_pack.py, content/pvp/arena_pack.json) is inconsistent",
               arena_pack.content_problems),
         Check("special_offers", "content/store/special_offers.json is inconsistent", special_offers.content_problems),
-        Check("expeditions", "expedition chests (handlers/expeditions.py) are inconsistent", expeditions.content_problems),
+        Check("expeditions", "expedition chests or club milestones (handlers/expeditions.py) are inconsistent", expeditions.content_problems),
         Check("festivals", "festivals (handlers/festivals.py) reference missing content", festivals.content_problems),
         Check("raids", "raid content does not resolve",
               lambda g: raids.content_problems(g.gamedata) + raids.asset_problems(g.content.bundle_sizes)
