@@ -5,12 +5,14 @@ share and the end-of-day club-coin mail."""
 from __future__ import annotations
 
 import dataclasses
+import random
 import types
 import uuid
 
 import pytest
 
 from conftest import GameClient
+from synthetic_archive import synthetic_archive  # noqa: F401  (fixture)
 
 from arcane_server.app import GAME
 from arcane_server.handlers import club_quests as cq, clubs
@@ -123,6 +125,7 @@ async def test_won_campaign_battles_count_their_enemies(client):
     assert n > 0 and _value((await _quests(client))[3], client.public_id) == n
 
 
+@pytest.mark.usefixtures("synthetic_archive")  # a full home club
 async def test_server_played_members_take_part_over_the_day(member, server, monkeypatch):
     game = server.app[GAME]
     HOME_CLUB, USER_ID = _home_club()
@@ -135,7 +138,11 @@ async def test_server_played_members_take_part_over_the_day(member, server, monk
     ai = {p.public_id for a in q.values() for p in a.players}
     assert USER_ID not in ai and len(ai) > 10
     for a, kind in ((q[1], "donation"), (q[2], "arena"), (q[3], "defeat")):
-        assert all(p.current_value <= cq.AI_DAY_MAX[kind] for p in a.players)
+        assert all(p.current_value <= cq.AI_DAY_RANGE[kind][1] for p in a.players)
+    # a full club is paid every tier of every quest for the day (settle's payout of the finished day)
+    assert len(clubs.server_played_members(game, HOME_CLUB)) == cq.FULL_ROSTER
+    paid = cq.completed_rewards(cq._values(game, HOME_CLUB, clubs.kv_get_json(game, HOME_CLUB, "quests", None), end))
+    assert paid == [(cq.CLUB_COINS, sum(c for quest in cq.QUESTS for _, c in quest.tiers))]
     # donating to a member's request counts for the donor
     home = await member.call("home_club_donations", pb.HomeClubDonationsRequest(), pb.HomeClubDonationsResponse)
     r = next(r for r in home.item_requests if r.owner.id != USER_ID and r.donation_count < r.donation_capacity)
@@ -147,3 +154,18 @@ async def test_server_played_members_take_part_over_the_day(member, server, monk
         game.settings.toggles, server_played_club_members=False))
     q = await _quests(member)
     assert {p.public_id for a in q.values() for p in a.players} == {USER_ID}
+
+
+@pytest.mark.parametrize("quest", cq.QUESTS, ids=[q.kind for q in cq.QUESTS])
+def test_a_full_roster_of_server_played_members_clears_every_top_tier(quest):
+    """Every club quest: 49 server-played members (a full club beside the player) make the top tier on nearly every
+    day: their expected day total less two standard deviations reaches it, and their least possible day is not far
+    below. A member's day never passes its most (donations: the daily donation limit)."""
+    mean, var = cq.ai_day_stats(quest.kind)
+    lo, hi = cq.AI_DAY_RANGE[quest.kind]
+    assert lo <= mean <= hi and var > 0  # some days are lower than others
+    assert cq.FULL_ROSTER * mean - 2 * (cq.FULL_ROSTER * var) ** 0.5 >= quest.tiers[-1][0]
+    assert cq.roster_problems() == []
+    draws = [cq.ai_draw(random.Random(i), lo, hi) for i in range(2000)]
+    assert lo <= min(draws) and max(draws) == hi
+    assert abs(sum(draws) / len(draws) - mean) < 4 * (var / len(draws)) ** 0.5

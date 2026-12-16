@@ -78,7 +78,8 @@ class Toggles:
     server_played_club_members: bool = _toggle(
         True, False, "server-played club members donate, answer requests, earn raid tickets, hit raid bosses (their damage "
         "counts toward the club's raid milestones), play the club expedition board (toward marked rooms, else the "
-        "floor boss, left at 10% for the player, then the lower floors' open rooms) (clubs, raids, expeditions)")
+        "floor boss, left at 10% for the player, then the lower floors' open rooms), take part in the club quests "
+        "(a full club reaches every top tier) (clubs, raids, expeditions, club_quests)")
     club_war_always_on: bool = _toggle(
         True, False, "a club war is always running, starting in BATTLE, its opener registered; off: Monday and Thursday 10:00 Pacific, members register with REGISTER for each war (club_war)")
     club_war_clubs: int = _toggle(

@@ -18,8 +18,11 @@ by sort_order (ours: the order above) and its GO button follows deep_link_locati
 expeditions). The day: midnight of the club leader's timezone (our choice; raids use the leader's too).
 
 Server-played members (toggle server_played_club_members; never in multiplayer) take part like the other club
-activities: each one's day total is a seeded share of AI_DAY_MAX, reached in proportion to the elapsed part of the
-club's day (our estimate). Storage: club kv "quests" {"day": day start, "values": {quest: {public_id: n}}}.
+activities: each one's day total is a seeded draw from AI_DAY_RANGE (more likely the higher, ai_draw), reached in
+proportion to the elapsed part of the club's day (our estimate). The ranges are set so that a full roster of them
+clears every quest's top tier on nearly every day (the expected total less two standard deviations is at least the
+top tier: roster_problems, a startup check). Storage: club kv "quests" {"day": day start, "values": {quest:
+{public_id: n}}}.
 """
 
 from __future__ import annotations
@@ -59,9 +62,13 @@ QUESTS: tuple[Quest, ...] = (
           "TASK_CLUB_DEFEAT_UNITS_T{n}_NAME", "TASK_CLUB_EXPEDITION_DEFEAT_UNITS_DESC"),
 )
 KINDS = frozenset(q.kind for q in QUESTS)
-# A server-played member's most in one day (estimate): the daily donation limit (gamedata clubItemDonationDailyLimit
-# 5), a dozen arena battles, the enemies of about ten campaign / tower battles.
-AI_DAY_MAX = {"donation": 5, "arena": 12, "defeat": 60}
+# A server-played member's day (estimate): (least, most), the most being the daily donation limit (gamedata
+# clubItemDonationDailyLimit 5), a dozen arena battles, the enemies of about ten campaign / tower battles. Each value of
+# the range is drawn with a weight rising by one from the least (ai_draw): an active player, most days near
+# the most. (A uniform draw from 0 left a full roster at about 122 donations and 294 arena battles a day, short of the
+# top tiers' 200 and 500.)
+AI_DAY_RANGE = {"donation": (3, 5), "arena": (8, 12), "defeat": (30, 60)}
+FULL_ROSTER = clubs.MAX_ROSTER - 1  # server-played members beside the player in a full club
 MAIL = ("CLUB_ACTIVITY_DEFAULT_MSG_SUBJECT", "CLUB_ACTIVITY_DEFAULT_MSG_BODY", "CLUB_ACTIVITY_DEFAULT_MSG_SENDER")
 
 
@@ -83,10 +90,41 @@ def _ai_values(game: Game, club_id: str, start: int, end: int, at: int) -> dict[
     for m in clubs.club_members(game, club_id):
         if not clubs._is_ai(game, m.public_id):
             continue
-        for kind, top in AI_DAY_MAX.items():
-            target = random.Random(f"{club_id}:{m.public_id}:{kind}:{start}").randint(0, top)
+        for kind, (lo, hi) in AI_DAY_RANGE.items():
+            target = ai_draw(random.Random(f"{club_id}:{m.public_id}:{kind}:{start}"), lo, hi)
             if v := int(target * frac):
                 out[kind][m.public_id] = v
+    return out
+
+
+def _weights(lo: int, hi: int) -> list[int]:
+    return list(range(1, hi - lo + 2))
+
+
+def ai_draw(rng: random.Random, lo: int, hi: int) -> int:
+    """A server-played member's day total in [lo, hi]: each value weighted one more than the one below it."""
+    return rng.choices(range(lo, hi + 1), weights=_weights(lo, hi))[0]
+
+
+def ai_day_stats(kind: str) -> tuple[float, float]:
+    """(mean, variance) of one server-played member's day total of quest `kind` (ai_draw)."""
+    lo, hi = AI_DAY_RANGE[kind]
+    w = _weights(lo, hi)
+    mean = sum(v * k for v, k in zip(range(lo, hi + 1), w)) / sum(w)
+    return mean, sum(k * (v - mean) ** 2 for v, k in zip(range(lo, hi + 1), w)) / sum(w)
+
+
+def roster_problems() -> list[str]:
+    """A full roster of server-played members clears every quest's top tier on nearly every day: their expected day
+    total less two standard deviations reaches it."""
+    out = [f"club quests: no AI_DAY_RANGE for {q.kind}" for q in QUESTS if q.kind not in AI_DAY_RANGE]
+    for q in QUESTS:
+        if q.kind in AI_DAY_RANGE:
+            mean, var = ai_day_stats(q.kind)
+            low = FULL_ROSTER * mean - 2 * (FULL_ROSTER * var) ** 0.5
+            if low < q.tiers[-1][0]:
+                out.append(f"club quests: {FULL_ROSTER} server-played members make {low:.0f} {q.kind} on a low day "
+                           f"(expected {FULL_ROSTER * mean:.0f} - 2 sd), short of the top tier's {q.tiers[-1][0]}")
     return out
 
 
@@ -180,6 +218,7 @@ def content_problems(game: Game) -> list[str]:
 
     loc = catalog(game).loc
     out = [f"club quests: unknown localization key {k}" for k in localization_keys() if k not in loc]
+    out += roster_problems()
     if CLUB_COINS not in game.gamedata.by_id("inventoryItem"):
         out.append(f"club quests: unknown club coin item {CLUB_COINS}")
     return out
