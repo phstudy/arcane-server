@@ -160,7 +160,7 @@ def _raid_in_progress(game: Game, public_id: str, p: dict[str, Any]) -> str:
     if p["members_hit"]:
         st = raids.load_state(game, club_id, info.id)
         target = p["target"] - 1 if p["target"] else None
-        raids._apply_ai_damage(game, club_id, st, p["members_hit"] / 100, random.Random(0), target=target)
+        raids.member_damage(game, club_id, info, st, p["members_hit"] / 100, random.Random(0), raids.now_s(), target=target)
         raids.save_state(game, club_id, info.id, st)
         hit = f", then the other members removed {p['members_hit']}% of the overall health"
     fielded = _raid_squad(game, public_id, info.spec(p["tier"] - 1).battle_restriction, p["squad"]) if p["squad"] else ""

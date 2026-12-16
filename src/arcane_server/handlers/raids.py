@@ -910,14 +910,15 @@ def health_scale(game: Game, club_id: str) -> float:
 
 
 def _apply_ai_damage(game: Game, club_id: str, st: dict[str, Any], frac: float, rng: random.Random,
-                     target: int | None = None) -> None:
+                     target: int | None = None) -> dict[str, tuple[int, int]]:
     """Remove `frac` of the overall raid health (in overall-health units), credited to the AI members (none in a
     solo club: the boss just weakens). `target`: the club's flagged battle (non-sequential raids: the club
-    leader's, which the client flags as the club target): the members take it down first, then spread out."""
+    leader's, which the client flags as the club target): the members take it down first, then spread out.
+    Returns each member's attempt damage {member: (before, after)} where it grew."""
     ai = clubs.server_played_members(game, club_id)
     frac = min(frac, overall_health(st) - AI_HEALTH_FLOOR)  # the final blow is the player's
     if frac <= 0 or not game.settings.toggles.server_played_club_members:
-        return
+        return {}
     groups = sorted({e["bi"] for e in st["enemies"]})
     budget = frac * len(groups)  # in "group health" units
     scale = health_scale(game, club_id)
@@ -944,11 +945,27 @@ def _apply_ai_damage(game: Game, club_id: str, st: dict[str, Any], frac: float, 
             hp_budget -= take
             dealt_hp += take
         _note_fallen(st)
+    grown: dict[str, tuple[int, int]] = {}
     if dealt_hp and ai:
         weights = [rng.random() + 0.2 for _ in ai]
         wsum = sum(weights)
         for pid, w in zip(ai, weights):
-            st["damage"][pid] = int(st["damage"].get(pid, 0) + dealt_hp * scale * w / wsum)
+            before = int(st["damage"].get(pid, 0))
+            st["damage"][pid] = int(before + dealt_hp * scale * w / wsum)
+            if st["damage"][pid] > before:
+                grown[pid] = (before, st["damage"][pid])
+    return grown
+
+
+def member_damage(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], frac: float, rng: random.Random,
+                  now: int, target: int | None = None) -> None:
+    """The server-played members remove `frac` of the overall health (_apply_ai_damage) and earn its raid XP toward
+    the club's raid milestones, as a player's battle does: each member's XP of its whole attempt damage at the tier's
+    divisor less what it already had, so the club total does not depend on how often the raid is looked at."""
+    grown = _apply_ai_damage(game, club_id, st, frac, rng, target=target)
+    for pid, (before, after) in grown.items():
+        if xp := info.xp_earned(st["tier"], after) - info.xp_earned(st["tier"], before):
+            raid_milestones.credit(game, club_id, pid, info, xp, now)
 
 
 # raid -> {kind: (subject, body)} (see the module doc); victory_none: the victory mail without a chest
@@ -1007,7 +1024,8 @@ def _tick(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], now: int
     last = st.get("last_tick") or st["start"]
     hours = max(0, min(now, st["end"]) - last) / 3600
     rng = random.Random(f"{st['attempt_id']}:{now}")
-    _apply_ai_damage(game, club_id, st, AI_DAMAGE_PER_HOUR * hours, rng, target=_club_target(game, club_id, info, st, now))
+    member_damage(game, club_id, info, st, AI_DAMAGE_PER_HOUR * hours, rng, now,
+                  target=_club_target(game, club_id, info, st, now))
     st["last_tick"] = max(last, min(now, st["end"]))
     if all(e["hp"] <= DEAD for e in st["enemies"]):
         _finish(game, club_id, info, st, now)
@@ -1868,8 +1886,8 @@ async def raid_battle_end(session: Session, req: pb.RaidBattleEndRequest) -> pb.
         res.inventory_delta.items.add(id=info.milestone_xp, count=xp)
         res.earned_milestone_xp = xp
         raid_milestones.credit(game, c.club_id, player.id, info, xp, c.now)
+    _tick(game, c.club_id, info, st, c.now)  # the members' damage since the last look counts too
     res.milestone_status.CopyFrom(raid_milestones.status(game, c.club_id, player.id, info, c.now))
-    _tick(game, c.club_id, info, st, c.now)
     save_state(game, c.club_id, info.id, st)
     session.save()
     res.raid_status.CopyFrom(raid_status(game, c.club_id, player.id, info, st, c.now))
