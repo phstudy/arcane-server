@@ -149,7 +149,7 @@ def content_checks() -> tuple[Check, ...]:
         Check("raids", "raid content does not resolve",
               lambda g: raids.content_problems(g.gamedata) + raids.asset_problems(g.content.bundle_sizes)
                               + raids.detail_problems(raids._localization(str(g.content.localization_path("English"))))
-                              + raid_milestones.content_problems(g)),
+                              + raid_milestones.content_problems(g) + raids.pace_problems(g.gamedata)),
         Check("flash_gifts", "flash gifts / gift drops / Mystic Leap / Sorcery Surge bundles are inconsistent",
               lambda g: flash_gifts.content_problems(g) + gift_drops.content_problems(g) + mystic_leap.content_problems(g)
               + sorcery_surge.content_problems(g)),

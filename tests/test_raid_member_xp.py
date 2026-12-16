@@ -75,7 +75,7 @@ async def test_member_damage_credits_only_what_it_adds(member, server):  # noqa:
 async def test_battle_end_shows_the_club_total_with_the_members_xp(member, server):  # noqa: F811
     """raid_battle_end plays the members' damage since the last look before it answers: its milestone_status carries
     their raid XP with the player's own."""
-    from test_raids import _battle, _fund, _start, _train_squad
+    from test_raids import _battle, _fund, _pass, _start, _train_squad
 
     game = _game(server)
     _train_squad(member, game, rarity=6, gear_tier=6)
@@ -83,7 +83,7 @@ async def test_battle_end_shows_the_club_total_with_the_members_xp(member, serve
     s = await _start(member, raids.TITANS, 0)
     _reset_points(game, raids.RAIDS[raids.TITANS])
     st = raids.load_state(game, CLUB, raids.TITANS)
-    st["last_tick"] = st["start"] - 6 * 3600  # the members have been at it for six hours
+    _pass(st, 6 * 3600)  # the members have been at it for six hours
     raids.save_state(game, CLUB, raids.TITANS, st)
     end = await _battle(member, game, raids.TITANS, 0, s.attempt_id, 0, kill=False)
     members = clubs.server_played_members(game, CLUB)

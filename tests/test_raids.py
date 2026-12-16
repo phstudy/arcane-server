@@ -118,6 +118,13 @@ def _refresh(game, pid: str, raid_id: int) -> None:
         raids.save_player_state(game, pid, raid_id, ps)
 
 
+def _pass(st: dict, seconds: int) -> None:
+    """`seconds` of the attempt go by before the next look: the attempt started that much earlier, its time ends that
+    much earlier, and nothing since its last look has been played yet."""
+    for k in ("start", "end", "last_tick"):
+        st[k] -= seconds
+
+
 def _expire_cooldown(game, club_id: str, raid_id: int) -> None:
     """Fast-forward past the post-win raid cooldown."""
     st = raids.load_state(game, club_id, raid_id)
@@ -376,7 +383,7 @@ async def test_titans_solo_leader_start_play_finish_claim(member, server):
     # the survivors start with the health they kept
     assert [round(u.health_percent, 2) for u in human.squads[0].units[:3]] == [0.6, 0.4, 1.0]
     st = raids.load_state(game, CLUB_ID, raids.TITANS)
-    st["last_tick"] -= 3600  # an hour passes: the other members fight on their own schedule
+    _pass(st, 3600)  # an hour passes: the other members fight on their own schedule
     raids.save_state(game, CLUB_ID, raids.TITANS, st)
     dmg = await member.call("get_raid_club_members_damage", pb.RaidClubMembersDamageRequest(
         raid_identifier=pb.RaidIdentifier(raid_id=raids.TITANS, tier_index=0)), pb.RaidClubMembersDamageResponse)
@@ -483,8 +490,8 @@ async def test_simulated_members_weaken_ursula_and_the_player_finishes(member, s
     assert h1 < 1.0
     # a lot of time passes: AI members deal damage, but stop at the floor
     st = raids.load_state(game, CLUB_ID, raids.URSULA)
-    st["last_tick"] -= 2 * 86400
-    st["start"] -= 2 * 86400
+    _pass(st, 2 * 86400)
+    st["end"] += 2 * 86400  # still running
     raids.save_state(game, CLUB_ID, raids.URSULA, st)
     status = (await member.call("get_raid_status", pb.GetRaidStatusRequest(raid_ids=[raids.URSULA]),
                                 pb.GetRaidStatusResponse)).raid_status[0]
@@ -941,7 +948,8 @@ async def test_only_members_at_raid_start_earn_the_chest(member, server):
 
 
 async def test_solo_club_boss_weakens_over_time(client, server):
-    """Single-player: the boss loses AI_DAMAGE_PER_HOUR of its health per hour even in a one-member club."""
+    """Single-player: the boss loses what a full club's members would have dealt by then (raids.members_progress) even
+    in a one-member club."""
     game = _game(server)
     await client.call("create_club", pb.CreateClubRequest(name="Solo Waiters", settings=pb.ClubSettings()),
                       pb.CreateClubResponse)
@@ -951,11 +959,13 @@ async def test_solo_club_boss_weakens_over_time(client, server):
     s = await _start(client, raids.URSULA, 0)
     assert s.current_health == pytest.approx(1.0)
     st = raids.load_state(game, club_id, raids.URSULA)
-    st["last_tick"] = st["start"] - 10 * 3600  # ten hours pass
+    _pass(st, 10 * 3600)  # ten hours pass
     raids.save_state(game, club_id, raids.URSULA, st)
     status = (await client.call("get_raid_status", pb.GetRaidStatusRequest(raid_ids=[raids.URSULA]),
                                 pb.GetRaidStatusResponse)).raid_status[0]
-    assert status.current_health == pytest.approx(1.0 - 10 * raids.AI_DAMAGE_PER_HOUR, abs=0.02)
+    taken = raids.members_progress(raids.RAIDS[raids.URSULA], 0, st["attempt_id"], 10 * 3600)
+    assert 0.1 < taken < 0.9
+    assert status.current_health == pytest.approx(1.0 - taken, abs=0.001)
 
 
 async def test_server_played_damage_never_finishes_the_boss(client, server):
@@ -968,8 +978,8 @@ async def test_server_played_damage_never_finishes_the_boss(client, server):
     _fund(game, club_id, raids.URSULA, 0)
     await _start(client, raids.URSULA, 0)
     st = raids.load_state(game, club_id, raids.URSULA)
-    st["last_tick"] = st["start"] - 1000 * 3600
-    st["end"] = st["start"] + 1000 * 3600  # still running
+    _pass(st, 1000 * 3600)
+    st["end"] = raids.now_s() + 3600  # still running
     raids.save_state(game, club_id, raids.URSULA, st)
     status = (await client.call("get_raid_status", pb.GetRaidStatusRequest(raid_ids=[raids.URSULA]),
                                 pb.GetRaidStatusResponse)).raid_status[0]

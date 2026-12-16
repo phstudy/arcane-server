@@ -55,9 +55,11 @@ Single-player rules:
 - Rewards: every member present at the start who can field a squad meeting the tier's
   restriction gets the chest, fought or not. Forfeiting refunds nothing.
 - Boss health is scaled by club size (`health_scale`), so a solo club can finish a tier in a few battles.
-- The other (AI) members fight too, on their own schedule: time passing removes AI_DAMAGE_PER_HOUR of the overall
-  health in every club, a solo club included (the boss weakens; nobody is credited); the player's own battles only
-  remove what they dealt. Off with the server_played_club_members toggle (multiplayer).
+- The other (AI) members fight too, on their own schedule: time passing removes what an active full club's members
+  would have dealt by then (members_progress, MEMBER_SESSIONS_PER_DAY) in every club, a solo club included (the boss
+  weakens; nobody is credited), down to AI_HEALTH_FLOOR; the player's own battles only remove what they dealt.
+  pace_problems (startup) checks that they reach every raid's top milestone in the shortest season. Off with the
+  server_played_club_members toggle (multiplayer).
 - The tier's battle restriction is checked on raid_battle_start (the client checks it too; RAID_REQUIREMENT_FAILED).
 
 Raid mail (RAID_INBOXMESSAGE_<raid>_* texts, sent by the club leadership; when they were sent originally: not
@@ -86,13 +88,15 @@ State (arcane_server.handlers.clubs kv store, JSON):
 
 from __future__ import annotations
 
+import bisect
+import hashlib
 import json
 import random
 import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
-from functools import cache
+from functools import cache, lru_cache
 from typing import TYPE_CHECKING, Any
 
 from arcane_server import battle_bootstrap as bb
@@ -129,8 +133,30 @@ DEAD = 0.0005  # raidConstants.finalBossMinHealthPercent: below this a boss coun
 DAMAGE_TRACKER = 2544107232433018  # raidConstants.raidDamageBattleActivityTrackerId
 FULL_CLUB = 50
 MIN_HEALTH_SCALE = 0.05
-AI_DAMAGE_PER_HOUR = 0.02  # overall health removed per hour of game time, any club size (~48% a day)
 AI_HEALTH_FLOOR = 0.01  # the server-played damage stops at 1% overall health: the player finishes the boss (our choice)
+# The server-played members' pace (members_progress): each is an active member of a full club (FULL_CLUB - 1 of them,
+# whatever the club's size: the bosses' health is scaled to it, health_scale) who plays MEMBER_SESSIONS_PER_DAY times
+# a game day at its own times (ours) and fights:
+# - tiers 1-5: every daily attempt of the tier (TierSpec.attempts; the original's daily reset, not the single-player
+#   Toggles.raid_attempts_refresh_s), spread over its sessions;
+# - heroic (unlimited attempts, characters never refresh): HEROIC_SQUADS squads, one per session, then nothing more.
+# One battle takes attempt_share of the tier's health: the damage at which the club size the tier asks for
+# (TierSpec.members) clears it within its time using every attempt (tiers 1-5), or with HEROIC_SQUADS squads each
+# (heroic). This rule (ours) sets the pace of tiers 1-5 by itself: a full club takes about (TierSpec.members / 49) of
+# the tier's time whatever a battle deals. Battles measured on the device are a cross-check: Titans tier 1 61k a
+# battle on average for 63k here, tier 4 331k and 383k for 384k, but tier 2 204k for 50k; heroic 1.13M (the median of
+# the Siege on Olympus heroic battles that did not kill a titan) for 1.17M. A full club of 50 so takes 30-60 hours for
+# tiers 1-5 and 12-15 hours for heroic (members_clear_s).
+MEMBER_SESSIONS_PER_DAY = 3
+HEROIC_SQUADS = 2
+# How a club's damage is spread over its members (strongest first): each member's damage in one Ursula heroic, the 27
+# members of one club who fought it (measured on the device). member_weights reads it at evenly spaced quantiles.
+MEMBER_DAMAGE_SPREAD = (4825669, 2273612, 1767103, 1180319, 1116540, 846038, 830905, 769816, 662482, 616380, 554266,
+                        534193, 524368, 382319, 330753, 304220, 286867, 274502, 252209, 224183, 194958, 193464,
+                        189887, 184121, 95786, 48666, 13940)
+# The shortest raid season (February: a season is a calendar month, raid_milestones.season_of): pace_problems checks
+# that a full club's members reach every raid's top milestone within it.
+SEASON_DAYS = 28
 # The club raid leaderboard runs per calendar month, Pacific time: get_club_raid_leaderboard_rank's
 # leaderboard_expiry_time is the month's last second (1606809599 = 2020-11-30 23:59:59 PST;
 # 1633071599 = 2021-09-30 23:59:59 PDT; measured on the device). On the game calendar (clock.py).
@@ -221,8 +247,11 @@ JAFAR_TIERS = (
 ESCAPE_ABILITIES = {100: 3199653842256127, 80: 2344290104519944, 60: 4690220209548957, 40: 7192972942164038,
                     20: 6687971608604396}
 ABILITY_GEO = 44  # Ability.geo_id of every known raid unit's ability
-# Server-played members' daily ticket income: this share of the personal daily limit, varying per member.
-AI_TICKET_SHARE = (0.4, 1.0)
+# Server-played members' daily ticket income: this share of the personal daily limit, varying per member. Active
+# members aimed at the daily limit (1000 energy a day: the free energy plus three refreshes); from 70% up (ours) the
+# members' tickets pay for the heroic starts of a top season (pace_problems; 40% up, as before, paid only 10 Titans
+# heroics in 28 days).
+AI_TICKET_SHARE = (0.7, 1.0)
 
 
 # Raid XP = floor(damage / divisor), per tier. Every known raid_battle_end fits round divisors with floor (and not
@@ -909,6 +938,81 @@ def health_scale(game: Game, club_id: str) -> float:
     return max(MIN_HEALTH_SCALE, min(1.0, n / FULL_CLUB))
 
 
+# =====================================================================================
+# Server-played members' pace (MEMBER_SESSIONS_PER_DAY ...)
+# =====================================================================================
+
+
+def attempt_share(info: RaidInfo, tier: int) -> float:
+    """Overall health one battle of an average member takes off (see MEMBER_SESSIONS_PER_DAY)."""
+    sp = info.spec(tier)
+    if sp.heroic:
+        return 1 / (sp.members * HEROIC_SQUADS)
+    return 1 / (sp.members * sp.attempts * sp.duration_days)
+
+
+@cache
+def member_weights(n: int) -> tuple[float, ...]:
+    """`n` members' strength relative to the average (mean 1), strongest first: MEMBER_DAMAGE_SPREAD read at n evenly
+    spaced quantiles."""
+    src = sorted(MEMBER_DAMAGE_SPREAD, reverse=True)
+    m = len(src)
+    vals = []
+    for i in range(n):
+        x = min(max((i + 0.5) / n * m - 0.5, 0.0), m - 1.0)
+        lo = int(x)
+        hi = min(lo + 1, m - 1)
+        vals.append(src[lo] + (src[hi] - src[lo]) * (x - lo))
+    mean = sum(vals) / n
+    return tuple(v / mean for v in vals)
+
+
+@lru_cache(maxsize=512)
+def _member_battles(raid_id: int, tier: int, attempt_id: str) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    """(times, cumulative overall health taken off): every session of a full club's server-played members in the
+    attempt, as game seconds since its start, in time order. Each member's sessions are MEMBER_SESSIONS_PER_DAY a
+    day apart from its own first one; the first ones are spread evenly over the first period, in an order (and so a
+    strength at each time) of the attempt's own."""
+    info = RAIDS[raid_id]
+    sp = info.spec(tier)
+    n = FULL_CLUB - 1
+    period = 86400 / MEMBER_SESSIONS_PER_DAY
+    rng = random.Random(f"raid-members:{raid_id}:{tier}:{attempt_id}")
+    phase = rng.random()
+    weights = list(member_weights(n))
+    rng.shuffle(weights)
+    share = attempt_share(info, tier)
+    sessions = HEROIC_SQUADS if sp.heroic else sp.duration_days * MEMBER_SESSIONS_PER_DAY
+    per_session = 1 if sp.heroic else sp.attempts / MEMBER_SESSIONS_PER_DAY
+    events = sorted(((k + phase) / n * period + j * period, w * per_session * share)
+                    for k, w in enumerate(weights) for j in range(sessions))
+    times, total, cumulative = [], 0.0, []
+    for t, d in events:
+        total += d
+        times.append(t)
+        cumulative.append(total)
+    return tuple(times), tuple(cumulative)
+
+
+def members_progress(info: RaidInfo, tier: int, attempt_id: str, elapsed: float) -> float:
+    """Overall health a full club's server-played members have taken off `elapsed` game seconds into the attempt,
+    before AI_HEALTH_FLOOR and before what the player dealt: a pure function of time, so the bosses and the members'
+    raid XP do not depend on how often the raid is looked at."""
+    times, cumulative = _member_battles(info.id, tier, attempt_id)
+    i = bisect.bisect_right(times, elapsed)
+    return cumulative[i - 1] if i else 0.0
+
+
+def members_clear_s(info: RaidInfo, tier: int, attempt_id: str) -> float | None:
+    """Game seconds into an attempt at which a full club's members alone bring the bosses to AI_HEALTH_FLOOR (the
+    player's final blow then ends it), or None when they do not within the tier's time."""
+    times, cumulative = _member_battles(info.id, tier, attempt_id)
+    i = bisect.bisect_left(cumulative, 1.0 - AI_HEALTH_FLOOR - 1e-9)
+    if i == len(times) or times[i] >= info.spec(tier).duration_days * 86400:
+        return None
+    return times[i]
+
+
 def _apply_ai_damage(game: Game, club_id: str, st: dict[str, Any], frac: float, rng: random.Random,
                      target: int | None = None) -> dict[str, tuple[int, int]]:
     """Remove `frac` of the overall raid health (in overall-health units), credited to the AI members (none in a
@@ -929,7 +1033,9 @@ def _apply_ai_damage(game: Game, club_id: str, st: dict[str, Any], frac: float, 
             break
         g = target if target in alive else rng.choice(alive)
         grp = [e for e in st["enemies"] if e["bi"] == g]
-        total = sum(e["max"] for e in grp) or 1
+        # the targets' health only: a display unit follows their mean (_sync_display_units), so the group's health
+        # drops by the targets' hp taken over the targets' total, never more than the budget
+        total = sum(e["max"] for e in grp if e["def"] not in _display_units()) or 1
         hp_budget = min(budget, _group_health(st["enemies"], g)) * total
         budget -= hp_budget / total
         for e in grp:  # sequential: the first living boss takes the hits
@@ -947,9 +1053,12 @@ def _apply_ai_damage(game: Game, club_id: str, st: dict[str, Any], frac: float, 
         _note_fallen(st)
     grown: dict[str, tuple[int, int]] = {}
     if dealt_hp and ai:
-        weights = [rng.random() + 0.2 for _ in ai]
-        wsum = sum(weights)
-        for pid, w in zip(ai, weights):
+        # the same members are the strong ones in every raid: ranked by a hash of their id
+        ranked = sorted(ai, key=lambda p: hashlib.sha256(f"raid-member:{p}".encode()).digest())
+        weights = dict(zip(ranked, member_weights(len(ai))))
+        wsum = sum(weights.values())
+        for pid in ai:
+            w = weights[pid]
             before = int(st["damage"].get(pid, 0))
             st["damage"][pid] = int(before + dealt_hp * scale * w / wsum)
             if st["damage"][pid] > before:
@@ -1022,10 +1131,11 @@ def _tick(game: Game, club_id: str, info: RaidInfo, st: dict[str, Any], now: int
         return
     _note_fallen(st)  # the player's battle may have felled a boss group
     last = st.get("last_tick") or st["start"]
-    hours = max(0, min(now, st["end"]) - last) / 3600
+    upto = max(last, min(now, st["end"]))
+    frac = (members_progress(info, st["tier"], st["attempt_id"], upto - st["start"])
+            - members_progress(info, st["tier"], st["attempt_id"], last - st["start"]))
     rng = random.Random(f"{st['attempt_id']}:{now}")
-    member_damage(game, club_id, info, st, AI_DAMAGE_PER_HOUR * hours, rng, now,
-                  target=_club_target(game, club_id, info, st, now))
+    member_damage(game, club_id, info, st, frac, rng, now, target=_club_target(game, club_id, info, st, now))
     st["last_tick"] = max(last, min(now, st["end"]))
     if all(e["hp"] <= DEAD for e in st["enemies"]):
         _finish(game, club_id, info, st, now)
@@ -1541,6 +1651,61 @@ def content_problems(gd: Any) -> list[str]:
         if info.ticket not in club_currencies(gd):
             problems.append(f"raid {info.id}: ticket {info.ticket} not in constants.currencyIds.clubCurrencies")
         problems += battle_problems(info)
+    return problems
+
+
+PACE_SAMPLES = 16  # attempts (each with its own session order) pace_problems takes the slowest of
+
+
+@dataclass(frozen=True)
+class SeasonPace:
+    """What a full club's server-played members make of one tier over a season of SEASON_DAYS, the player starting
+    the next attempt as soon as the cooldown ends and landing the final blow as soon as they reach AI_HEALTH_FLOOR."""
+    clear_s: float | None  # slowest attempt's game seconds to the floor (None: not within the tier's time)
+    cycle_s: float  # clear + cooldown
+    by_time: int  # clears that fit in the season
+    by_tickets: int  # starts the members' raid tickets pay for (none in stock at the season's start)
+    clear_xp: int  # club raid XP of one clear (the tier's health at its divisor; the player's final 1% included)
+
+    @property
+    def clears(self) -> int:
+        return min(self.by_time, self.by_tickets)
+
+    @property
+    def xp(self) -> int:
+        return self.clears * self.clear_xp
+
+
+def season_pace(gd: Any, info: RaidInfo, tier: int) -> SeasonPace:
+    sp = info.spec(tier)
+    clears = [members_clear_s(info, tier, f"pace:{i}") for i in range(PACE_SAMPLES)]
+    clear_s = None if None in clears else max(clears)
+    season = SEASON_DAYS * 86400
+    cycle = (clear_s or sp.duration_days * 86400) + cooldown_s(info, tier)
+    by_time = int((season - clear_s) // cycle) + 1 if clear_s is not None and clear_s <= season else 0
+    limit = int(club_currencies(gd)[info.ticket]["maxPersonalDailyLimit"])
+    income = SEASON_DAYS * (FULL_CLUB - 1) * limit * sum(AI_TICKET_SHARE) / 2
+    return SeasonPace(clear_s, cycle, by_time, int(income // sp.start_cost),
+                      info.xp_earned(tier, full_clear_health(gd, info, tier)))
+
+
+def pace_problems(gd: Any) -> list[str]:
+    """A full club's server-played members (members_progress), with the player starting each attempt and landing each
+    final blow, reach every raid's top club milestone (the measured thresholds) within the shortest season with at
+    least one tier, and bring every tier down to AI_HEALTH_FLOOR within its time."""
+    problems = []
+    for info in RAIDS.values():
+        paces = [season_pace(gd, info, t) for t in range(info.tiers)]
+        problems += [f"raid {info.key} tier {t + 1}: the members do not reach {AI_HEALTH_FLOOR:.0%} within "
+                     f"{info.spec(t).duration_days} days (members_progress)" for t, p in enumerate(paces) if p.clear_s is None]
+        top = raid_milestones.milestones(info)[-1][0]
+        best = max(range(info.tiers), key=lambda t: paces[t].xp)
+        if paces[best].xp < top:
+            p = paces[best]
+            problems.append(f"raid {info.key}: a full club reaches at most {p.xp:,} raid XP in {SEASON_DAYS} days (tier "
+                            f"{best + 1}: {p.by_time} clears fit, tickets pay {p.by_tickets}, {p.clear_xp:,} XP each), "
+                            f"short of the top milestone {top:,}: speed the members up (MEMBER_SESSIONS_PER_DAY, "
+                            f"attempt_share) or their tickets (AI_TICKET_SHARE), not the measured thresholds")
     return problems
 
 

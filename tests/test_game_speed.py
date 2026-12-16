@@ -166,7 +166,9 @@ async def test_raid_ai_damage_per_real_hour_is_n_times(fast):
     advance(3600)  # one real hour = 7 game hours
     status = (await fast.call("get_raid_status", pb.GetRaidStatusRequest(raid_ids=[raids.URSULA]),
                               pb.GetRaidStatusResponse)).raid_status[0]
-    assert status.current_health == pytest.approx(1.0 - SPEED * raids.AI_DAMAGE_PER_HOUR, abs=0.02)
+    taken = raids.members_progress(info, 0, status.attempt_id, SPEED * 3600)
+    assert taken > raids.members_progress(info, 0, status.attempt_id, 3600)
+    assert status.current_health == pytest.approx(1.0 - taken, abs=0.002)
 
 
 # --- speed changes ------------------------------------------------------------------------------------------------
