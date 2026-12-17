@@ -87,8 +87,6 @@ async def start(client, r: ss.Round, units, spells) -> pb.LimitedTimeArenaBattle
 def test_seasons_resolve_against_gamedata(server):
     assert ss.content_problems(server.app[GAME].gamedata) == []
     assert len(ss.seasons()) >= 10
-    by_code = {s.code: s for s in ss._content()}
-    assert by_code["LTA_SP_202402"].rounds[0].bolster["gear_tier"] == 10  # "upgraded to Gear Tier 10"
     assert ss._content()[-1].code == "LTA_SR_202404"  # the last season the v29 localization describes
 
 
@@ -122,7 +120,7 @@ async def test_round_listed_with_roster_bolster_and_leaderboards(client):
     res = await client.call("get_scheduled_events", pb.GetScheduledEventsRequest(), pb.GetScheduledEventsResponse)
     lta = next(a for a in res.limited_time_arenas if a.definition_id == r.definition_id)
     assert list(lta.unit_whitelist) == list(r.season().units) and list(lta.spell_whitelist) == list(r.season().spells)
-    assert lta.character_updated_stats.gear_tier == r.rules().bolster["gear_tier"]
+    assert lta.character_updated_stats.gear_tier == ss.bolster(game(client).gamedata)["gear_tier"]
     assert list(lta.stamina_data.stamina_cost[:2]) == [10, 50] and lta.stamina_data.stamina_item_id == ss.STAMINA_ITEM
     assert {lc.definition_id for lc in res.lc_definitions} >= {r.lc_id, r.season_lc_id}
     assert any(st.challenge_id == r.lc_id for st in res.lc_statuses)
@@ -163,8 +161,8 @@ async def test_local_battle_scores_and_puts_characters_on_cooldown(client):
     started = await start(client, r, units, spells)
     assert started.result == pb.SUCCESS_ae72 and started.battle_server == ""
     bs = pb.BattleLib_Bootstrap.FromString(started.bootstrap_bytes)
-    b = r.rules().bolster
-    assert all(u.level >= b["level"] for p in bs.players for sq in p.squads for u in sq.units)  # bolstered both sides
+    b = ss.bolster(game(client).gamedata)  # today's maximum in every season, both sides
+    assert {(u.level, u.rarity) for p in bs.players for sq in p.squads for u in sq.units} == {(b["level"], b["stars"])}
     res = await client.call("limited_time_arena_battle_result", pb.LimitedTimeArenaBattleResultRequest(
         battle_id=started.battle_id), pb.LimitedTimeArenaBattleResultResponse)
     lines = {c.type: c.points for c in res.combat_points}

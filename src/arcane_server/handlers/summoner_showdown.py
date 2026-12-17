@@ -2,7 +2,7 @@
 LTA leaderboard challenges.
 
 Content (content/summoner_showdown/seasons.json, read off the v29 Loc_English.txt): the seasons the client's localization
-describes (roster, spells, per-round bonus point characters, bolster values, refresh limit, point tables). The
+describes (roster, spells, per-round bonus point characters, refresh limit, point tables). The
 2022-05+ seasons have 4 rounds; they are served in rotation (`SEASONS`), one season a month.
 
 Schedule (`rounds_at`): round = one LimitedTimeArena (`definition_id` = ROUND_ID_BASE + global round index, its
@@ -14,9 +14,10 @@ start time in the identifier), season = 4 rounds + a season leaderboard challeng
 
 Entering: `limited_time_arena_registration` (entry cost if any) -> squad of 5 whitelisted characters meeting the
 round's minimum stars / gear + 2 whitelisted spells -> `limited_time_arena_battle_start`. Everyone is bolstered
-to the round's values (level / stars / gear tier / ability levels / spell level, never lowered). Each character
-fights once, then is on cooldown until refreshed with Stamina Potions (cost per refresh `STAMINA_COSTS`, at most
-the round's refresh_limit times; gems stand in for missing potions through convert_gems_to_currency).
+to today's maximum, the same in every season (`bolster`: level / stars / gear tier / ability levels / spell level /
+player level, never lowered). Each character fights once, then is on cooldown until refreshed with Stamina Potions
+(cost per refresh `STAMINA_COSTS`, at most the round's refresh_limit times; gems stand in for missing potions
+through convert_gems_to_currency).
 
 Battles: remote battles in the stock client. Opponent: another human
 of this server looking for a match in the same round at the same time (only with a battle server: multiplayer),
@@ -57,7 +58,7 @@ from arcane_server.handlers.inbox_store import gems_for_currency
 from arcane_server.inventory import consume_item, item_count
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import RpcError, Session, rpc
-from arcane_server.unit_stats import rules_for
+from arcane_server.unit_stats import MAX_RARITY, rules_for
 
 if TYPE_CHECKING:
     from arcane_server.game import Game
@@ -112,7 +113,6 @@ class RoundDef:
     name_key: str
     info_key: str
     bonus: tuple[Bonus, ...]
-    bolster: dict[str, int]
     refresh_limit: int
     gear_points: dict[int, int]
     star_points: dict[int, int]
@@ -141,7 +141,7 @@ def _content() -> tuple[SeasonDef, ...]:
         rounds = tuple(RoundDef(
             name_key=r["name_key"], info_key=r["info_key"],
             bonus=tuple(Bonus(b["points"], tuple(b["units"])) for b in r["bonus"]),
-            bolster=dict(r["bolster"]), refresh_limit=r["refresh_limit"],
+            refresh_limit=r["refresh_limit"],
             gear_points={int(k): v for k, v in r["gear_points"].items()},
             star_points={int(k): v for k, v in r["star_points"].items()},
             complete_points=r["complete_points"], win_points=r["win_points"],
@@ -546,7 +546,7 @@ def season_table(game: Game, r: Round) -> pb.EventMilestoneRewardTable:
 
 def arena(game: Game, r: Round) -> pb.LimitedTimeArena:
     s, rules = r.season(), r.rules()
-    b = rules.bolster
+    b = bolster(game.gamedata)
     n = r.number + 1
     lta = pb.LimitedTimeArena(
         definition_id=r.definition_id, name_key=rules.name_key, description_key=s.round_desc_key,
@@ -668,8 +668,28 @@ UNLOCK_LEVEL = 30
 # --- bolster ------------------------------------------------------------------------------------------------------
 
 
+@cache
+def bolster(gd: Gamedata) -> dict[str, int]:
+    """The bolster of every round: today's maximum, read off the client's gamedata (level cap, top stars, the highest
+    gear tier, ability level and spell level any playable character / spell has, player level cap), the same in every
+    season. The seasons' own values (80 / T9 for 2022, 90 / T9 for 2023, 90 / T10 from 2024-02, still stated in their
+    round info texts) were the caps of their day or close to them, so under today's caps they would leave a bolstered
+    squad below its opponents. Each character is raised only as far as its own gear tiers and ability levels go."""
+    from arcane_server.game import playable_spells, playable_units
+
+    rules = rules_for(gd)
+    units = playable_units(gd)
+    levels = (gd.single("constants").get("playerLevelTable") or {}).get("levels") or []
+    return {
+        "level": rules.max_unit_level, "player_level": len(levels) - 1, "stars": MAX_RARITY,
+        "gear_tier": max(len(u.get("gearTiers") or []) for u in units),
+        "ability_level": max(len(a.get("levels") or []) for u in units for a in u.get("abilities") or []),
+        "spell_level": max(len(s.get("levels") or []) for s in playable_spells(gd)),
+    }
+
+
 def bolstered_unit(gd: Gamedata, owned: pb.Unit, b: dict[str, int]) -> pb.Unit:
-    """A copy of `owned` raised to the round's bolster values (never lowered); a raised gear tier is fully equipped."""
+    """A copy of `owned` raised to the bolster values `b` (never lowered); a raised gear tier is fully equipped."""
     rules = rules_for(gd)
     u = pb.Unit()
     u.CopyFrom(owned)
@@ -695,7 +715,7 @@ def bolstered_spell(gd: Gamedata, owned: pb.Spell, level: int) -> pb.Spell:
 
 
 def bolstered_squad(gd: Gamedata, squad: pvp.Squad, r: Round) -> pvp.Squad:
-    b = r.rules().bolster
+    b = bolster(gd)
     return pvp.Squad([bolstered_unit(gd, u, b) for u in squad.units],
                      [bolstered_spell(gd, s, b["spell_level"]) for s in squad.spells], squad.leader)
 
@@ -1010,7 +1030,7 @@ def _pick_archived(game: Game, me: str, r: Round, rng: random.Random) -> tuple[p
 def _bootstrap(gd: Gamedata, a: pb.Player, sa: pvp.Squad, b: pb.Player, sb: pvp.Squad, r: Round) -> pb.BattleLib_Bootstrap:
     bs = pvp.pvp_bootstrap(gd, a, sa, b, sb)
     for p in bs.players:
-        p.player_level = max(int(p.player_level), r.rules().bolster["player_level"])
+        p.player_level = max(int(p.player_level), bolster(gd)["player_level"])
     return bs
 
 
