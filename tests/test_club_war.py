@@ -12,6 +12,7 @@ import pytest
 
 from conftest import GameClient, assert_result_pending, battle_server_reports, client_text, report_token
 from arcane_server.app import GAME as GAME_KEY
+from arcane_server.game import is_club_avatar
 from arcane_server.handlers import club_war as cw
 from arcane_server.handlers import clubs, pvp
 from arcane_server.proto import serverproto_pb2 as pb
@@ -27,7 +28,6 @@ from synthetic_archive import HOME_CLUB, OTHER_CLUBS, USER_ID, imported_db_file 
 from synthetic_archive import synthetic_archive  # noqa: E402,F401  (fixture)
 
 pytestmark = pytest.mark.usefixtures("synthetic_archive")
-PINS = ("LIMITED_PIN", "ACHIEVEMENT_PIN")
 
 
 def _game(server):
@@ -45,7 +45,7 @@ async def member(server):
 
 
 def _is_pin(game, item_id: int) -> bool:
-    return game.gamedata.by_id("inventoryItem").get(item_id, {}).get("type") in PINS
+    return is_club_avatar(game.gamedata, item_id)
 
 
 def _squad(game, pid: str, skip: set[int] = frozenset()) -> tuple[list[int], list[int]]:

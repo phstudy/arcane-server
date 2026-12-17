@@ -90,8 +90,9 @@ def _new_id(rng: random.Random, taken: set[str]) -> str:
 def _pins(gd: Gamedata) -> list[int]:
     """Club avatars: the pin items (game.valid_club_avatar). The roster stream draws from this list: changing it
     changes every population generated from a seed (clubs, players, opponents), so player avatars use their own."""
-    return sorted(i for i, it in gd.by_id("inventoryItem").items() if it.get("type") in ("LIMITED_PIN",
-                                                                                         "ACHIEVEMENT_PIN"))
+    from arcane_server.game import is_club_avatar
+
+    return sorted(i for i in gd.by_id("inventoryItem") if is_club_avatar(gd, i))
 
 
 def _varied_pins(gd: Gamedata) -> list[int]:

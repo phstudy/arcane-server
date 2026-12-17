@@ -13,6 +13,7 @@ import pytest
 from conftest import (GameClient, assert_down_costs_nothing, assert_result_pending, battle_server_reports, client_text,
                       human_team, engine_unit_results)
 from arcane_server.app import GAME as GAME_KEY
+from arcane_server.game import is_club_avatar
 from arcane_server.handlers import clubs, raid_milestones, raids
 from arcane_server.inventory import item_count
 from arcane_server.proto import serverproto_pb2 as pb
@@ -80,7 +81,7 @@ async def member(server):
 
 
 def _is_pin(game, item_id: int) -> bool:
-    return game.gamedata.by_id("inventoryItem").get(item_id, {}).get("type") in ("LIMITED_PIN", "ACHIEVEMENT_PIN")
+    return is_club_avatar(game.gamedata, item_id)
 
 
 async def _squad(client, game):

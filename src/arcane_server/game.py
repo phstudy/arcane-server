@@ -596,17 +596,32 @@ DISABLED_FEATURES: tuple[str, ...] = ()
 VIP_DISPLAY_DAYS = 7
 
 
+# The item types the client offers as an avatar (gamedata inventoryItem `type`), as the client itself decides: a player
+# avatar is any owned achievement, limited or seasonal pass pin (talisman) or profile trophy; a club avatar is a pin
+# only. Heroes, skins and frames are never avatars (tests/test_avatar_kinds.py).
+PLAYER_AVATAR_TYPES = frozenset({"ACHIEVEMENT_PIN", "LIMITED_PIN", "SEASONAL_PASSPORT_PIN", "PROFILE_TROPHY"})
+CLUB_AVATAR_TYPES = frozenset({"ACHIEVEMENT_PIN", "LIMITED_PIN", "SEASONAL_PASSPORT_PIN"})
+
+
+def is_player_avatar(gd: Gamedata, item_id: int) -> bool:
+    return gd.by_id("inventoryItem").get(item_id, {}).get("type") in PLAYER_AVATAR_TYPES
+
+
+def is_club_avatar(gd: Gamedata, item_id: int) -> bool:
+    return gd.by_id("inventoryItem").get(item_id, {}).get("type") in CLUB_AVATAR_TYPES
+
+
 def valid_club_avatar(gd: Gamedata, avatar_id: int) -> int:
-    """Club avatars are pin items. The client's profile view crashes when a club name comes with an
-    avatar id that is not a pin, so any unknown id is replaced by the first pin in gamedata."""
+    """Club avatars are pin items (CLUB_AVATAR_TYPES). The client's profile view crashes when a club name comes with
+    an avatar id that is not a pin, so any unknown id is replaced by the first pin in gamedata."""
     items = gd.by_id("inventoryItem")
-    if items.get(avatar_id, {}).get("type") in ("LIMITED_PIN", "ACHIEVEMENT_PIN"):
+    if is_club_avatar(gd, avatar_id):
         return avatar_id
     return next(i for i, it in items.items() if it.get("type") == "LIMITED_PIN")
 
 
-# Every account's avatar is a talisman it owns. A new account starts with the Day One talisman, which every account
-# owns. An avatar 0 draws nothing in the client (an empty circle on friend rows, club rosters, opponents). No profile
+# Every account's avatar is an item of PLAYER_AVATAR_TYPES it owns (a talisman or a trophy). A new account starts with
+# the Day One talisman, which every account owns. An avatar 0 draws nothing in the client (an empty circle on friend rows, club rosters, opponents). No profile
 # frame (0).
 DEFAULT_AVATAR = 2907476833071169  # PIN_DAYONE_NAME, icons_inventory_pin/mickey_hand_one
 # Starter talismans granted on account creation alongside DEFAULT_AVATAR.
@@ -614,11 +629,10 @@ STARTER_PINS = (DEFAULT_AVATAR, 336250923477086, 7996236117020427)
 
 
 def fill_missing_avatar(gd: Gamedata, p: pb.Player) -> bool:
-    """An account without a valid avatar (a talisman, gamedata LIMITED_PIN / ACHIEVEMENT_PIN) gets DEFAULT_AVATAR; the
-    avatar talisman is owned (the client lists owned ones). True if anything changed."""
-    items = gd.by_id("inventoryItem")
+    """An account without a valid avatar (an item of PLAYER_AVATAR_TYPES: a talisman or a trophy) gets DEFAULT_AVATAR;
+    the avatar item is owned (the client lists owned ones). True if anything changed."""
     changed = False
-    if items.get(p.avatar_id, {}).get("type") not in ("LIMITED_PIN", "ACHIEVEMENT_PIN"):
+    if not is_player_avatar(gd, p.avatar_id):
         p.avatar_id = DEFAULT_AVATAR
         changed = True
     if not any(i.id == p.avatar_id and i.count > 0 for i in p.item_inventory):

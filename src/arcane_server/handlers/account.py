@@ -8,7 +8,7 @@ from arcane_server import clock
 from arcane_server import accounts, profanity, redemption, tutorial
 from arcane_server.attempts import THROTTLE
 from arcane_server import game as g
-from arcane_server.inventory import consume_item, grant_item
+from arcane_server.inventory import consume_item, grant_item, item_count
 from arcane_server import energy, opponents
 from arcane_server.handlers import clubs
 from arcane_server.proto import serverproto_pb2 as pb
@@ -74,6 +74,9 @@ async def update_player_profile(session: Session, req: pb.UpdatePlayerProfileReq
             raise RpcError(pb.USERNAME_IS_RESTRICTED, "the client's name filter refuses this name")
         p.username = name
     if req.new_avatar_id:
+        # the client offers only owned items of game.PLAYER_AVATAR_TYPES
+        if not (g.is_player_avatar(session.game.gamedata, req.new_avatar_id) and item_count(p, req.new_avatar_id) > 0):
+            raise RpcError(pb.BAD_REQUEST, "not an avatar the player owns")
         p.avatar_id = req.new_avatar_id
     if req.new_frame_id:
         p.profile_frame_id = req.new_frame_id

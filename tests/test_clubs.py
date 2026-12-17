@@ -7,6 +7,7 @@ import uuid
 import pytest
 
 from arcane_server.clock import day_start
+from arcane_server.game import is_club_avatar
 from arcane_server.handlers import clubs
 from arcane_server.inventory import grant_item, item_count
 from arcane_server.proto import serverproto_pb2 as pb
@@ -202,7 +203,7 @@ async def test_club_screens_answer(member):
 
 
 def _assert_pin(gd, avatar_id: int, what: str) -> None:
-    assert gd.by_id("inventoryItem").get(avatar_id, {}).get("type") in ("LIMITED_PIN", "ACHIEVEMENT_PIN"), \
+    assert is_club_avatar(gd, avatar_id), \
         f"{what}: club avatar {avatar_id} is not a pin (the client's profile view crashes)"
 
 
