@@ -284,7 +284,6 @@ def _campaign_squad(game: Game, public_id: str, p: dict[str, Any]) -> str:
     from arcane_server.accounts import GM_CAMPAIGN, SQUAD_SIZE, SQUAD_SPELLS
     from arcane_server.bonus_loot import GRAND_CAMPAIGN
     from arcane_server.game import playable_spells, playable_units
-    from arcane_server.proto import serverproto_pb2 as pb
     from arcane_server.unit_stats import rules_for
 
     player = _player(game, public_id)
@@ -313,7 +312,7 @@ def _campaign_squad(game: Game, public_id: str, p: dict[str, Any]) -> str:
     owned_spells = {s.definition_id for s in player.spell_inventory}
     for n in p["spells"]:  # the named spells the account lacks, at level 1
         if spell_by_name[n] not in owned_spells:
-            player.spell_inventory.append(rules.refresh_spell(pb.Spell(definition_id=spell_by_name[n], level=1)))
+            player.spell_inventory.append(rules.new_spell(spell_by_name[n]))
     named_spells = [spell_by_name[n] for n in p["spells"]]
     spells = (named_spells + [s.definition_id for s in sorted(player.spell_inventory,
                                                               key=lambda s: (-s.power_rating, s.definition_id))

@@ -446,6 +446,8 @@ def create_app(settings: Settings, phases: startup.Phases | None = None) -> web.
     phases.done(f"population (seed {pop['seed']}: {len(pop['clubs'])} clubs, {len(pop['players'])} players)")
     if restored := population_growth.restore_needs(db, game.gamedata):
         phases.done(f"population: {restored} players got back the squads the modes need")
+    if capped := population_growth.cap_spells(db, game.gamedata):
+        phases.done(f"population: {capped} players got their spells capped at the top level")
     if moved := raids.migrate_retired_ids(game):
         log.info("raids: moved %d stored records from retired raid ids to the real ones", moved)
     if moved := leaderboards.migrate_retired_ids(game):

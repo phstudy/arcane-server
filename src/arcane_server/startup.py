@@ -96,6 +96,7 @@ def content_checks() -> tuple[Check, ...]:
     from arcane_server import game as game_rules
     from arcane_server import (
         battle_script, bonus_loot, content_data, content_enemies, email_connect, item_sources, live_content, map_chests, news_i18n,
+        opponents,
         served_gamedata,
         passholder_chests, required_parts, summons,
         video_waves,
@@ -163,6 +164,8 @@ def content_checks() -> tuple[Check, ...]:
               tower_club.content_problems),
         Check("club_war", "classic Club Conquest defenses (content/club_war/defense_templates.json) do not resolve",
               lambda g: club_war.content_problems(g.gamedata)),
+        Check("player_spells", "a generated or listed player owns a spell above its gamedata top level "
+              "(make spells with UnitRules.new_spell)", opponents.spell_level_problems),
         Check("item_sources", "a reward system is not in the one list of item sources (item_sources.py)",
               item_sources.problems),
         Check("calendars_stamps", "login calendars / stamp cards (handlers/login_calendars.py, stamps.py) reference missing content",

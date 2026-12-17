@@ -448,10 +448,8 @@ def maxed_unit(gd: Gamedata, owned: pb.Unit) -> pb.Unit:
 
 
 def maxed_spell(gd: Gamedata, owned: pb.Spell) -> pb.Spell:
-    s = pb.Spell()
-    s.CopyFrom(owned)
-    s.level = max(int(s.level), len((gd.by_id("spell").get(s.definition_id) or {}).get("levels") or []))
-    return rules_for(gd).refresh_spell(s)
+    rules = rules_for(gd)
+    return rules.new_spell(owned.definition_id, rules.spell_top(owned.definition_id))
 
 
 def maxed_squad(gd: Gamedata, squad: pvp.Squad) -> pvp.Squad:

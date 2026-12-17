@@ -124,7 +124,7 @@ def toolkit_player(gd: Gamedata, rec: dict) -> pb.Player:
         rules.refresh(u)
     for r in rec["spells"]:
         if int(r["id"]) in spells:
-            rules.refresh_spell(p.spell_inventory.add(definition_id=int(r["id"]), level=int(r["level"])))
+            p.spell_inventory.append(rules.new_spell(int(r["id"]), int(r["level"])))
     owned_units = {u.definition_id for u in p.unit_inventory}
     owned_spells = {s.definition_id for s in p.spell_inventory}
     for key, mode in TOOLKIT_SQUADS.items():
@@ -139,6 +139,21 @@ def toolkit_player(gd: Gamedata, rec: dict) -> pb.Player:
 
 
 _TOOLKIT: dict[int, list[pb.Player]] = {}
+
+
+SPELL_CHECK_SEED = 1  # the population the startup check generates (any seed: the generator draws every level)
+
+
+def spell_level_problems(game: Game) -> list[str]:
+    """Startup content check: the players this code makes from static inputs own no spell above its gamedata top level
+    (UnitRules.spell_top): a generated population (population.generate, with free agents) and the listed players.
+    Stored and server-played players are capped when they load (game.conform_to_client, population_growth.cap_spells)."""
+    from arcane_server.unit_stats import rules_for
+
+    rules = rules_for(game.gamedata)
+    doc = population.generate(game.gamedata, SPELL_CHECK_SEED, include_free_agents=True)
+    players = [population.parse_player(e) for e in doc["players"]] + toolkit_players(game)
+    return [x for p in players for x in rules.spell_problems(p)]
 
 
 def toolkit_players(game: Game) -> list[pb.Player]:

@@ -739,7 +739,7 @@ def _synth_player(game: Game, pid: str) -> pb.Player | None:
     prof = clubs.member_profile(game, pid)
     if not prof.username:
         return None
-    from arcane_server.game import playable_spells, playable_units, spell_power_rating
+    from arcane_server.game import playable_spells, playable_units
     from arcane_server.unit_stats import rules_for
 
     gd = game.gamedata
@@ -759,7 +759,7 @@ def _synth_player(game: Game, pid: str) -> pb.Player | None:
         rules.refresh(u)
         out.unit_inventory.append(u)
     for sid in rng.sample(spells, min(SYNTH_SPELLS, len(spells))):
-        out.spell_inventory.add(definition_id=sid, level=5, power_rating=spell_power_rating(gd, 5))
+        out.spell_inventory.append(rules.new_spell(sid, rules.spell_top(sid)))
     return out
 
 

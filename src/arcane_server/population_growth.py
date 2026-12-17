@@ -348,6 +348,28 @@ def restore_needs(db, gd: Gamedata) -> int:
     return changed
 
 
+def cap_spells(db, gd: Gamedata) -> int:
+    """Startup, every time: a stored population drawn before spells were capped (up to level 10 before 0.16.7) gets
+    every spell at its gamedata top level (UnitRules.clamp_spells), stats and collection power recomputed, and is
+    stored again; the next login adjusts it again. The number of players changed (nothing is stored when none)."""
+    from arcane_server.unit_stats import rules_for
+
+    doc = population.load()
+    rules = rules_for(gd)
+    out, changed = {**doc, "players": list(doc["players"])}, 0
+    for i, e in enumerate(out["players"]):
+        p = population.parse_player(e)
+        if rules.clamp_spells(p):
+            _finish(gd, p)
+            out["players"][i] = {**e, "player": json_format.MessageToDict(p)}
+            changed += 1
+    if changed:
+        out.pop("grown_day", None)  # the next login adjusts again (the capped players back towards their target)
+        population.save(db, out)
+        population.install(out)
+    return changed
+
+
 def _restore(gd: Gamedata, p: pb.Player, original: pb.Player) -> bool:
     """Give `p` back the heroes `original` kept for the modes (missing ones as they were; stars / gear tier raised to
     the need's). True if it changed."""

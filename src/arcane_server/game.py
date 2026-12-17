@@ -125,13 +125,15 @@ def conform_key(gamedata_json_sha256: str) -> str:
 def conform_to_client(gd: Gamedata, p: pb.Player) -> bool:
     """Make a stored or server-played player exactly what the target client's gamedata says (ARCANE_CLIENT): nothing it
     rejects (drop_unknown_content), every unit's stats and power and every spell's power recomputed from it (a
-    snapshot made under another client's balance, e.g. v28, or a profile view without stats). Idempotent; returns
-    True if anything changed. Applied to DB accounts on load (Game.player), server-played players (opponents) and
-    imports (accounts.prepare)."""
+    snapshot made under another client's balance, e.g. v28, or a profile view without stats), every spell at most
+    its gamedata top level (UnitRules.spell_top: generated players were drawn up to level 10 before 0.16.7).
+    Idempotent; returns True if anything changed. Applied to DB accounts on load (Game.player), server-played players
+    (opponents, population.conformed) and imports (accounts.prepare)."""
     before = p.SerializeToString(deterministic=True)
     drop_unknown_content(gd, p)
     for u in p.unit_inventory:
         compute_unit(gd, u)
+    rules_for(gd).clamp_spells(p)
     for x in p.spell_inventory:
         x.power_rating = spell_power_rating(gd, x.level)
     return p.SerializeToString(deterministic=True) != before
@@ -544,7 +546,7 @@ def apply_tutorial_skip(gd: Gamedata, player: pb.Player,
                 player.unit_inventory.append(new_unit(gd, units[uid]))
         for sid in roster.get("unlockSpells", []):
             if sid not in owned_spells and sid in spells:
-                player.spell_inventory.add(definition_id=sid, level=1, power_rating=spell_power_rating(gd, 1))
+                player.spell_inventory.append(rules_for(gd).new_spell(sid))
                 owned_spells.add(sid)
         for lu in roster.get("levelUnits", []):
             u = owned(lu["unit"])
@@ -667,7 +669,7 @@ def new_player(gd: Gamedata, public_id: str, now: int, tz: str | None = None, vi
                 continue
             p.unit_inventory.append(new_unit(gd, unit_def))
         for spell_def in playable_spells(gd):
-            p.spell_inventory.add(definition_id=spell_def["id"], level=1, power_rating=spell_power_rating(gd, 1))
+            p.spell_inventory.append(rules_for(gd).new_spell(int(spell_def["id"])))
     currency = constants.get("currencyIds", {})
     if currency.get("grind"):
         p.item_inventory.add(id=currency["grind"], count=NEW_ACCOUNT_GOLD)

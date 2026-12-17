@@ -1,7 +1,7 @@
 """Summoner Showdown bolster: every round of every served season raises both sides to today's maximum, read off the
-client's gamedata. The class: every season, every opponent source (the server-played population, the listed players
-of content/opponents/players.json when there are any, another human of this server), own characters below, at and
-above the old per-season floors."""
+client's gamedata, with each sorcerer stone at its type's top grade and each spell at its top level. The class: every
+season, every opponent source (the server-played population, the listed players of content/opponents/players.json when
+there are any, another human of this server), own characters below, at and above the old per-season floors."""
 
 from __future__ import annotations
 
@@ -49,17 +49,53 @@ def at_level(gd, squad, level: int, gear: int):
     return type(squad)(units, list(squad.spells), squad.leader)
 
 
-def check_side(gd, side, squad) -> None:
-    """One side of the battle: player level and every character / spell at the maximum it can reach, and the battle's
-    stats are those recomputed for the bolstered character, not the owned one's."""
+def stone_lines(gd) -> list[list[int]]:
+    """Every sorcerer stone type's grades, lowest first (offense G00, G01, G02 ...)."""
+    rules = rules_for(gd)
+    raised = {s.next_grade for s in rules.stones.values()}
+    lines = []
+    for sid in sorted(s for s in rules.stones if s not in raised):
+        line = [sid]
+        while rules.stones[line[-1]].next_grade:
+            line.append(rules.stones[line[-1]].next_grade)
+        lines.append(line)
+    return lines
+
+
+def with_stones(gd, squad):
+    """`squad` with mixed sorcerer stones: different types at every grade (G00, G01, G02) and one character without
+    one, so each side has stones to raise, one already at the top and one to leave empty."""
+    rules = rules_for(gd)
+    lines = stone_lines(gd)
+    assert len(lines) >= 3 and all(len(line) == 3 for line in lines), lines
+    picks = [lines[0][0], lines[1][1], lines[2][2], 0, lines[3 % len(lines)][0]]
+    units = []
+    for u, stone in zip(squad.units, picks):
+        c = pb.Unit()
+        c.CopyFrom(u)
+        c.sorcerer_stone_id = stone
+        units.append(rules.refresh(c))
+    return type(squad)(units, list(squad.spells), squad.leader)
+
+
+def check_side(gd, side, squad, owned) -> None:
+    """One side of the battle: player level and every character / spell at the maximum it can reach (the sorcerer
+    stone at its type's top grade, none stays none), and the battle's stats are those recomputed for the bolstered
+    character, not the owned one's."""
     rules = rules_for(gd)
     b = ss.bolster(gd)
     assert side.player_level == b["player_level"]
     sent = [u for sq in side.squads for u in sq.units]
     assert [u.definition_id for u in sent] == [u.definition_id for u in squad.units]
-    for got, u in zip(sent, squad.units):
+    assert [u.definition_id for u in owned.units] == [u.definition_id for u in squad.units]
+    top = {line[-1]: line for line in stone_lines(gd)}
+    assert any(o.sorcerer_stone_id not in (0, *top) for o in owned.units)  # (a stone to raise on this side)
+    for got, u, o in zip(sent, squad.units, owned.units):
         udef = rules.unit_def(u.definition_id) or {}
         assert (got.level, got.rarity) == (b["level"], b["stars"]), u.definition_id
+        want_stone = rules.max_grade_stone(int(o.sorcerer_stone_id))
+        assert u.sorcerer_stone_id == want_stone, (u.definition_id, o.sorcerer_stone_id)
+        assert want_stone == 0 if not o.sorcerer_stone_id else o.sorcerer_stone_id in top[want_stone]  # type kept
         assert got.gear_tier == min(b["gear_tier"], len(udef.get("gearTiers") or [])), u.definition_id
         for aid, a in zip(rules.ability_ids(udef), udef.get("abilities") or []):
             if u.ability_level[aid] > 0:
@@ -69,8 +105,8 @@ def check_side(gd, side, squad) -> None:
         want = bb.player_unit(gd, rules.refresh(fresh))
         assert (got.health, got.offense, got.defense, got.power_rating) == (want.health, want.offense, want.defense,
                                                                              want.power_rating)
-    for s in squad.spells:  # (server-played players own spells past the top level: raise only, kept)
-        assert s.level >= len(gd.by_id("spell")[s.definition_id].get("levels") or []) == b["spell_level"]
+    for s in squad.spells:
+        assert s.level == len(gd.by_id("spell")[s.definition_id].get("levels") or []) == b["spell_level"]
 
 
 @pytest.mark.parametrize("index", ROUND_INDICES)
@@ -88,13 +124,15 @@ async def test_every_round_bolsters_both_sides_to_the_maximum(server, client, in
     assert "population" in them, sorted(them)
     eligible = them["population"][1]  # the squad this server's own player fields (any 5 + 2 eligible ones)
     for level, gear in ((30, 3), (80, 9), (b["level"], b["gear_tier"])):
-        mine = ss.bolstered_squad(gd, at_level(gd, eligible, level, gear), r)
+        own = with_stones(gd, at_level(gd, eligible, level, gear))
+        mine = ss.bolstered_squad(gd, own, r)
         # against each opponent source, and against another human of this server (_match_human: both bolstered alike)
-        pairs = [(p, ss.bolstered_squad(gd, sq, r)) for p, sq in them.values()] + [(me, mine)]
-        for p, theirs in pairs:
+        pairs = [(p, with_stones(gd, sq)) for p, sq in them.values()] + [(me, own)]
+        for p, owned in pairs:
+            theirs = ss.bolstered_squad(gd, owned, r)
             bs = ss._bootstrap(gd, me, mine, p, theirs, r)
-            for side, sq in zip(bs.players, (mine, theirs)):
-                check_side(gd, side, sq)
+            for side, sq, o in zip(bs.players, (mine, theirs), (own, owned)):
+                check_side(gd, side, sq, o)
     # the client is told the same values (squad select, round info)
     lta = ss.arena(game, r)
     u = lta.character_updated_stats

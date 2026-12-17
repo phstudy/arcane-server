@@ -674,7 +674,8 @@ def bolster(gd: Gamedata) -> dict[str, int]:
     gear tier, ability level and spell level any playable character / spell has, player level cap), the same in every
     season. The seasons' own values (80 / T9 for 2022, 90 / T9 for 2023, 90 / T10 from 2024-02, still stated in their
     round info texts) were the caps of their day or close to them, so under today's caps they would leave a bolstered
-    squad below its opponents. Each character is raised only as far as its own gear tiers and ability levels go."""
+    squad below its opponents. Each character is raised only as far as its own gear tiers and ability levels go, and
+    its sorcerer stone to its type's top grade (bolstered_unit)."""
     from arcane_server.game import playable_spells, playable_units
 
     rules = rules_for(gd)
@@ -689,7 +690,9 @@ def bolster(gd: Gamedata) -> dict[str, int]:
 
 
 def bolstered_unit(gd: Gamedata, owned: pb.Unit, b: dict[str, int]) -> pb.Unit:
-    """A copy of `owned` raised to the bolster values `b` (never lowered); a raised gear tier is fully equipped."""
+    """A copy of `owned` raised to the bolster values `b` (never lowered); a raised gear tier is fully equipped and the
+    equipped sorcerer stone is at its type's top grade (as Unleash does; a character without one stays without:
+    the type is the player's choice)."""
     rules = rules_for(gd)
     u = pb.Unit()
     u.CopyFrom(owned)
@@ -700,6 +703,7 @@ def bolstered_unit(gd: Gamedata, owned: pb.Unit, b: dict[str, int]) -> pb.Unit:
     if int(u.gear_tier) < min(b["gear_tier"], tiers):
         u.gear_tier = min(b["gear_tier"], tiers)
         u.gear_slot_equipped[:] = [True] * len(u.gear_slot_equipped)
+    u.sorcerer_stone_id = rules.max_grade_stone(int(u.sorcerer_stone_id))
     rules.unlock_abilities(u)
     for aid, a in zip(rules.ability_ids(udef), udef.get("abilities") or []):
         if aid < len(u.ability_level) and u.ability_level[aid] > 0:
@@ -708,10 +712,8 @@ def bolstered_unit(gd: Gamedata, owned: pb.Unit, b: dict[str, int]) -> pb.Unit:
 
 
 def bolstered_spell(gd: Gamedata, owned: pb.Spell, level: int) -> pb.Spell:
-    s = pb.Spell()
-    s.CopyFrom(owned)
-    s.level = max(int(s.level), min(level, len((gd.by_id("spell").get(s.definition_id) or {}).get("levels") or [])))
-    return rules_for(gd).refresh_spell(s)
+    rules = rules_for(gd)
+    return rules.new_spell(owned.definition_id, max(int(owned.level), min(level, rules.spell_top(owned.definition_id))))
 
 
 def bolstered_squad(gd: Gamedata, squad: pvp.Squad, r: Round) -> pvp.Squad:

@@ -336,8 +336,7 @@ async def spell_upgrade(session: Session, req: pb.SpellUpgradeRequest) -> pb.Spe
     if current >= len(levels):
         raise _bad("spell is at max level")
     change = Change(player).cost(_ingredients(levels[current].get("recipe")))
-    new = pb.Spell(definition_id=req.spell_id, level=current + 1)
-    change.spells.append((spell, rules.refresh_spell(new)))
+    change.spells.append((spell, rules.new_spell(req.spell_id, current + 1)))
     return pb.SpellUpgradeResponse(inventory_delta=change.apply(session))
 
 

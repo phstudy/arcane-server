@@ -21,8 +21,7 @@ from typing import TYPE_CHECKING
 
 from arcane_server import battle_bootstrap as bb
 from arcane_server.gamedata import Gamedata
-from arcane_server.proto import serverproto_pb2 as pb
-from arcane_server.unit_stats import UnitRules
+from arcane_server.unit_stats import UnitRules, rules_for
 
 if TYPE_CHECKING:
     from arcane_server.game import Game
@@ -74,7 +73,7 @@ def all_summons(gd: Gamedata) -> Iterator[tuple[str, B.Ability]]:
                         yield f"raid boss {u.name_key} ability {a.id}", a
     for sid, sdef in gd.by_id("spell").items():
         for lvl in range(1, len(sdef.get("levels") or []) + 1):
-            a = bb.player_spell(gd, pb.Spell(definition_id=sid, level=lvl), 0).ability
+            a = bb.player_spell(gd, rules_for(gd).new_spell(sid, lvl), 0).ability
             if a.HasField("add_unit"):
                 yield f"spell {sdef.get('nameKey')} level {lvl}", a
 
@@ -154,7 +153,7 @@ def spell_problems(gd: Gamedata) -> list[str]:
             want = int((lv.get("addUnit") or {}).get("addUnitDef", 0) or 0)
             if not want:
                 continue
-            a = bb.player_spell(gd, pb.Spell(definition_id=sid, level=lvl), 0).ability
+            a = bb.player_spell(gd, rules_for(gd).new_spell(sid, lvl), 0).ability
             if a.add_unit.definition_id != want or a.add_unit_max_count < 1:
                 out.append(f"spell {sdef.get('nameKey')} ({sid}) level {lvl}: summons {want} but its bootstrap spell "
                            f"carries {'no template' if not a.HasField('add_unit') else a.add_unit.definition_id} "

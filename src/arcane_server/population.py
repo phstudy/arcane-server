@@ -48,7 +48,6 @@ FREE_AGENT_COUNT = 50  # clubless generated players: opponents and recruits for 
 BOARD_CLUBS = 200  # clubs only on the contest leaderboards
 BOARD_TOP = 2_000_000  # contest score of the top leaderboard-only club (scaled per contest, leaderboards.club_board)
 ROLE_COUNTS = (1, 3)  # leaders, co-leaders per club
-MAX_SPELL_LEVEL = 10
 MAX_GEAR_TIER = 10
 
 _ADJECTIVES = ("Amber", "Ashen", "Azure", "Brave", "Bright", "Copper", "Crimson", "Dawn", "Distant", "Dusky",
@@ -143,8 +142,7 @@ def _collection(gd: Gamedata, p: pb.Player, rng: random.Random) -> None:
             uid, rarity=max(unlock, min(MAX_RARITY, 1 + unit_level // 14 + rng.randint(-1, 1))), level=unit_level,
             gear_tier=max(1, min(MAX_GEAR_TIER, 1 + unit_level // 9 - rng.randint(0, 1)))))
     for sid in rng.sample(spells, max(1, min(len(spells), 2 + level // 10 + rng.randint(-1, 1)))):
-        rules.refresh_spell(p.spell_inventory.add(definition_id=sid,
-                                                  level=max(1, min(MAX_SPELL_LEVEL, level // 9 + rng.randint(0, 2)))))
+        p.spell_inventory.append(rules.new_spell(sid, level // 9 + rng.randint(0, 2)))
     p.pvp_score.current_season_score = p.pvp_score.current_season_high_score = level * 40 + rng.randint(0, 400)
     varied = _varied_pins(gd)
     if varied:

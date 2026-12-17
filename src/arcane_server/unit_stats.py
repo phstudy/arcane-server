@@ -327,6 +327,32 @@ class UnitRules:
         spell.power_rating = self.spell_power_rating(spell.level)
         return spell
 
+    # spell levels
+    def spell_top(self, spell_id: int) -> int:
+        """A spell's highest level: its gamedata levels (v29: 4 for every spell). Spell upgrades in the game stop
+        there; playerPowerRating.bySpellLevel is longer (8 entries) and is not a cap."""
+        return len((self.spell_def(spell_id) or {}).get("levels") or [])
+
+    def new_spell(self, spell_id: int, level: int = 1) -> pb.Spell:
+        """An owned spell at `level`, kept within 1 .. spell_top: the one way to make a player's spell (a level past
+        the top has no gamedata row and inflates power; tests/test_spell_levels.py bans building one elsewhere)."""
+        return self.refresh_spell(pb.Spell(definition_id=spell_id, level=max(1, min(int(level), self.spell_top(spell_id)))))
+
+    def clamp_spells(self, player: pb.Player) -> bool:
+        """Every spell of `player` at most its spell_top, power recomputed (stored and generated players made before
+        the cap). True if any changed."""
+        changed = False
+        for s in player.spell_inventory:
+            if (top := self.spell_top(s.definition_id)) and s.level > top:
+                s.level, changed = top, True
+                self.refresh_spell(s)
+        return changed
+
+    def spell_problems(self, player: pb.Player) -> list[str]:
+        """`player`'s spells above their spell_top (startup check: startup.content_checks "player_spells")."""
+        return [f"player {player.id} spell {s.definition_id} level {s.level} > top {self.spell_top(s.definition_id)}"
+                for s in player.spell_inventory if s.level > self.spell_top(s.definition_id)]
+
 
 @cache
 def rules_for(gd: Gamedata) -> UnitRules:
