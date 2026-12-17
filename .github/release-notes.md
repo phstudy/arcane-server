@@ -1,15 +1,11 @@
-## What's new in 0.16.5
+## What's new in 0.16.6
 
-- Club Expeditions: a full clear now reaches every club milestone on every tier. Your clubmates finish the lower
-  floors on their own once the newest floor is done. Kida rewards follow the original's pace: about 16 per expedition
-  at the top tier.
-- Raids: your clubmates now count toward the raid milestones and clear raids at an active club's pace, so the top raid
-  milestones are reachable.
-- Club quests: a full club can reach every tier.
-- Tower events: club milestones are back, fed by your clubmates.
+- Summoner Showdown: both sides are now bolstered to the maximum in every season: level 90, 7 stars, gear tier 10,
+  abilities and spells at their top level. Before this, the 2022 seasons stopped at level 80 / gear tier 9 while some
+  opponents were stronger. The round info text in the game still shows each season's original values.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.16.5.
+opens. Hosts: update to 0.16.6.
 
 ## Arcane Play: download and play
 
