@@ -2296,6 +2296,16 @@ def _enemy_states(gd: Gamedata, m: pb.TowerMap, node_index: int) -> list[pb.Unit
     return [pb.UnitBattleState(definition_id=i, is_enemy=True, is_alive=True, health_percent=1.0) for i in ids]
 
 
+def _enter_floor(gd: Gamedata, m: pb.TowerMap, st: pb.TowerStatus, node_index: int) -> None:
+    """Move `st` up to floor `node_index`: the enemies met so far are defeated (their slots stay, emptied, as the
+    client expects), the floor's own enemies are added (none past the top floor); the heroes keep their states."""
+    for s in st.unit_states:
+        if s.is_enemy:
+            s.Clear()
+    st.current_node = node_index
+    st.unit_states.extend(_enemy_states(gd, m, node_index))
+
+
 def _fresh_tower_status(gd: Gamedata, m: pb.TowerMap) -> pb.TowerStatus:
     st = pb.TowerStatus()
     st.id.CopyFrom(m.id)
@@ -2335,6 +2345,9 @@ def load_tower_status(session: Session, run: TowerRun, map_id: int) -> pb.TowerS
     if stored is None or stored[0] != run.window:
         return _fresh_tower_status(session.game.gamedata, m)
     st = pb.TowerStatus.FromString(stored[1])
+    if st.current_node < len(m.nodes) and not any(s.is_enemy and s.definition_id for s in st.unit_states):
+        # a map auto won below its top floor used to keep no enemies there: the client then offers BATTLE
+        st.unit_states.extend(_enemy_states(session.game.gamedata, m, st.current_node))
     st.auto_complete_enabled = not run.standard and m.auto_complete_enabled and st.times_completed > 0
     return st
 
@@ -2667,15 +2680,10 @@ def _tower_battle_end(session: Session, req: Any) -> pb.InventoryDelta:
     if req.win and st.current_node == node_index:
         club_quests.record(session, "defeat", sum(1 for s in st.unit_states if s.is_enemy and s.definition_id))
         first_time = st.times_completed == 0 and node_index >= st.highest_node_reached
-        for s in st.unit_states:
-            if s.is_enemy:  # this node's enemies are defeated: their slots stay, emptied (as the client expects)
-                s.Clear()
-        st.current_node = node_index + 1
+        _enter_floor(gd, m, st, node_index + 1)
         st.highest_node_reached = max(st.highest_node_reached, st.current_node)
         if st.current_node >= len(m.nodes):
             st.times_completed += 1
-        else:
-            st.unit_states.extend(_enemy_states(gd, m, st.current_node))
         delta = Delta()
         loot = roll_loot(gd, list(m.nodes[node_index].battle_data.possible_reward_ranges), random.Random(), first_time)
         grant_rewards(gd, player, loot, delta, now)
@@ -2696,10 +2704,7 @@ def complete_standard_tower_map(session: Session, map_id: int) -> pb.TowerMap:
     m = run.map(map_id)
     st = load_tower_status(session, run, map_id)
     if st.times_completed == 0:
-        for s in st.unit_states:
-            if s.is_enemy:
-                s.Clear()
-        st.current_node = len(m.nodes)
+        _enter_floor(session.game.gamedata, m, st, len(m.nodes))
         st.highest_node_reached = len(m.nodes)
         st.times_completed = 1
         _save_tower_status(session, run, st)
@@ -2743,8 +2748,9 @@ async def tower_auto_win(session: Session, req: pb.TowerAutoWinRequest) -> pb.To
     rng = random.Random()
     for node in m.nodes[first:n]:
         grant_rewards(gd, player, roll_loot(gd, list(node.battle_data.possible_reward_ranges), rng, False), delta, now)
-    del st.unit_states[:]
-    st.current_node = n
+    # below the top floor, that floor keeps its enemies: only then does the client grey out BATTLE with its own
+    # "restart the tower" message instead of offering a battle the server refuses
+    _enter_floor(gd, m, st, n)
     st.auto_win_used = True
     if n >= len(m.nodes):
         st.times_completed += 1

@@ -3,9 +3,15 @@
 A refused auto complete is invisible on the phone: the app only hides its loading overlay. Players reported "Auto
 complete towers does nothing": a tier tapped right after clearing it was refused with "restart the tier". The
 functions below model when the app sends each request; every state is reached through the RPCs a player uses.
+
+After a Towers of Endurance auto complete below the top floor, BATTLE must not lead to a refusal either: players got
+"Bad request" because the floor kept no enemies, so the app offered BATTLE instead of its own "restart the tower"
+message (standard_client_offers_battle).
 """
 
 from __future__ import annotations
+
+from types import SimpleNamespace
 
 import pytest
 
@@ -66,6 +72,22 @@ def standard_client_sends(m: pb.TowerMap, st: pb.TowerStatus, player: pb.Player,
             and 0 < st.highest_node_reached and st.current_node < st.highest_node_reached)
 
 
+def floor_previews(m: pb.TowerMap, st: pb.TowerStatus) -> list[pb.UnitBattleState]:
+    """The enemy previews the app shows for the current floor: the enemy states whose definition is one of the
+    floor's possible enemies."""
+    kinds = {int(e.content_id) for e in m.nodes[st.current_node].battle_data.possible_enemies}
+    return [s for s in st.unit_states if s.is_enemy and s.definition_id in kinds]
+
+
+def standard_client_offers_battle(m: pb.TowerMap, st: pb.TowerStatus) -> bool:
+    """Towers of Endurance BATTLE on the current floor. With enemy previews, the floor panel greys BATTLE out when
+    auto_win_used ("AUTO WIN COMPLETE. PLEASE RESTART THE TOWER TO CONTINUE."); with none, the plain panel offers it
+    (it checks only the squad rule and defeated heroes, never auto_win_used)."""
+    if st.current_node >= len(m.nodes):
+        return False
+    return not (floor_previews(m, st) and st.auto_win_used)
+
+
 # --- driving the towers like a player ---------------------------------------------------------------------------
 
 
@@ -97,6 +119,21 @@ async def _win(client, game, tid: pb.TowerIdentifier, event: bool) -> None:
     else:
         await client.call("tower_battle_end", pb.TowerBattleEndRequest(win=True, units=results),
                           pb.TowerBattleEndResponse)
+
+
+async def _battle_check(client, game, m: pb.TowerMap, tid: pb.TowerIdentifier, where) -> pb.TowerStatus:
+    """After an auto complete: the app does not offer BATTLE below the top floor (it shows the floor's enemies and
+    its own restart message), and the server refuses the start a client would send anyway."""
+    st = await _status(client, tid)
+    if st.current_node < len(m.nodes):
+        assert floor_previews(m, st), where
+    assert not standard_client_offers_battle(m, st), where
+    if st.current_node < len(m.nodes):
+        units = await tower_squad(client, game, tid.tower_id, tid.map_id)
+        res = await client.call_raw("tower_battle_start", pb.TowerBattleStartRequest(
+            id=tid, units=units, leader_unit=units[0]))
+        assert res.response_code == pb.BAD_REQUEST, where
+    return st
 
 
 def _totals(delta: pb.InventoryDelta) -> dict[int, int]:
@@ -197,7 +234,7 @@ async def test_endurance_auto_complete_answers_whenever_the_client_sends_it(clie
                             and r.count_min == r.count_max):
                         want[r.item_id] = want.get(r.item_id, 0) + r.count_min
             assert {k: got.get(k) for k in want} == want, (m.id.map_id, state)
-            after = await _status(client, tid)
+            after = await _battle_check(client, game, m, tid, (m.id.map_id, state))
             assert after.current_node == st.highest_node_reached and after.auto_win_used
             assert not standard_client_sends(m, after, game.player(client.public_id), True)
 
@@ -218,6 +255,67 @@ async def test_endurance_auto_complete_answers_whenever_the_client_sends_it(clie
         k = m.id.map_id
         assert not by_state[(k, "fresh")] and not by_state[(k, "mid-run")] and not by_state[(k, "auto won")]
         assert by_state[(k, "restarted, partly replayed")] and by_state[(k, "restarted")]
+
+
+async def test_endurance_auto_complete_up_to_the_last_floor_and_the_top(client, game, monkeypatch):
+    """Every Towers of Endurance map auto completed up to its last floor (the furthest stop below the top) and up to
+    the top: below the top the app greys BATTLE out on that floor; at the top the map is complete. Before a restart,
+    and after it the floors can be climbed again."""
+    t = pin_clocks(monkeypatch, ev._now())
+    scenarios.apply(game, client.public_id, "player-level:level=22")
+    tower = await _definition(client, ev.STANDARD_TOWER_ID)
+    days = 0
+
+    async def restart(tid: pb.TowerIdentifier) -> None:  # one restart a day
+        nonlocal days
+        days += 1
+        pin_clocks(monkeypatch, t + days * 86400)
+        game.player(client.public_id).vip_expire_timestamp = ev._now() + 30 * 86400
+        await client.call("refresh_tower", pb.RefreshTowerRequest(id=tid), pb.RefreshTowerResponse)
+
+    for m in tower.maps:
+        tid = pb.TowerIdentifier(tower_id=ev.STANDARD_TOWER_ID, map_id=m.id.map_id)
+        last = len(m.nodes) - 1
+        for stop in (last, len(m.nodes)):
+            await restart(tid)
+            for _ in range(stop):
+                await _win(client, game, tid, event=False)
+            await restart(tid)
+            st = await _status(client, tid)
+            assert st.highest_node_reached == stop, (m.id.map_id, stop)
+            await client.call("tower_auto_win", pb.TowerAutoWinRequest(id=tid), pb.TowerAutoWinResponse)
+            after = await _battle_check(client, game, m, tid, (m.id.map_id, stop))
+            assert after.current_node == stop and after.auto_win_used
+
+
+async def test_endurance_save_auto_won_without_floor_enemies_loads_them(client, game, monkeypatch):
+    """A map auto won below its top before the fix was stored without its floor's enemies: it loads with them, so
+    the app shows its restart message instead of BATTLE."""
+    pin_clocks(monkeypatch, ev._now())
+    scenarios.apply(game, client.public_id, "tower-auto-complete:tower=endurance")
+    tower = await _definition(client, ev.STANDARD_TOWER_ID)
+    m = tower.maps[0]
+    tid = pb.TowerIdentifier(tower_id=ev.STANDARD_TOWER_ID, map_id=m.id.map_id)
+    await client.call("tower_auto_win", pb.TowerAutoWinRequest(id=tid), pb.TowerAutoWinResponse)
+    owner = SimpleNamespace(game=game, public_id=client.public_id)  # what the event store reads of a session
+    key = f"tw:{ev.STANDARD_TOWER_ID}:{m.id.map_id}"
+    window, data = ev._load(owner, key)
+    st = pb.TowerStatus.FromString(data)
+    del st.unit_states[:]  # what the auto win stored before
+    ev._store(owner, key, window, st.SerializeToString())
+    loaded = await _battle_check(client, game, m, tid, "old save")
+    assert loaded.current_node == 3 and loaded.auto_win_used
+
+
+async def test_every_endurance_floor_shows_its_enemies(client, game):
+    """The floor's enemy states the server stores match the app's previews of that floor on every floor of every
+    map: the restart message depends on them."""
+    gd = game.gamedata
+    tower = await _definition(client, ev.STANDARD_TOWER_ID)
+    for m in tower.maps:
+        for i in range(len(m.nodes)):
+            st = pb.TowerStatus(current_node=i, unit_states=ev._enemy_states(gd, m, i))
+            assert floor_previews(m, st), (m.id.map_id, i)
 
 
 async def test_endurance_scenario_lands_where_the_client_sends_auto_complete(client, game):
