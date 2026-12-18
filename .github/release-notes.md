@@ -1,10 +1,11 @@
-## What's new in 0.16.8
+## What's new in 0.16.9
 
-- A profile avatar set to a trophy (or a seasonal pass talisman) went back to the default avatar every time the game
-  was closed. It now stays. If yours was already reset, pick it once more.
+- Towers of Endurance: after a VIP AUTO COMPLETE that stopped below the top floor, BATTLE answered "Bad request". That
+  floor now shows its enemies and BATTLE is greyed out with the game's own "restart the tower to continue" message, as
+  in the original. Towers already stuck that way show it too. (#28)
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.16.8.
+opens. Hosts: update to 0.16.9.
 
 ## Arcane Play: download and play
 
