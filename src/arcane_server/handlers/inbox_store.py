@@ -406,8 +406,28 @@ async def mark_all_inbox_messages_as_read(session: Session, req: pb.InboxMarkAll
     return pb.InboxMarkAllAsReadResponse()
 
 
+def _claim_all(session: Session) -> pb.InboxMarkAsClaimedResponse:
+    """Every listed mail with something left to claim, granted as one delta (nothing left: an empty one)."""
+    game, public_id = session.game, session.public_id
+    items = game.gamedata.by_id("inventoryItem")
+    mails = [m for m in _visible_messages(game, public_id) if _has_reward(game, m.status, m)]
+    res = pb.InboxMarkAsClaimedResponse()
+    total: dict[int, int] = {}
+    for m in mails:
+        for a in m.attachments:
+            if a.id in items and a.count > 0:
+                total[a.id] = total.get(a.id, 0) + a.count
+    _grant(session, res.inventory_delta, total.items())
+    for m in mails:
+        _set_status(game, public_id, m.id, pb.CLAIMED_af10)
+    session.save()
+    return res
+
+
 @rpc("mark_inbox_message_as_claimed", pb.InboxMarkAsClaimedRequest)
 async def mark_inbox_message_as_claimed(session: Session, req: pb.InboxMarkAsClaimedRequest) -> pb.InboxMarkAsClaimedResponse:
+    if not req.message_id:  # the inbox's CLAIM ALL button, which arcane-patcher adds; a mail's id is never empty
+        return _claim_all(session)
     status, msg = _message(session.game, session.public_id, req.message_id)
     if status == pb.CLAIMED_af10:
         raise RpcError(pb.BAD_REQUEST, f"inbox message {req.message_id} already claimed")

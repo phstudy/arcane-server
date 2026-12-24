@@ -10,8 +10,10 @@ from aiohttp import web
 
 from arcane_server import app as server_app
 from arcane_server import bundle_store, web_content
+from arcane_server.bundle_crc import unity_crc_of
 from arcane_server.config import settings_problems
 from arcane_server.content import ContentError
+from arcane_server.proto import serverproto_pb2 as pb
 
 from test_content import SMALL, _load, small_set  # noqa: F401  (small_set: the fixture)
 
@@ -83,6 +85,35 @@ def test_bundles_elsewhere_in_the_zip(zip_set, monkeypatch, tmp_path):
     assert not (apk.content_dir / "assets").exists()
     with pytest.raises(ContentError, match="bundles missing"):  # the default place has none
         _load(dataclasses.replace(apk, content_zip_bundles=""), rel, monkeypatch)
+
+
+@pytest.mark.requires_client_data
+@pytest.mark.parametrize("zipped", [True, False])
+def test_bundles_the_build_changed_are_checked_and_listed_by_their_own_rows(small_set, monkeypatch, tmp_path, zipped):  # noqa: F811
+    """arcane-patcher puts changed screens in place of the set's bundles and names them in changed_bundles.json."""
+    settings, rel = small_set
+    changed, other = SMALL[0], SMALL[1]
+    folder = settings.content_dir
+    data = (folder / "assets" / other).read_bytes()  # a readable bundle of another size and CRC
+    (folder / "assets" / changed).write_bytes(data)
+    with pytest.raises(ContentError, match="differ in size"):
+        _load(settings, rel, monkeypatch)
+    row = {"bundleName": changed, "crc": unity_crc_of(data, other), "downloadSizeByte": len(data)}
+    listing = folder / "changed_bundles.json"
+    listing.write_text(json.dumps({"bundles": [row, {**row, "bundleName": "not_in_the_list"}]}), encoding="utf-8")
+    if zipped:
+        z = make_zip(settings, tmp_path / "apk.apk", bundles="assets/bundles/")
+        settings = dataclasses.replace(settings, data_dir=tmp_path / "work", content_zip=z, content_zip_root=ROOT,
+                                       content_zip_bundles="assets/bundles/")
+    c = _load(settings, rel, monkeypatch)
+    served = {b.bundle_name: (b.download_size_byte, b.crc) for b in pb.AssetBundleMetadata.FromString(c.asset_metadata).bundle_info}
+    assert set(served) == set(SMALL) and served[changed] == (len(data), row["crc"])
+    assert c.bundle_bytes(changed) == data
+    if zipped:  # the next build changed nothing: what the last one unpacked does not count
+        (folder / "changed_bundles.json").unlink()
+        z = make_zip(dataclasses.replace(settings, data_dir=folder.parents[1]), tmp_path / "next.apk", bundles="assets/bundles/")
+        with pytest.raises(ContentError, match="differ in size"):
+            _load(dataclasses.replace(settings, content_zip=z), rel, monkeypatch)
 
 
 @pytest.mark.requires_client_data

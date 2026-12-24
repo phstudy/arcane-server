@@ -115,6 +115,45 @@ async def test_new_player_gets_claimable_welcome_message(client, quiet):
     assert list(inbox.messages) == []  # and the welcome message is not re-sent
 
 
+async def test_an_empty_message_id_claims_every_mail_with_a_reward_once(client, quiet):
+    """The inbox's CLAIM ALL button (arcane-patcher adds it)."""
+    game, pid = game_of(client), client.public_id
+
+    def send(**kw) -> str:
+        return inbox_store.send_inbox_message(game, pid, subject_key="CSR_GIFT_SUBJECT", body_key="CSR_GIFT_BODY", **kw)
+
+    async def listed() -> dict[str, int]:
+        inbox = await client.call("get_inbox_messages", pb.InboxMessagesRequest(), pb.InboxMessagesResponse)
+        return {m.id: m.status for m in inbox.messages}
+
+    async def claim(message_id: str = "") -> dict[int, int]:
+        res = await client.call("mark_inbox_message_as_claimed", pb.InboxMarkAsClaimedRequest(message_id=message_id),
+                                pb.InboxMarkAsClaimedResponse)
+        return delta_map(res.inventory_delta)
+
+    await listed()  # the welcome mail is delivered
+    gifts = [send(attachments=[(GOLD, 5)]), send(attachments=[(GOLD, 7), (GEMS, 3)])]
+    news = send()
+    odd = send(attachments=[(GOLD, 0), (1, 9)])  # a zero count, an item the client does not know
+    expired = send(attachments=[(GOLD, 1000)])  # sent, then left until past its expiry
+    inbox_store._conn(game).execute("UPDATE inbox_message SET expires_at=? WHERE id=?", (int(quiet) - 60, expired))
+    taken = send(attachments=[(GOLD, 500)])
+    await claim(taken)
+    welcome = dict(inbox_store.WELCOME_ATTACHMENTS)
+    gold, gems = item_count(player_of(client), GOLD), item_count(player_of(client), GEMS)
+
+    got = await claim()
+    assert got[GOLD] == 12 + welcome.get(GOLD, 0) and got[GEMS] == 3 + welcome[GEMS]
+    assert item_count(player_of(client), GOLD) == gold + got[GOLD]
+    assert item_count(game.db.load_player(pid), GEMS) == gems + got[GEMS]  # stored, not just cached
+    after = await listed()
+    assert {after[i] for i in (*gifts, taken, inbox_store.WELCOME_ID)} == {pb.CLAIMED_af10}
+    assert after[news] == after[odd] == pb.UNREAD and expired not in after
+
+    assert await claim() == {}  # a second tap: nothing left, no error
+    assert item_count(player_of(client), GOLD) == gold + got[GOLD]
+
+
 async def test_mark_all_read_and_send_hook(client, quiet):
     game = game_of(client)
     mid = inbox_store.send_inbox_message(

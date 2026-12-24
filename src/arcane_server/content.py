@@ -26,6 +26,7 @@ import hashlib
 import json
 import logging
 import lzma
+import zipfile
 import zlib
 import uuid
 from dataclasses import dataclass, field
@@ -42,6 +43,9 @@ from arcane_server.proto import serverproto_pb2 as pb
 log = logging.getLogger(__name__)
 
 FALLBACK_LANGUAGE = "English"
+# The bundles the app's build changed (its own screens in place of the set's), as rows of the bundle list: {"bundles":
+# [{"bundleName", "crc", "downloadSizeByte"}]}. The offline app carries it next to its bundle list.
+CHANGED_BUNDLES = "changed_bundles.json"
 _NAMESPACE = uuid.UUID("5b0e0d6e-6d2b-4b8f-9a53-2f1f0b6c2d10")
 
 
@@ -128,6 +132,30 @@ def read_metadata(path: Path) -> pb.AssetBundleMetadata:
     # ignore_unknown_fields: some copies of the file carry an extra bundleUrlPrefix field
     json_format.ParseDict(json.loads(path.read_text(encoding="utf-8")), meta, ignore_unknown_fields=True)
     return meta
+
+
+def changed_bundles(settings: Settings) -> list[dict]:
+    """The rows of CHANGED_BUNDLES, none without the file. From where the bundles are (the zip, when they are in one): a
+    copy unpacked earlier may be another build's."""
+    try:
+        if settings.content_zip is not None:
+            prefix = bundle_store.set_prefix(settings.content_zip_root, settings.client)
+            with zipfile.ZipFile(settings.content_zip) as z:
+                data = z.read(prefix + CHANGED_BUNDLES)
+        else:
+            data = (settings.content_dir / CHANGED_BUNDLES).read_bytes()
+    except (KeyError, FileNotFoundError, NotADirectoryError):
+        return []
+    return json.loads(data)["bundles"]
+
+
+def take_changed_bundles(meta: pb.AssetBundleMetadata, changed: list[dict]) -> None:
+    """Put the changed bundles' sizes and CRCs into the bundle list, which the files are then checked against and
+    clients are served."""
+    rows = {row["bundleName"]: row for row in changed}
+    for b in meta.bundle_info:
+        if row := rows.get(b.bundle_name):
+            b.download_size_byte, b.crc = row["downloadSizeByte"], row["crc"]
 
 
 def bundle_crcs(bundles: BundleStore | Path, names: list[str], cache_file: Path | None = None) -> dict[str, int | None]:
@@ -247,6 +275,8 @@ class Content:
                 raise ContentError(str(e)) from None
         c = cls(ClientRelease.load(settings.client_release_json), settings.content_dir, bundles)
         meta = read_metadata(c.asset_metadata_json) if c.asset_metadata_json.is_file() else None
+        if meta is not None:
+            take_changed_bundles(meta, changed_bundles(settings))
         problems = c.problems(meta)
         if problems:
             raise ContentError(
