@@ -115,7 +115,7 @@ async def test_new_player_gets_claimable_welcome_message(client, quiet):
     assert list(inbox.messages) == []  # and the welcome message is not re-sent
 
 
-async def test_an_empty_message_id_claims_every_mail_with_a_reward_once(client, quiet):
+async def test_an_empty_message_id_claims_every_reward_once_and_empties_the_inbox(client, quiet):
     """The inbox's CLAIM ALL button (arcane-patcher adds it)."""
     game, pid = game_of(client), client.public_id
 
@@ -146,12 +146,16 @@ async def test_an_empty_message_id_claims_every_mail_with_a_reward_once(client, 
     assert got[GOLD] == 12 + welcome.get(GOLD, 0) and got[GEMS] == 3 + welcome[GEMS]
     assert item_count(player_of(client), GOLD) == gold + got[GOLD]
     assert item_count(game.db.load_player(pid), GEMS) == gems + got[GEMS]  # stored, not just cached
-    after = await listed()
-    assert {after[i] for i in (*gifts, taken, inbox_store.WELCOME_ID)} == {pb.CLAIMED_af10}
-    assert after[news] == after[odd] == pb.UNREAD and expired not in after
+    # every listed mail is gone: claimed now or before, without a reward, with one the client does not know
+    stored = dict(inbox_store._conn(game).execute("SELECT id, status FROM inbox_message WHERE public_id=?", (pid,)))
+    assert {stored[i] for i in (*gifts, taken, news, odd, inbox_store.WELCOME_ID)} == {pb.DELETED}
+    assert stored[expired] == pb.UNREAD  # not listed: left as it is
+    assert await listed() == {} and inbox_store.unread_inbox_count(game, pid) == 0  # nor is the welcome mail sent again
 
     assert await claim() == {}  # a second tap: nothing left, no error
     assert item_count(player_of(client), GOLD) == gold + got[GOLD]
+    later = send(attachments=[(GOLD, 1)])  # mail that comes afterwards is listed as ever
+    assert await listed() == {later: pb.UNREAD}
 
 
 async def test_mark_all_read_and_send_hook(client, quiet):

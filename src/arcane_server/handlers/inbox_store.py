@@ -407,19 +407,22 @@ async def mark_all_inbox_messages_as_read(session: Session, req: pb.InboxMarkAll
 
 
 def _claim_all(session: Session) -> pb.InboxMarkAsClaimedResponse:
-    """Every listed mail with something left to claim, granted as one delta (nothing left: an empty one)."""
+    """Empties the inbox: every listed mail with something left to claim is granted, as one delta (nothing left: an
+    empty one), and every listed mail is deleted, with a reward or not."""
     game, public_id = session.game, session.public_id
     items = game.gamedata.by_id("inventoryItem")
-    mails = [m for m in _visible_messages(game, public_id) if _has_reward(game, m.status, m)]
+    mails = _visible_messages(game, public_id)
     res = pb.InboxMarkAsClaimedResponse()
     total: dict[int, int] = {}
     for m in mails:
+        if not _has_reward(game, m.status, m):
+            continue
         for a in m.attachments:
             if a.id in items and a.count > 0:
                 total[a.id] = total.get(a.id, 0) + a.count
     _grant(session, res.inventory_delta, total.items())
     for m in mails:
-        _set_status(game, public_id, m.id, pb.CLAIMED_af10)
+        _set_status(game, public_id, m.id, pb.DELETED)
     session.save()
     return res
 
