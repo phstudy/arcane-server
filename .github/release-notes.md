@@ -1,11 +1,14 @@
-## What's new in 0.16.9
+## What's new in 0.16.10
 
-- Towers of Endurance: after a VIP AUTO COMPLETE that stopped below the top floor, BATTLE answered "Bad request". That
-  floor now shows its enemies and BATTLE is greyed out with the game's own "restart the tower to continue" message, as
-  in the original. Towers already stuck that way show it too. (#28)
+- Inbox: the server takes one request that claims every mail. Every unexpired mail that still holds a reward is granted
+  once; no mail is deleted, and a second request grants nothing. The CLAIM ALL button that sends it comes with apps built
+  with arcane-patcher 0.11.1 or later.
+- Offline app: the server accepts screens that the app build changed (arcane-patcher 0.11.1's inbox and SELECT FILTER
+  window).
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. Hosts: update to 0.16.9.
+opens; the button and the filter field need a rebuild with arcane-patcher 0.11.1. Hosts: update to 0.16.10, or CLAIM ALL
+answers with an error.
 
 ## Arcane Play: download and play
 
