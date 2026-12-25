@@ -1,14 +1,11 @@
-## What's new in 0.16.10
+## What's new in 0.16.11
 
-- Inbox: the server takes one request that claims every mail. Every unexpired mail that still holds a reward is granted
-  once; no mail is deleted, and a second request grants nothing. The CLAIM ALL button that sends it comes with apps built
-  with arcane-patcher 0.11.1 or later.
-- Offline app: the server accepts screens that the app build changed (arcane-patcher 0.11.1's inbox and SELECT FILTER
-  window).
+- Inbox: CLAIM ALL also empties the inbox. It claims the rewards of every mail that has not expired, as before, and then
+  deletes every mail listed, announcements without a reward too. With "Rewards only" chosen for the inbox, the mail that
+  choice hides is kept. The button comes with apps built with arcane-patcher 0.11.1 or later.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens; the button and the filter field need a rebuild with arcane-patcher 0.11.1. Hosts: update to 0.16.10, or CLAIM ALL
-answers with an error.
+opens. Hosts: update to 0.16.11.
 
 ## Arcane Play: download and play
 
