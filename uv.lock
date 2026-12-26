@@ -190,7 +190,7 @@ wheels = [
 
 [[package]]
 name = "arcane-server"
-version = "0.16.14"
+version = "0.16.15"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },

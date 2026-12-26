@@ -1,11 +1,12 @@
-## What's new in 0.16.14
+## What's new in 0.16.15
 
-- Sorcerer's Tournament: the daily reward reaches your inbox every day. Until now a player who logged in once a day
-  hardly ever got it, or got several at once, and with the reward time set to the daily reset it practically never
-  came. The first one after the update can bring some you missed with it, up to 3 in all.
+- Club Conquest: the reward chests now hold what the original's did: Peter Pan, Wendy and Smee tokens, gear materials
+  (a higher tier the stronger your club, T7 from 2.5 million total power), Level Up Potions, Ability Runes, and more
+  gold and Club Coins; 1st place also gets 100 Ultimate Chest tokens. Every registered member gets the same chest, in
+  the losing club too. Gems are no longer in the chests, as in the original.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.14.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.15.
 
 ## Arcane Play: download and play
 
