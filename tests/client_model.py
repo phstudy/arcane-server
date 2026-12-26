@@ -204,6 +204,12 @@ def should_show_daily_login(p: pb.Player) -> bool:
     return not st.today_claimed and st.definition_id != 0
 
 
+def koth_day_ended(p: pb.Player, now: int) -> bool:
+    """The client asks for the tournament rewards (koth_send_payout) when a screen is left and koth_payout_timestamp has
+    passed; nothing else makes it ask."""
+    return p.koth_payout_timestamp < now
+
+
 def claimable_daily_reward(p: pb.Player, now: int) -> pb.DailyReward | None:
     """The limited-time calendar the client counts as claimable: the first of player.daily_rewards whose reset_time has
     passed and that is not is_preview. `completed` is not looked at: a finished calendar whose reset_time has passed

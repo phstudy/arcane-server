@@ -734,8 +734,10 @@ def normalize_player(gd: Gamedata, p: pb.Player, now: int, tz: str | None = None
         dls = p.daily_login_status
         dls.today_claimed = False
         dls.today_bonus_granted = False  # a new month restarts the calendar: handlers/home.roll_daily_login
-        if p.koth_payout_timestamp and p.koth_payout_timestamp <= now:
-            p.koth_payout_timestamp = next_koth_payout(gd, now, tz, p.koth_payout_custom_time_offset)
+        # A payout time that has passed stays: only that makes the client ask for the reward (koth_send_payout, which
+        # sets the next one). One beyond the next payout (an account from another calendar) would never pass.
+        p.koth_payout_timestamp = min(p.koth_payout_timestamp,
+                                      next_koth_payout(gd, now, tz, p.koth_payout_custom_time_offset))
     if p.level == 0:
         p.level = 1
     if not p.creation_timestamp:
