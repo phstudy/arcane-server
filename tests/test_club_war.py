@@ -224,7 +224,8 @@ async def test_simulation_and_rewards(member, server):
     assert ("FIRST PLACE" if rw.place == 1 else "SECOND PLACE") in client_text(game, mails[0].body_key)
     # the chest's image is the client's chest prefab (bundle ui_club_war: chest_epic / chest_rare / chest_fill),
     # which the rewards list and the chest popup put under their chest roots; a texture path showed nothing
-    assert {c.image for c in rw.club_war_rewards} <= {f"ui_club_war/chest_{k}" for k in ("epic", "rare", "fill")}
+    # (every member's chest is the same one)
+    assert {(c.image, c.name_key) for c in rw.club_war_rewards} == {("ui_club_war/chest_fill", "CLUB_WAR_FILL_CHEST_NAME")}
     chest = next(c for c in rw.club_war_rewards if not c.HasField("profile"))
     opened = await member.call("club_war_open_reward", pb.ClubWarOpenRewardRequest(id=chest.id),
                                pb.ClubWarOpenRewardResponse)
@@ -233,13 +234,17 @@ async def test_simulation_and_rewards(member, server):
     env = await member.call_raw("club_war_open_reward", pb.ClubWarOpenRewardRequest(id=chest.id))
     assert env.response_code == pb.PLAYER_ALREADY_CLAIMED_CLUB_REWARD
     tiers = await member.call("club_war_tiered_rewards", pb.ClubWarTierRewardsRequest(), pb.ClubWarTierRewardsResponse)
-    _assert_tiers_as_the_client_groups_them(tiers, places=2)
-    # the opened chest holds its kind's items at the club's place and power tier
+    _assert_tiers_as_the_client_groups_them(game, st["war_id"], tiers, places=2)
+    # the opened chest holds the items of the club's place and power tier, the ones the tier list shows
     st = cw._load(game, cid)
     team = cw.team_of(st, cid)
     tier = cw._current_rewards(st, team)["tier"]
     assert tier == cw.power_tier(cw._power_score(game, st, team))
-    assert {(i.id, i.count) for i in opened.reward.items} == set(cw._chest_items(chest_kind(opened), rw.place, tier))
+    contents = {(i.id, i.count) for i in opened.reward.items}
+    assert contents == {(i.id, i.count) for i in opened.inventory_delta.items}
+    assert contents == set(cw.chest_items(game.gamedata, st["war_id"], rw.place, tier))
+    row = tiers.club_war_rank_rewards[(rw.place - 1) * len(cw.POWER_TIERS) + tier]
+    assert contents == {(r.item_id, r.count_max) for r in row.reward_ranges}
     # after the war ends the next one starts in BATTLE; the old rewards stay visible
     st = cw._load(game, cid)
     st["start"] -= offs[-1]
@@ -813,11 +818,8 @@ async def test_browser_club_war_battle_without_unit_results_keeps_the_defenders(
     assert cw._load(game, HOME_CLUB)["defenses"][alive[0]["id"]]["health"] == before
 
 
-def chest_kind(opened: pb.ClubWarOpenRewardResponse) -> str:
-    return next(k for k, (name, _, _) in cw.CHESTS.items() if name == opened.reward.name_key)
-
-
-def _assert_tiers_as_the_client_groups_them(tiers: pb.ClubWarTierRewardsResponse, places: int) -> None:
+def _assert_tiers_as_the_client_groups_them(game, war_id: str, tiers: pb.ClubWarTierRewardsResponse,
+                                            places: int) -> None:
     """The client splits the entries in thirds (1st, 2nd, 3rd place; each third a tier per entry, ascending power
     ceilings, the previous ceiling + 1 its floor) and shows no tier with fewer than 3 entries."""
     rows = list(tiers.club_war_rank_rewards)
@@ -829,11 +831,65 @@ def _assert_tiers_as_the_client_groups_them(tiers: pb.ClubWarTierRewardsResponse
         assert [t.tier_powerscore for t in third] == list(cw.POWER_TIERS)
         for tier, t in enumerate(third):
             place = min(rank, places)
-            assert {(r.item_id, r.count_min, r.count_max) for r in t.reward_ranges} == {
-                (i, lo, hi) for (i, lo), (_, hi) in zip(cw._chest_items("fill", place, tier),
-                                                       cw._chest_items("epic", place, tier))}
-    # a higher tier holds more
-    assert rows[n - 1].reward_ranges[0].count_max > rows[0].reward_ranges[0].count_max
+            assert [(r.item_id, r.count_min, r.count_max) for r in t.reward_ranges] == [
+                (i, n, n) for i, n in cw.chest_items(game.gamedata, war_id, place, tier)]
+
+
+# item ids of the chests: gold, potions, club coins, Alpha / Beta / Gamma Ability Runes, Ultimate Chest token
+_BASE = (13, 26, 3058145459290044, 133, 3883066061505188, 6221535176831871, 6463010382463932)
+_PETER_PAN, _WENDY, _SMEE = 7657021993381566, 5958874679005906, 952448959030330
+
+
+def test_chest_holds_what_the_original_gave(server):
+    """The amounts of the original's 1st and 2nd place chests, with the tokens of the characters Club Conquest gave
+    from 2021-11 on (Peter Pan, Wendy, Smee) and no gems."""
+    gd = _game(server).gamedata
+    first, second, third = (dict(cw.chest_items(gd, "w", place, 0)) for place in (1, 2, 3))
+    assert [first.get(i) for i in _BASE] == [150_000, 10_000, 6_000, 30, 10, 5, 100]
+    assert [second.get(i) for i in _BASE] == [125_000, 9_000, 6_000, 30, 10, 2, None]
+    assert [first.get(i) for i in (_PETER_PAN, _WENDY, _SMEE)] == [8, 3, 3]
+    assert [second.get(i) for i in (_PETER_PAN, _WENDY, _SMEE)] == [5, 3, 3]
+    for item, n in third.items():
+        if item in (*_BASE, _PETER_PAN, _WENDY, _SMEE):
+            assert 0 < n <= second[item]
+    assert not {31} & {*first, *second, *third}
+
+
+def test_chest_gear_follows_the_power_tier(server):
+    """Gear materials by power tier, T7 from 2,500,000 up; the better place gets more, every member of a war the same,
+    another war others."""
+    from arcane_server import passholder_chests
+
+    gd = _game(server).gamedata
+    items = gd.by_id("inventoryItem")
+
+    def gear(war: str, place: int, tier: int) -> dict[int, int]:
+        return {i: n for i, n in cw.chest_items(gd, war, place, tier) if items[i]["type"] == "UNIT_GEAR"}
+
+    tiers = [next(t for t in range(1, 10) if set(gear("w", 1, p)) <= {i for i, _ in passholder_chests.gear(gd, t).materials})
+             for p in range(len(cw.POWER_TIERS))]
+    assert tiers == sorted(tiers) and max(tiers) == 7
+    assert tiers[cw.power_tier(2_500_000)] == tiers[cw.power_tier(3_000_000)] == 7 and tiers[0] < 7
+    assert len(gear("w", 1, 6)) > len(gear("w", 1, 5))
+    for p in range(len(cw.POWER_TIERS)):
+        first, second, third = (gear("w", place, p) for place in (1, 2, 3))
+        assert third and third.items() <= second.items() < first.items()
+        assert first == gear("w", 1, p)
+    assert len({tuple(sorted(gear(f"war{n}", 1, 6))) for n in range(10)}) > 1
+
+
+async def test_rewards_of_a_war_finished_before_the_update(member, server):
+    """Chests stored with the older kinds (epic / rare / fill) still list and open."""
+    game = _game(server)
+    await member.call("club_war", pb.ClubWarRequest(), pb.ClubWarResponse)
+    cid = HOME_CLUB
+    st = cw._load(game, cid)
+    chests = [{"id": f"c{i}", "kind": k, "opened_by": "", "opened_at": 0} for i, k in enumerate(("epic", "rare", "fill"))]
+    st["prev_rewards"] = {str(cw.team_of(st, cid)): {
+        "place": 1, "created": cw.now_s(), "chests": chests, "telemetry": "old", "eligible": [USER_ID], "tier": 2}}
+    cw._save(game, cid, st)
+    opened = await member.call("club_war_open_reward", pb.ClubWarOpenRewardRequest(id="c0"), pb.ClubWarOpenRewardResponse)
+    assert {(i.id, i.count) for i in opened.reward.items} == set(cw.chest_items(game.gamedata, "old", 1, 2))
 
 
 def test_power_tier_bounds():

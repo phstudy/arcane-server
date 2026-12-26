@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from calendar import monthrange
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
+from itertools import chain
 from typing import TYPE_CHECKING, Any
 
 from arcane_server import clock, content_data, schedule
@@ -525,15 +526,18 @@ def expeditions_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
 
 
 def club_war_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
-    """Club Conquest chests (club_war.CHESTS), each war (schedule.club_war_source; always on: the whole range)."""
+    """Club Conquest chests (club_war.CHESTS, and the gear of every power tier), each war (schedule.club_war_source;
+    always on: the whole range)."""
     from arcane_server.handlers import club_war
 
+    most: dict[int, int] = {}
+    gear = [club_war.gear_materials(game.gamedata, tier) for tier in range(len(club_war.POWER_TIERS))]
+    for item, n in chain(*club_war.CHESTS.values(), *gear):
+        most[item] = max(most.get(item, 0), n)
     wars = [(it.begin, it.end) for it in schedule.club_war_source(game, lo, hi)] or [(lo, hi)]
     for begin, end in wars:
-        for _name, _image, contents in club_war.CHESTS.values():
-            for item, n in contents:
-                if n > 0:
-                    yield Grant("club_war", item, 0, n, begin, end, 1, (Row("club_war"),), "place")
+        for item, n in most.items():
+            yield Grant("club_war", item, 0, n, begin, end, 1, (Row("club_war"),), "place")
 
 
 def club_quests_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:

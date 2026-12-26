@@ -53,6 +53,15 @@ async def test_gold_is_everywhere(client):
         assert 0 <= r.raid_id.tier_index < info.tiers and r.raid_name == f"RAID_{info.key}_NAME"
 
 
+async def test_peter_pan_characters_come_from_club_conquest(client):
+    """The Club Conquest chests give Peter Pan, Wendy and Smee tokens and gear up to T7: FIND leads there."""
+    from arcane_server.handlers import club_war
+
+    t7 = club_war.gear_materials(game_of(client).gamedata, len(club_war.POWER_TIERS) - 1)[0][0]
+    for item in (club_war.PETER_PAN_TOKEN, club_war.WENDY_TOKEN, club_war.SMEE_TOKEN, t7):
+        assert (await find(client, item)).club_war, item
+
+
 async def test_event_sources_match_served_events(client):
     game = game_of(client)
     now = events._now()
