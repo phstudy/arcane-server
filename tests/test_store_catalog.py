@@ -123,7 +123,8 @@ def gained(before: pb.Player, after: pb.Player, cost_item: int | None) -> bool:
         return True
     if [u.SerializeToString() for u in before.unit_inventory] != [u.SerializeToString() for u in after.unit_inventory]:
         return True
-    keep = ("item_inventory", "unit_inventory", "activities", "next_free_store_item_timestamp")
+    # energy_trackers: only when each energy last regenerated (moves with the clock); the energy itself is an item
+    keep = ("item_inventory", "unit_inventory", "activities", "next_free_store_item_timestamp", "energy_trackers")
     x, y = pb.Player(), pb.Player()
     x.CopyFrom(before)
     y.CopyFrom(after)
