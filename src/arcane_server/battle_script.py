@@ -1,5 +1,6 @@
 """The battle script (gamedata `battleScript`: '//$sz' + uncompressed length + zlib stream of minified JS) and the
-server's fixes to bugs in it.
+server's fixes to bugs in it: the ones below break a battle; ability_fixes.py holds the abilities that did not do what
+they say.
 
 Each fix replaces one exact snippet of the original script (`FIXES`); one that is missing or appears more than once
 fails the startup (`problems`, a content check), so a different gamedata cannot silently skip a fix or patch the
@@ -22,6 +23,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from arcane_server import flatbuf
+from arcane_server.ability_fixes import ABILITY_FIXES
 
 SCRIPT_MAGIC = b"//$sz"
 
@@ -157,6 +159,7 @@ FIXES: tuple[Fix, ...] = (
         replace="0<(t=o.vt.ud(o.on(),!0,!1).filter(function(t){return t.O2(X.YX)})).length&&t[tt.Mx(t.length)].ui(o,n)",
         why="an Imposter of Doc throws on its basic attack",
     ),
+    *(Fix(*f) for f in ABILITY_FIXES),
 )
 
 
@@ -165,9 +168,13 @@ def apply_fixes(js: str) -> str:
                 if js.count(f.find) != 1]
     if problems:
         raise RuntimeError("battleScript fixes do not match this gamedata's script:\n  " + "\n  ".join(problems))
-    for f in FIXES:
-        js = js.replace(f.find, f.replace)
-    return js
+    out, done = [], 0  # joined in one pass: a replace of the whole script per fix takes seconds on a phone
+    for at, f in sorted(((js.index(f.find), f) for f in FIXES), key=lambda x: x[0]):
+        if at < done:
+            raise RuntimeError(f"battleScript fix {f.name} changes what the fix before it in the script changes")
+        out += js[done:at], f.replace
+        done = at + len(f.find)
+    return "".join(out) + js[done:]
 
 
 @cache

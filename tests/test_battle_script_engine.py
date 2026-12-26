@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from arcane_server import battle_bootstrap, battle_script
+from arcane_server.ability_fixes import ABILITY_FIXES
 from arcane_server.battle_server import seeding
 from arcane_server.battle_server.engine import EngineCommand, EngineError, EngineProcess
 from arcane_server.config import load_settings
@@ -87,11 +88,12 @@ async def play(js: str, boot: bytes, seed: int) -> str:
         await engine.close()  # a helper stuck in a turn is killed after its grace period
 
 
-def script_without(raw: bytes, name: str) -> str:
-    """The script with every fix but `name`."""
-    js = battle_script.decode(raw)
+def script(raw: bytes, without: str = "") -> str:
+    """The script with every fix but `without`, and without ability_fixes.py: a repaired ability takes a recorded battle
+    another way."""
+    js, repaired = battle_script.decode(raw), {name for name, *_ in ABILITY_FIXES}
     for f in battle_script.FIXES:
-        if f.name != name:
+        if f.name != without and f.name not in repaired:
             js = js.replace(f.find, f.replace)
     return js
 
@@ -102,5 +104,7 @@ async def test_each_fix_makes_its_battle_end(case):
     gd = Gamedata(load_settings().gamedata_json)
     raw = bytes(gd.raw["battleScript"])
     boot = bootstrap(gd, case)
-    assert (await play(script_without(raw, case["fix"]), boot, case["seed"])).startswith("error: ")
+    assert (await play(script(raw, case["fix"]), boot, case["seed"])).startswith("error: ")
+    assert (await play(script(raw), boot, case["seed"])).startswith("won ")
+    # what is served plays too
     assert (await play(battle_script.decode(battle_script.fixed_script(raw)), boot, case["seed"])).startswith("won ")

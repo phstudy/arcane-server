@@ -21,9 +21,14 @@ def game(client):
 def test_every_fix_matches_the_gamedata_script_once(game):
     raw = bytes(game.gamedata.raw["battleScript"])
     assert battle_script.problems(raw) == []
-    fixed = battle_script.decode(battle_script.fixed_script(raw))
-    for f in battle_script.FIXES:
-        assert fixed.count(f.replace) == 1 and f.find not in fixed
+    js = battle_script.decode(raw)
+    for f in battle_script.FIXES:  # one by one, as the multiplayer app applies the list
+        assert js.count(f.find) == 1 and f.find != f.replace, f.name
+        js = js.replace(f.find, f.replace)
+    assert battle_script.decode(battle_script.fixed_script(raw)) == js
+    names = [f.name for f in battle_script.FIXES]
+    assert len(set(names)) == len(names)
+    assert all(f.replace and "\n" not in f.why for f in battle_script.FIXES)
 
 
 def test_a_fix_that_no_longer_matches_fails_the_startup_check(game, monkeypatch):
