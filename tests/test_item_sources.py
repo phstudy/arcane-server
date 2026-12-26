@@ -74,12 +74,6 @@ SEVEN_STAR_EXCEPTIONS: dict[str, str] = {
     "ELIZABETH SWANN": "contest-rank dependent (276 at #51+ in 2y; #26-50 reaches 330)",
 }
 
-# Gear a playable character needs that no regular source gives and no recipe makes: only the club's donations.
-GEAR_SOURCE_EXCEPTIONS = {
-    "ENCHANTMENT_01_DEFENSE_HEALTH_NAME": "Platinum Donald's; no source of the original is known",
-    "ENCHANTMENT_02_HEALTH_RECOVERY_NAME": "Platinum Donald's; no source of the original is known",
-}
-
 
 def test_every_gear_a_character_needs_can_be_earned_or_crafted(server):
     """Player report 2026-12-24: Bruno's and Pepa's T1 Hex Mote came only from club requests and a rare paid offer.
@@ -100,7 +94,7 @@ def test_every_gear_a_character_needs_can_be_earned_or_crafted(server):
             if r.get("type") == "UNIT_GEAR" and r.get("nameKey", "").startswith("ENCHANTMENT_")}
     needed = {int(n) for u in playable_units(game.gamedata) for n in re.findall(r"\d+", str(u))} & set(gear)
     assert len(needed) > 100
-    assert {gear[i] for i in needed if not obtainable(i)} == set(GEAR_SOURCE_EXCEPTIONS)
+    assert sorted(gear[i] for i in needed if not obtainable(i)) == []
 
 
 FREE_REPEATABLE_SYSTEMS = frozenset({"campaign", "shipments", "daily_quests", "raids", "events", "tower_events"})

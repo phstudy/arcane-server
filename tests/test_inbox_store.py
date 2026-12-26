@@ -7,6 +7,7 @@ import time
 import pytest
 import time_machine
 
+from arcane_server import loot
 from arcane_server.app import GAME
 from arcane_server.handlers import inbox_store, login_calendars, special_offers
 from arcane_server.handlers import passport as P
@@ -522,6 +523,64 @@ async def test_chests_hold_the_characters_added_later(client):
         assert any(o.item_id == EEYORE_TOKEN and o.weight > 0 for s in table for o in s.options)
     one = inbox_store.pack_table(game, by_name(store, "STORE_ITEM_ULTIMATE_CHEST_NAME"))
     assert {(o.lo, o.hi) for s in one for o in s.options if o.item_id == EEYORE_TOKEN} <= {(n, n) for n in range(8, 26)}
+
+
+LOYALTY_CHEST = "STORE_ITEM_FREE_PACK_LOYALTY_NAME"
+ALPHA, BETA, GAMMA, STRANGE_FIBER = 133, 3883066061505188, 6221535176831871, 2231922868182045
+OLAF_TOKEN, ANNA_TOKEN, MULAN_TOKEN = 6123716423516406, 748231379358511, 6040517570001758
+
+
+async def _loyalty_chest(client, level: int) -> tuple[pb.StoreItem, dict[int, tuple[int, int]], list]:
+    """(the chest as a player of `level` sees it, item -> count range it lists, the table opening it rolls)."""
+    player_of(client).level = level
+    chest = by_name(await client.call("store", pb.StoreRequest(), pb.StoreResponse), LOYALTY_CHEST)
+    return chest, {c.item_id: (c.count_min, c.count_max) for c in chest.item_counts}, \
+        inbox_store.pack_table(game_of(client), chest)
+
+
+async def test_the_loyalty_chest_gets_better_with_the_players_level(client):
+    """Player report 2026-12-18: the Loyalty Chest gave everybody a low level's contents (content/store/chest_levels.json)."""
+    game = game_of(client)
+    assert inbox_store.chest_level_problems(game) == []
+    recorded = next(it for it in inbox_store._store_index().values() if it.name_key == LOYALTY_CHEST)
+    for level in (15, 25):  # the recorded contents: Olaf (from 15), no Anna (from 26)
+        chest, _, _ = await _loyalty_chest(client, level)
+        assert list(chest.item_counts) == list(recorded.item_counts)
+    _, low, _ = await _loyalty_chest(client, 14)
+    assert OLAF_TOKEN not in low
+    _, mid, _ = await _loyalty_chest(client, 54)  # an opening at 54: 8 alpha, 5 beta, 5 Strange Fiber, no gamma
+    assert mid[ALPHA] == (8, 12) and mid[BETA] == (4, 6) and GAMMA not in mid
+    assert STRANGE_FIBER in mid and ANNA_TOKEN in mid and MULAN_TOKEN in mid
+    _, high, _ = await _loyalty_chest(client, 55)
+    assert high[GAMMA] == (1, 3)
+
+
+async def test_a_loyalty_chest_always_holds_one_token_card_and_two_gear_cards(client):
+    types = loot.item_types(game_of(client).gamedata)
+    for level, gear_cards in ((20, 2), (54, 2), (60, 3)):
+        _, listed, table = await _loyalty_chest(client, level)
+        kinds = [{types[o.item_id] for o in s.options} for s in table]
+        assert all(s.chance == 1.0 and sum(o.weight for o in s.options) == pytest.approx(1.0) for s in table)
+        assert kinds.count({"UNIT_PROMOTION_MATERIAL"}) == 1 and kinds.count({"UNIT_GEAR"}) == gear_cards
+        assert {o.item_id for s in table for o in s.options} == set(listed)  # what is listed is what can drop
+
+
+async def test_the_loyalty_chest_gains_about_377_gems_of_value_at_level_60(client):
+    """The community's chest values before and after the level 60 update of June 2021: 522 -> 899 gems."""
+    val = inbox_store._valuation(game_of(client).gamedata)
+    before, after = [loot.expected_value(val, (await _loyalty_chest(client, lv))[2]) for lv in (59, 60)]
+    assert after - before == pytest.approx(377, abs=25)
+
+
+async def test_opening_a_loyalty_chest_grants_the_players_levels_contents(client):
+    chest, listed, _ = await _loyalty_chest(client, 60)
+    set_count(client, chest.cost.item_id, chest.cost.count)
+    res = await client.call("buy_store_item", pb.BuyStoreItemRequest(store_item_id=chest.id), pb.BuyStoreItemResponse)
+    got = [i for i in res.inventory_delta.items if i.count > 0]
+    assert {BETA, GAMMA} <= {i.id for i in got}
+    assert all(i.id not in listed or i.count <= listed[i.id][1] for i in got)
+    info = await client.call("store_item", pb.StoreItemRequest(store_item_id=chest.id), pb.StoreItemResponse)
+    assert {o.item.item_id for g in info.grants for o in g.options} == set(listed)
 
 
 async def test_token_pack_rarely_gives_hundreds_of_tokens(client):

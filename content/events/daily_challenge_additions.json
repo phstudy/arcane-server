@@ -1,0 +1,52 @@
+{
+ "tiers": [
+  {
+   "event": "7565802179002800",
+   "tier_index": 0,
+   "items": [
+    {
+     "item_id": "1779033436115264",
+     "count_min": 1,
+     "count_max": 2
+    },
+    {
+     "item_id": "6082453001711869",
+     "count_min": 1,
+     "count_max": 2
+    }
+   ]
+  },
+  {
+   "event": "7565802179002800",
+   "tier_index": 1,
+   "items": [
+    {
+     "item_id": "1779033436115264",
+     "count_min": 1,
+     "count_max": 3
+    },
+    {
+     "item_id": "6082453001711869",
+     "count_min": 1,
+     "count_max": 3
+    }
+   ]
+  },
+  {
+   "event": "7565802179002800",
+   "tier_index": 2,
+   "items": [
+    {
+     "item_id": "1779033436115264",
+     "count_min": 2,
+     "count_max": 4
+    },
+    {
+     "item_id": "6082453001711869",
+     "count_min": 2,
+     "count_max": 4
+    }
+   ]
+  }
+ ]
+}

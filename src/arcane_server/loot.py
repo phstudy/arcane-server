@@ -164,6 +164,12 @@ def split_draws(entries: Sequence[tuple[int, int]], draws: int) -> Table:
     return [Slot(opts) for _ in range(draws)]
 
 
+def even_slot(val: Valuation, entries: Sequence[tuple[int, int, int]]) -> Slot:
+    """One pick among (item, lo, hi) entries at equal odds, each with its count distribution."""
+    return Slot(tuple(Option(o.item_id, o.lo, o.hi, o.weight / len(entries))
+                      for i, lo, hi in entries for o in entry_options(val, i, lo, hi)))
+
+
 def pick_slot(val: Valuation, entries: Sequence[tuple[int, int, int]], chance: float = 1.0, bonus: bool = False) -> Slot:
     """One random pick among (item, lo, hi) entries, each weighted by 1 / its expected gem value. Entries of unknown
     value get the median value of the known ones (equal weights when none is known)."""

@@ -128,8 +128,42 @@ def _daily_event_defs() -> dict[int, bytes]:
     return {e.content_id: e.SerializeToString() for e in daily}
 
 
+@cache
+def _served_daily_defs() -> dict[int, bytes]:
+    """The Summoner Challenges with the chance drops the original added to some tiers later
+    (content/events/daily_challenge_additions.json), after the tier's own."""
+    defs = {cid: pb.Event.FromString(raw) for cid, raw in _daily_event_defs().items()}
+    for t in content_data.doc(content_data.DAILY_CHALLENGE_ADDITIONS)["tiers"]:
+        node = defs[int(t["event"])].tiers[t["tier_index"]].battle_node
+        for i in t["items"]:
+            item, lo, hi = int(i["item_id"]), i["count_min"], i["count_max"]
+            node.possible_rewards.extend(pb.ItemCount(item_id=item, count=n) for n in range(lo, hi + 1))
+            node.possible_reward_ranges.add(item_id=item, count_min=lo, count_max=hi)
+    return {cid: e.SerializeToString() for cid, e in defs.items()}
+
+
+def _daily_addition_problems(game: "Game") -> list[str]:
+    """Startup check of DAILY_CHALLENGE_ADDITIONS: each tier and item exists, and the tier does not list it already."""
+    items = game.gamedata.by_id("inventoryItem")
+    defs = {cid: pb.Event.FromString(raw) for cid, raw in _daily_event_defs().items()}
+    out = []
+    for t in content_data.doc(content_data.DAILY_CHALLENGE_ADDITIONS)["tiers"]:
+        cid, index = int(t["event"]), t["tier_index"]
+        where = f"{content_data.DAILY_CHALLENGE_ADDITIONS}: challenge {cid} tier {index}"
+        if cid not in defs or not 0 <= index < len(defs[cid].tiers):
+            out.append(f"{where} does not exist")
+            continue
+        listed = {r.item_id for r in defs[cid].tiers[index].battle_node.possible_reward_ranges}
+        for i in t["items"]:
+            if int(i["item_id"]) not in items or int(i["item_id"]) in listed:
+                out.append(f"{where}: item {i['item_id']} is unknown or already dropped there")
+            if not 0 < i["count_min"] <= i["count_max"]:
+                out.append(f"{where}: item {i['item_id']} has no count range")
+    return out
+
+
 def _daily_event(content_id: int, begin: int) -> pb.Event:
-    e = pb.Event.FromString(_daily_event_defs()[content_id])
+    e = pb.Event.FromString(_served_daily_defs()[content_id])
     e.begin_timestamp, e.end_timestamp = begin, begin + DAY
     return e
 
@@ -496,7 +530,8 @@ def content_problems(game: "Game") -> list[str]:
     references is missing from the content set), its group is in a rotation lane, every localization key its
     group, events and tiers show exists, and no tier's restriction is one no squad can satisfy."""
     cat = catalog(game)
-    out = [f"{k} (content-defined): {why}" for k, why in sorted(cat.rejected.items()) if k in cat.content_keys]
+    out = _daily_addition_problems(game)
+    out += [f"{k} (content-defined): {why}" for k, why in sorted(cat.rejected.items()) if k in cat.content_keys]
     lanes = {g for lane in cat.lanes for g in lane.groups} | cat.permanent_groups()
     for k in sorted(cat.content_keys):
         kind, _, ident = k.partition(":")

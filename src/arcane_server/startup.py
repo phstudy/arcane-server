@@ -125,11 +125,11 @@ def content_checks() -> tuple[Check, ...]:
               lambda g: feature_mail.content_problems(g) + pvp.mail_problems(g.gamedata) + passport.mail_problems(g)),
         Check("achievements", "achievements (content/live/achievements.json) use unknown kinds",
               lambda g: inbox_store.achievement_problems()),
-        Check("store", "content store items (content/store/event_store.json, chest_contents.json, exchange_packs.json, "
-              "exchange_additions.json, "
+        Check("store", "content store items (content/store/event_store.json, chest_contents.json, "
+              "chest_levels.json, exchange_packs.json, exchange_additions.json, "
               "passholder_chests.py) do not resolve",
               lambda g: inbox_store.content_problems(g) + inbox_store.chest_problems(g)
-              + inbox_store.exchange_pack_problems(g) + inbox_store.exchange_addition_problems(g)
+              + inbox_store.chest_level_problems(g) + inbox_store.exchange_pack_problems(g) + inbox_store.exchange_addition_problems(g)
               + passholder_chests.problems(g)),
         Check("store_catalog", "a store item the server hands out has no resolver or nothing to give "
               "(store_catalog.SYSTEMS)", _store_catalog_problems),

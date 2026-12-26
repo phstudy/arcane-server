@@ -1,0 +1,368 @@
+{
+ "chests": [
+  {
+   "store_item": "2919032542707661",
+   "cards": [
+    {
+     "draws": 1,
+     "items": [
+      {
+       "item_id": "13",
+       "count_min": 30000,
+       "count_max": 60000,
+       "max_level": 59
+      },
+      {
+       "item_id": "13",
+       "count_min": 60000,
+       "count_max": 120000,
+       "min_level": 60
+      }
+     ]
+    },
+    {
+     "draws": 1,
+     "items": [
+      {
+       "item_id": "31",
+       "count_min": 5,
+       "count_max": 15
+      }
+     ]
+    },
+    {
+     "draws": 1,
+     "items": [
+      {
+       "item_id": "133",
+       "count_min": 8,
+       "count_max": 12
+      }
+     ]
+    },
+    {
+     "draws": 1,
+     "items": [
+      {
+       "item_id": "3883066061505188",
+       "count_min": 4,
+       "count_max": 6,
+       "min_level": 26
+      }
+     ]
+    },
+    {
+     "draws": 1,
+     "items": [
+      {
+       "item_id": "6221535176831871",
+       "count_min": 1,
+       "count_max": 3,
+       "min_level": 55
+      }
+     ]
+    },
+    {
+     "draws": 1,
+     "items": [
+      {
+       "item_id": "41",
+       "count_min": 2,
+       "count_max": 4
+      },
+      {
+       "item_id": "629555636552897",
+       "count_min": 2,
+       "count_max": 4
+      },
+      {
+       "item_id": "775972187148480",
+       "count_min": 2,
+       "count_max": 4
+      },
+      {
+       "item_id": "1746409571347969",
+       "count_min": 2,
+       "count_max": 4
+      },
+      {
+       "item_id": "2324481078875843",
+       "count_min": 2,
+       "count_max": 4
+      },
+      {
+       "item_id": "2579679074621081",
+       "count_min": 2,
+       "count_max": 4
+      },
+      {
+       "item_id": "2910263815821737",
+       "count_min": 2,
+       "count_max": 4
+      },
+      {
+       "item_id": "4252354700696583",
+       "count_min": 2,
+       "count_max": 4
+      },
+      {
+       "item_id": "4738307322796518",
+       "count_min": 2,
+       "count_max": 4
+      },
+      {
+       "item_id": "4871798268110196",
+       "count_min": 2,
+       "count_max": 4
+      },
+      {
+       "item_id": "6123716423516406",
+       "count_min": 2,
+       "count_max": 4,
+       "min_level": 15
+      },
+      {
+       "item_id": "7375856718904969",
+       "count_min": 2,
+       "count_max": 4
+      },
+      {
+       "item_id": "7907029139353530",
+       "count_min": 2,
+       "count_max": 4
+      },
+      {
+       "item_id": "8290709933838005",
+       "count_min": 2,
+       "count_max": 4
+      },
+      {
+       "item_id": "748231379358511",
+       "count_min": 2,
+       "count_max": 4,
+       "min_level": 26
+      },
+      {
+       "item_id": "6040517570001758",
+       "count_min": 2,
+       "count_max": 4,
+       "min_level": 26
+      }
+     ]
+    },
+    {
+     "draws": 2,
+     "items": [
+      {
+       "item_id": "1949330146132045",
+       "count_min": 2,
+       "count_max": 7,
+       "max_level": 25
+      },
+      {
+       "item_id": "5274591237803763",
+       "count_min": 2,
+       "count_max": 7,
+       "max_level": 25
+      },
+      {
+       "item_id": "8331552497003191",
+       "count_min": 2,
+       "count_max": 7,
+       "max_level": 25
+      },
+      {
+       "item_id": "2836539702967744",
+       "count_min": 2,
+       "count_max": 5,
+       "max_level": 59
+      },
+      {
+       "item_id": "2836539702967744",
+       "count_min": 5,
+       "count_max": 10,
+       "min_level": 60
+      },
+      {
+       "item_id": "3098169505142870",
+       "count_min": 2,
+       "count_max": 5,
+       "max_level": 59
+      },
+      {
+       "item_id": "3098169505142870",
+       "count_min": 5,
+       "count_max": 10,
+       "min_level": 60
+      },
+      {
+       "item_id": "5461757687019266",
+       "count_min": 2,
+       "count_max": 5,
+       "max_level": 59
+      },
+      {
+       "item_id": "5461757687019266",
+       "count_min": 5,
+       "count_max": 10,
+       "min_level": 60
+      },
+      {
+       "item_id": "2231922868182045",
+       "count_min": 2,
+       "count_max": 5,
+       "min_level": 26,
+       "max_level": 59
+      },
+      {
+       "item_id": "2231922868182045",
+       "count_min": 5,
+       "count_max": 10,
+       "min_level": 60
+      },
+      {
+       "item_id": "1171951539086697",
+       "count_min": 2,
+       "count_max": 5,
+       "min_level": 26,
+       "max_level": 59
+      },
+      {
+       "item_id": "1171951539086697",
+       "count_min": 5,
+       "count_max": 10,
+       "min_level": 60
+      },
+      {
+       "item_id": "1982171667398936",
+       "count_min": 2,
+       "count_max": 5,
+       "min_level": 26,
+       "max_level": 59
+      },
+      {
+       "item_id": "1982171667398936",
+       "count_min": 5,
+       "count_max": 10,
+       "min_level": 60
+      },
+      {
+       "item_id": "381128010781287",
+       "count_min": 2,
+       "count_max": 5,
+       "min_level": 26,
+       "max_level": 59
+      },
+      {
+       "item_id": "381128010781287",
+       "count_min": 5,
+       "count_max": 10,
+       "min_level": 60
+      },
+      {
+       "item_id": "7531001555655815",
+       "count_min": 2,
+       "count_max": 5,
+       "min_level": 35,
+       "max_level": 59
+      },
+      {
+       "item_id": "7531001555655815",
+       "count_min": 5,
+       "count_max": 10,
+       "min_level": 60
+      },
+      {
+       "item_id": "5482566426068031",
+       "count_min": 2,
+       "count_max": 5,
+       "min_level": 35,
+       "max_level": 59
+      },
+      {
+       "item_id": "5482566426068031",
+       "count_min": 5,
+       "count_max": 10,
+       "min_level": 60
+      },
+      {
+       "item_id": "5699237400778713",
+       "count_min": 2,
+       "count_max": 5,
+       "min_level": 35,
+       "max_level": 59
+      },
+      {
+       "item_id": "5699237400778713",
+       "count_min": 5,
+       "count_max": 10,
+       "min_level": 60
+      },
+      {
+       "item_id": "2847867582043978",
+       "count_min": 2,
+       "count_max": 5,
+       "min_level": 50,
+       "max_level": 59
+      },
+      {
+       "item_id": "2847867582043978",
+       "count_min": 5,
+       "count_max": 10,
+       "min_level": 60
+      },
+      {
+       "item_id": "6951631747773325",
+       "count_min": 2,
+       "count_max": 5,
+       "min_level": 50,
+       "max_level": 59
+      },
+      {
+       "item_id": "6951631747773325",
+       "count_min": 5,
+       "count_max": 10,
+       "min_level": 60
+      },
+      {
+       "item_id": "3218172284382800",
+       "count_min": 2,
+       "count_max": 5,
+       "min_level": 50,
+       "max_level": 59
+      },
+      {
+       "item_id": "3218172284382800",
+       "count_min": 5,
+       "count_max": 10,
+       "min_level": 60
+      }
+     ]
+    },
+    {
+     "draws": 1,
+     "items": [
+      {
+       "item_id": "3931251970451828",
+       "count_min": 12,
+       "count_max": 16,
+       "min_level": 60
+      },
+      {
+       "item_id": "2250334176732565",
+       "count_min": 12,
+       "count_max": 16,
+       "min_level": 60
+      },
+      {
+       "item_id": "3472383282447130",
+       "count_min": 12,
+       "count_max": 16,
+       "min_level": 60
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

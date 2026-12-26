@@ -531,6 +531,21 @@ async def test_android_event_battle_stays_local(battle_server, client, game):
     assert end.updated_status.battles_remaining == 2
 
 
+async def test_platinum_donalds_gear_drops_in_the_health_challenge(game):
+    """Shelled Heart Mote (T1) and Heartseed (T2), which only club requests gave: chance drops of tiers I-III."""
+    import random
+
+    health, gear = 7565802179002800, {1779033436115264, 6082453001711869}
+    e = ev._daily_event(health, 0)
+    rng = random.Random(1)
+    for i, tier in enumerate(e.tiers):
+        listed = {r.item_id for r in tier.battle_node.possible_reward_ranges if not r.guaranteed}
+        previews = {r.item_id for r in tier.battle_node.possible_rewards}
+        won = {item for _ in range(100) for item, _ in ev._event_loot(game.gamedata, e, tier, pb.EventStatus(), rng, False)}
+        for items in (listed, previews, won):
+            assert items & gear == (gear if i < 3 else set()), i
+
+
 # --- tower event ------------------------------------------------------------------------------------------------
 
 

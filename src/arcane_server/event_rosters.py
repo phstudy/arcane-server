@@ -155,7 +155,7 @@ EVENT_MUTATORS: dict[int, tuple[int, ...]] = {
 # Rebuilt events (content/events/<name>.json) carry their own: each event's "roster" ({"bosses", "minions",
 # "boss_from_tier", "companions", "allies"}) and "mutators" (ids, one or one per tier) sit next to its definition.
 CONTENT_EVENTS_DIR = content_data.CONTENT / "events"
-_NOT_EVENTS = {Path(content_data.EVENT_CATALOG).name, Path(content_data.DAILY_CHALLENGES).name}
+_NOT_EVENTS = {Path(rel).name for rel in content_data.NOT_EVENTS}
 
 
 def content_event_docs(directory: Path = CONTENT_EVENTS_DIR) -> list[tuple[str, dict]]:

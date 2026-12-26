@@ -1172,6 +1172,92 @@ def chest_problems(game: Game) -> list[str]:
     return out
 
 
+# Chests whose contents follow the player's level (content/store/chest_levels.json; what is known and what is an
+# estimate: docs/DIFFERENCES.md "忠誠幣寶箱"): each card is `draws` picks at equal odds among the items it holds at the
+# player's level. The store lists them per player (_personalize); at the recorded level they are the recorded contents.
+CHEST_LEVELS = "store/chest_levels.json"
+
+
+@dataclass(frozen=True)
+class LevelledItem:
+    range: tuple[int, int, int]  # item id, count_min, count_max
+    min_level: int
+    max_level: int  # 0: no upper end
+
+    def at(self, level: int) -> bool:
+        return self.min_level <= level and not 0 < self.max_level < level
+
+
+@dataclass(frozen=True)
+class ChestCard:
+    draws: int
+    items: tuple[LevelledItem, ...]
+
+
+@cache
+def _levelled_chests() -> dict[int, tuple[ChestCard, ...]]:
+    return {int(c["store_item"]): tuple(
+        ChestCard(int(card["draws"]), tuple(
+            LevelledItem((int(i["item_id"]), int(i["count_min"]), int(i["count_max"])), int(i.get("min_level", 0)),
+                         int(i.get("max_level", 0))) for i in card["items"])) for card in c["cards"])
+        for c in content_data.doc(CHEST_LEVELS)["chests"]}
+
+
+def _levelled_contents(cards: tuple[ChestCard, ...], level: int) -> list[pb.ItemCountRange]:
+    """What the chest lists at `level`, in item id order (as recorded); a card of one item is guaranteed."""
+    rows = []
+    for card in cards:
+        held = [i.range for i in card.items if i.at(level)]
+        rows += [pb.ItemCountRange(item_id=i, count_min=lo, count_max=hi, guaranteed=len(held) == 1)
+                 for i, lo, hi in held]
+    return sorted(rows, key=lambda r: r.item_id)
+
+
+def _levelled_table(val: loot.Valuation, cards: tuple[ChestCard, ...], it: pb.StoreItem) -> loot.Table:
+    """The drop table of what this copy of the chest lists (_levelled_contents)."""
+    listed = {c.item_id: c for c in it.item_counts}
+    out: loot.Table = []
+    for card in cards:
+        held = [listed[i] for i in dict.fromkeys(x.range[0] for x in card.items) if i in listed]
+        if held:
+            slot = loot.even_slot(val, [(c.item_id, c.count_min, c.count_max) for c in held])
+            out += [slot] * card.draws
+    return out
+
+
+def chest_level_problems(game: Game) -> list[str]:
+    """Startup check of CHEST_LEVELS: each chest is a store item without a multi-pack, its items exist, no item is
+    listed twice at one level, and some level lists exactly the recorded contents."""
+    src = {it.id: it for it in _all_items(base_store())}
+    items = game.gamedata.by_id("inventoryItem")
+    out = []
+    for sid, cards in _levelled_chests().items():
+        where = f"{CHEST_LEVELS}: store item {sid}"
+        if (it := src.get(sid)) is None:
+            out.append(f"{where} is not in the store")
+            continue
+        if any(_multi_of(x.name_key)[0] == it.name_key and x.name_key != it.name_key for x in src.values()):
+            out.append(f"{where}: {it.name_key} has a multi-pack, which would not follow the level")
+        entries = [i for card in cards for i in card.items]
+        for card in cards:
+            if card.draws < 1:
+                out.append(f"{where}: a card has {card.draws} draws")
+        for e in entries:
+            i, lo, hi = e.range
+            if i not in items:
+                out.append(f"{where}: unknown item {i}")
+            if not 0 < lo <= hi:
+                out.append(f"{where}: item {i} has no count range")
+        starts = sorted({1} | {e.min_level for e in entries} | {e.max_level + 1 for e in entries if e.max_level})
+        for level in starts:
+            held = [e.range[0] for e in entries if e.at(level)]
+            if twice := sorted({i for i in held if held.count(i) > 1}):
+                out.append(f"{where}: listed twice at level {level}: {twice}")
+        if not any(_levelled_contents(cards, level) == list(it.item_counts) for level in starts):
+            out.append(f"{where}: no level lists the contents recorded in store/store.json")
+    return out
+
+
 # Store packs sold in an exchange slot (ShipmentItem.store_item, e.g. the Tower Exchange's SPELLS PACK V): the slot
 # carries the pack's card but no contents (content/store/exchange_packs.json, an estimate: the original's odds are not
 # known). Each pack is `draws` cards, each `count` of one of `items` at equal odds.
@@ -1448,6 +1534,9 @@ def _personalize(it: pb.StoreItem, state: dict, now: int, rules: StoreRules, ses
         if session is None or not passholder_chests.offered(it.id, session.player.level):
             return False
         it.item_counts.extend(passholder_chests.item_counts(session.game.gamedata, passholder_chests.BY_ID[it.id].tier))
+    if session is not None and (cards := _levelled_chests().get(it.id)):
+        del it.item_counts[:]
+        it.item_counts.extend(_levelled_contents(cards, session.player.level))
     if is_first_time_bonus(it) and _first_time_bonus_bought(state, str(it.id)):
         return False  # the first-time-bonus pack is offered once
     _apply_limits(it, state, now, rules)
@@ -1648,6 +1737,8 @@ def pack_table(game: Game, it: pb.StoreItem) -> loot.Table:
         return list(passholder_chests.table(game.gamedata, passholder_chests.BY_ID[it.id].tier))
     if exchange := pack_table_of_exchange(it.id):
         return exchange
+    if cards := _levelled_chests().get(it.id):
+        return _levelled_table(_valuation(game.gamedata), cards, it)
     single, n = _single_pack(it)
     return loot.pack_table(_valuation(game.gamedata), single.item_counts, n)
 

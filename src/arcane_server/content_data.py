@@ -20,9 +20,11 @@ from arcane_server.config import PROJECT_ROOT
 
 CONTENT = PROJECT_ROOT / "content"
 
-# events/<name>.json: one rebuilt event each; these two are not events
+# events/<name>.json: one rebuilt event each; NOT_EVENTS are not
 EVENT_CATALOG = "events/catalog.json"
 DAILY_CHALLENGES = "events/daily_challenges.json"
+DAILY_CHALLENGE_ADDITIONS = "events/daily_challenge_additions.json"
+NOT_EVENTS = (EVENT_CATALOG, DAILY_CHALLENGES, DAILY_CHALLENGE_ADDITIONS)
 # towers/<name>.json, in the order the event catalog takes them
 TOWERS = ("stitch", "rapunzel", "gargoyles", "hunchback", "triton")
 ENDURANCE_TOWER = "towers/endurance.json"
@@ -69,7 +71,7 @@ def files(folder: str) -> list[str]:
 
 def event_files() -> list[str]:
     """The rebuilt events (events/<name>.json), by name."""
-    return [rel for rel in files("events") if rel not in (EVENT_CATALOG, DAILY_CHALLENGES)]
+    return [rel for rel in files("events") if rel not in NOT_EVENTS]
 
 
 def problems() -> list[str]:
