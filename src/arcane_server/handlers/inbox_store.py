@@ -1176,6 +1176,7 @@ def chest_problems(game: Game) -> list[str]:
 # carries the pack's card but no contents (content/store/exchange_packs.json, an estimate: the original's odds are not
 # known). Each pack is `draws` cards, each `count` of one of `items` at equal odds.
 EXCHANGE_PACKS = "store/exchange_packs.json"
+EXCHANGE_ADDITIONS = "store/exchange_additions.json"  # slots exchanges got after they were recorded (`_added_slots`)
 
 
 @cache
@@ -1951,8 +1952,61 @@ def _shipment_templates(gd: Gamedata) -> dict[int, pb.Shipment]:
     rebuilt raid exchanges (raids.exchange_templates)."""
     from arcane_server.handlers import raids, summoner_showdown
 
-    out = summoner_showdown.with_stamina_slots({s.def_id: s for s in original_shipments()})
+    out = _with_added_slots(gd, summoner_showdown.with_stamina_slots({s.def_id: s for s in original_shipments()}))
     return out | raids.exchange_templates(gd)
+
+
+def _added_slots(gd: Gamedata) -> dict[int, list[tuple[pb.ShipmentItem, int]]]:
+    """EXCHANGE_ADDITIONS: exchange -> its added slots, each with the player level it is offered from (0: any)."""
+    items = gd.by_id("inventoryItem")
+    out: dict[int, list[tuple[pb.ShipmentItem, int]]] = {}
+    for ex in content_data.doc(EXCHANGE_ADDITIONS)["exchanges"]:
+        coin, slots = int(ex["coin"]), out.setdefault(int(ex["def_id"]), [])
+        for s in ex["slots"]:
+            item, count = int(s["item"]), int(s["count"])
+            price = next(int(c["count"]) for c in items[item]["costs"] if int(c["itemId"]) == coin)
+            slots.append((pb.ShipmentItem(item=pb.ItemCount(item_id=item, count=count),
+                                          cost=pb.ItemCount(item_id=coin, count=price * count)),
+                          int(s.get("min_level", 0))))
+    return out
+
+
+def _with_added_slots(gd: Gamedata, templates: dict[int, pb.Shipment]) -> dict[int, pb.Shipment]:
+    """The exchanges with their added slots after their own."""
+    out = dict(templates)
+    for def_id, slots in _added_slots(gd).items():
+        sh = pb.Shipment()
+        sh.CopyFrom(out[def_id])
+        last = max(it.sort_order for it in sh.items)
+        for i, (slot, _level) in enumerate(slots, 1):
+            sh.items.add().CopyFrom(slot)
+            sh.items[-1].sort_order = last + i
+        out[def_id] = sh
+    return out
+
+
+@cache
+def _levelled_slots(gd: Gamedata) -> dict[int, tuple[int, ...]]:
+    """Exchange -> the player levels of its last slots that are offered from a level on, in slot order."""
+    return {d: tuple(lv for _slot, lv in slots if lv) for d, slots in _added_slots(gd).items()}
+
+
+def exchange_addition_problems(game: Game) -> list[str]:
+    """Startup check of EXCHANGE_ADDITIONS: the exchange is a recorded one paid in that coin, every item has a price in
+    it, and slots with a min_level come last, lowest level first (a hidden slot must not move the others)."""
+    items, recorded, out = game.gamedata.by_id("inventoryItem"), {s.def_id: s for s in original_shipments()}, []
+    for ex in content_data.doc(EXCHANGE_ADDITIONS)["exchanges"]:
+        where, coin, sh = f"content/{EXCHANGE_ADDITIONS} {ex['name']}", int(ex["coin"]), recorded.get(int(ex["def_id"]))
+        if sh is None or not sh.items or sh.items[0].cost.item_id != coin:
+            out.append(f"{where}: no recorded exchange {ex['def_id']} paid in {coin}")
+        for s in ex["slots"]:
+            costs = (items.get(int(s["item"])) or {}).get("costs") or ()
+            if int(s["count"]) <= 0 or not any(int(c["itemId"]) == coin and c["count"] > 0 for c in costs):
+                out.append(f"{where}: {s['name']} ({s['item']}) has no price in {coin}, or a bad count")
+        levels = [int(s.get("min_level", 0)) for s in ex["slots"]]
+        if levels != sorted(levels):
+            out.append(f"{where}: put the slots with a min_level last, lowest level first")
+    return out
 
 
 def _refresh_period(game: Game) -> int:
@@ -1996,6 +2050,8 @@ def _shipments(session: Session) -> tuple[list[pb.Shipment], dict, int]:
     for def_id, tpl in sorted(_shipment_templates(session.game.gamedata).items(), key=lambda kv: kv[1].sort_order):
         s = _shipment_state(state, def_id, start)
         sh = _build_shipment(session.public_id, tpl, s, start, period)
+        if hidden := sum(session.player.level < lv for lv in _levelled_slots(session.game.gamedata).get(def_id, ())):
+            del sh.items[-hidden:]
         if def_id == TOKEN_EXCHANGE:
             # SHIPMENT_LOCATION_SHARD_SHOP_LOCKED: needs a 7-star character
             sh.is_locked = not any(u.rarity >= MAX_RARITY for u in session.player.unit_inventory)

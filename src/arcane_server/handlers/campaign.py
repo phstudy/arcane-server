@@ -56,6 +56,7 @@ log = logging.getLogger(__name__)
 
 MAP_CHESTS = "campaigns/map_chests.json"  # tutorial.map_chests
 CHANCE_TOKENS = "campaigns/chance_tokens.json"  # normal campaigns' chance token per node (`_listed_token`)
+ADDED_DROPS = "campaigns/added_drops.json"  # items battles drop besides their recorded loot (`_added_drops`)
 XP_ITEM = PLAYER_XP_ITEM  # constants.xpIds.player
 GOLD_ITEM = 13
 TRAINING_MAT_ITEM = 26
@@ -294,6 +295,13 @@ def content_problems(gd: Gamedata) -> list[str]:
             problems.append(f"{where}: no such normal campaign battle (rebuild with tools/campaign_chance_tokens.py)")
         elif types.get(token) != "UNIT_PROMOTION_MATERIAL":
             problems.append(f"{where}: {token} is not a character token")
+    for d in content_data.doc(ADDED_DROPS)["drops"]:
+        if (items.get(int(d["item"])) or {}).get("nameKey") != d["name_key"]:
+            problems.append(f"content/{ADDED_DROPS}: item {d['item']} is not {d['name_key']}")
+        for e in d["nodes"]:
+            ident = (int(e["campaign"]), int(e["map"]), int(e["node"]), int(e["battle"]))
+            if name_key_of(gd, ident) != e["name_key"]:
+                problems.append(f"content/{ADDED_DROPS} {ident}: the battle there is not {e['name_key']}")
     problems += [f"campaign {c['id']} map {m} node {n} battle {b}: {why}" for c in gd.table("campaign")
                  for m, mp in enumerate(c.get("maps") or ()) for n, node in enumerate(mp.get("nodes") or ())
                  for b, bd in enumerate(node.get("battles") or ())
@@ -357,7 +365,7 @@ def node_loot(gd: Gamedata, ident: Ident) -> list[pb.ItemCountRange]:
         out = _wiki_loot(gd, battle_def(gd, ident), wb)
     else:
         out = _fallback_loot(battle_def(gd, ident))
-    return _listed_token(gd, ident, out)
+    return _added_drops(ident, _listed_token(gd, ident, out))
 
 
 @cache
@@ -365,6 +373,25 @@ def listed_tokens() -> dict[Ident, int]:
     """content/campaigns/chance_tokens.json: battle -> its chance character token."""
     return {(int(e["campaign"]), int(e["map"]), int(e["node"]), int(e["battle"])): int(e["token"])
             for e in content_data.doc(CHANCE_TOKENS)["nodes"]}
+
+
+@cache
+def added_drops() -> dict[Ident, tuple[int, ...]]:
+    """content/campaigns/added_drops.json: battle -> the items it also drops by chance."""
+    out: dict[Ident, tuple[int, ...]] = {}
+    for d in content_data.doc(ADDED_DROPS)["drops"]:
+        for e in d["nodes"]:
+            ident = (int(e["campaign"]), int(e["map"]), int(e["node"]), int(e["battle"]))
+            out[ident] = (*out.get(ident, ()), int(d["item"]))
+    return out
+
+
+def _added_drops(ident: Ident, ranges: list[pb.ItemCountRange]) -> list[pb.ItemCountRange]:
+    """The loot with the battle's added items, one each by chance, after its other chance drops."""
+    if not (items := added_drops().get(ident)):
+        return ranges
+    at = max((i + 1 for i, r in enumerate(ranges) if not r.guaranteed), default=len(ranges))
+    return [*ranges[:at], *(pb.ItemCountRange(item_id=i, count_min=1, count_max=1) for i in items), *ranges[at:]]
 
 
 def _listed_token(gd: Gamedata, ident: Ident, ranges: list[pb.ItemCountRange]) -> list[pb.ItemCountRange]:

@@ -631,7 +631,7 @@ async def test_club_and_tournament_exchanges_sell_stamina_potions(client):
         assert (first.item.item_id, first.item.count, first.cost.item_id, first.cost.count) == \
             (ss.STAMINA_ITEM, 100, coin, price)
         assert first.sort_order < min(i.sort_order for i in sh.items[1:])
-        assert [(i.item.item_id, i.cost.count) for i in sh.items[1:]] == \
+        assert [(i.item.item_id, i.cost.count) for i in sh.items[1:1 + len(content[def_id].items)]] == \
             [(i.item.item_id, i.cost.count) for i in content[def_id].items]
         set_count(client, coin, price)
         before = item_count(player_of(client), ss.STAMINA_ITEM)
@@ -646,6 +646,63 @@ async def test_club_and_tournament_exchanges_sell_stamina_potions(client):
         assert not ref.refreshed_shipment.items[0].purchased
     # every other exchange as in the content
     assert all(len(by_id[d].items) == len(c.items) for d, c in content.items() if d not in ss.STAMINA_SLOTS)
+
+
+TOURNAMENT_ADDED = ("CHIP", "MIGUEL", "DAVY JONES", "NAMAARI", "RANDALL BOGGS", "SERGEANT CALHOUN", "DAISY DUCK",
+                    "HIRO HAMADA", "COGSWORTH", "HERMES", "DALE", "GADGET")
+LEVEL_UP_POTION = 26
+
+
+async def test_tournament_exchange_sells_the_characters_added_after_the_capture(client):
+    """The exchange was captured in 2020-12; the original added these characters in 2021-22 (player report
+    2026-12-26: Miguel). Each slot costs the token's own Tournament Coin price in gamedata, and can be bought."""
+    from arcane_server import loc_text
+    from arcane_server.app import GAME
+    from arcane_server.game import playable_units
+    from arcane_server.handlers import summoner_showdown as ss
+
+    game = client.http.app[GAME]
+    names = loc_text.english(game)
+    token = {names.get(u.get("nameKey", "")): int(u["promotionMaterial"]) for u in playable_units(game.gamedata)}
+    items = game.gamedata.by_id("inventoryItem")
+
+    async def slots():
+        res = await client.call("shipments", pb.ShipmentsRequest(), pb.ShipmentsResponse)
+        return {i.item.item_id: i for i in next(s for s in res.shipments if s.def_id == ss.TOURNAMENT_EXCHANGE).items}
+
+    by_item = await slots()
+    assert [n for n in TOURNAMENT_ADDED if token[n] not in by_item] == []
+    for n in TOURNAMENT_ADDED:
+        slot = by_item[token[n]]
+        price = next(c["count"] for c in items[token[n]]["costs"] if c["itemId"] == ss.TOURNAMENT_COINS)
+        assert (slot.cost.item_id, slot.cost.count) == (ss.TOURNAMENT_COINS, price * slot.item.count), n
+    miguel = by_item[token["MIGUEL"]]
+    set_count(client, ss.TOURNAMENT_COINS, miguel.cost.count)
+    bought = await client.call("buy_shipment_item", pb.BuyShipmentItemRequest(shipment_item_id=miguel.id),
+                               pb.BuyShipmentItemResponse)
+    assert delta_map(bought.inventory_delta) == {ss.TOURNAMENT_COINS: -miguel.cost.count,
+                                                 token["MIGUEL"]: miguel.item.count}
+    assert (await slots())[token["MIGUEL"]].purchased
+
+
+async def test_tournament_exchange_sells_level_up_potions_from_level_54(client):
+    """Official 2021-11: "Level Up Potions (Tournament Exchange, Level 54+)"."""
+    from arcane_server.handlers import summoner_showdown as ss
+
+    async def potions():
+        res = await client.call("shipments", pb.ShipmentsRequest(), pb.ShipmentsResponse)
+        sh = next(s for s in res.shipments if s.def_id == ss.TOURNAMENT_EXCHANGE)
+        return [i for i in sh.items if i.item.item_id == LEVEL_UP_POTION]
+
+    player_of(client).level = 53
+    assert await potions() == []
+    player_of(client).level = 54
+    (slot,) = await potions()
+    set_count(client, ss.TOURNAMENT_COINS, slot.cost.count)
+    bought = await client.call("buy_shipment_item", pb.BuyShipmentItemRequest(shipment_item_id=slot.id),
+                               pb.BuyShipmentItemResponse)
+    assert delta_map(bought.inventory_delta) == {ss.TOURNAMENT_COINS: -slot.cost.count,
+                                                 LEVEL_UP_POTION: slot.item.count}
 
 
 async def test_titans_and_jafar_raid_exchanges_sell_the_listed_offers(client):

@@ -59,12 +59,11 @@ def test_every_obtainable_character_can_be_unlocked_within_two_years(server):
 
 # Characters whose guaranteed free grants over two years fall short of 330 (7 stars) in item_sources.grants():
 # - Jafar, Platinum Elsa: one-time lifetime events cap below 330 and have no repeatable free source.
-# - 10 contest-rank characters: bottom-band (#51+) contest payouts over 2 years are <330 (higher ranks or >2 years reach 330).
+# - 9 contest-rank characters: bottom-band (#51+) contest payouts over 2 years are <330 (higher ranks or >2 years reach 330).
 SEVEN_STAR_EXCEPTIONS: dict[str, str] = {
     "JAFAR": "lifetime event gives 230 once + 5 free passport = 235 (short 95; Jafar Raid drops Genie Jafar)",
     "PLATINUM ELSA": "lifetime event gives 250 once + 20 Arena lowest league = 270 (short 60; top Arena league reaches 450)",
     "MILO THATCH": "contest-rank dependent (157 at #51+ in 2y; #11-25 reaches 330)",
-    "MIGUEL": "contest-rank dependent (165 at #51+ in 2y; #11-25 reaches 330)",
     "PEPA MADRIGAL": "contest-rank dependent (165 at #51+ in 2y; #26-50 reaches 330)",
     "BRUNO MADRIGAL": "contest-rank dependent (170 at #51+ in 2y; #26-50 reaches 330)",
     "LINGUINI AND REMY": "contest-rank dependent (170 at #51+ in 2y; #26-50 reaches 330)",
@@ -74,6 +73,35 @@ SEVEN_STAR_EXCEPTIONS: dict[str, str] = {
     "PLATINUM MINNIE": "contest-rank dependent (190 at #51+ in 2y; #11-25 reaches 330)",
     "ELIZABETH SWANN": "contest-rank dependent (276 at #51+ in 2y; #26-50 reaches 330)",
 }
+
+# Gear a playable character needs that no regular source gives and no recipe makes: only the club's donations.
+GEAR_SOURCE_EXCEPTIONS = {
+    "ENCHANTMENT_01_DEFENSE_HEALTH_NAME": "Platinum Donald's; no source of the original is known",
+    "ENCHANTMENT_02_HEALTH_RECOVERY_NAME": "Platinum Donald's; no source of the original is known",
+}
+
+
+def test_every_gear_a_character_needs_can_be_earned_or_crafted(server):
+    """Player report 2026-12-24: Bruno's and Pepa's T1 Hex Mote came only from club requests and a rare paid offer.
+    Every gear item in a playable character's slots has a regular source, or a recipe whose parts do."""
+    import re
+
+    game = server.server.app[GAME]
+    items = game.gamedata.by_id("inventoryItem")
+    regular = {g.item for g in _two_years(game) if g.system not in ("club_requests", "special_offers")}
+
+    def obtainable(item: int, above: tuple[int, ...] = ()) -> bool:
+        if item in regular:
+            return True
+        parts = [int(p["itemId"]) for p in ((items.get(item) or {}).get("recipe") or {}).get("ingredients") or ()]
+        return bool(parts) and item not in above and all(obtainable(p, (*above, item)) for p in parts)
+
+    gear = {i: r["nameKey"] for i, r in items.items()
+            if r.get("type") == "UNIT_GEAR" and r.get("nameKey", "").startswith("ENCHANTMENT_")}
+    needed = {int(n) for u in playable_units(game.gamedata) for n in re.findall(r"\d+", str(u))} & set(gear)
+    assert len(needed) > 100
+    assert {gear[i] for i in needed if not obtainable(i)} == set(GEAR_SOURCE_EXCEPTIONS)
+
 
 FREE_REPEATABLE_SYSTEMS = frozenset({"campaign", "shipments", "daily_quests", "raids", "events", "tower_events"})
 

@@ -1,0 +1,77 @@
+{
+ "exchanges": [
+  {
+   "def_id": 7523501025171530,
+   "name": "Tournament Exchange",
+   "coin": 6383990733381336,
+   "slots": [
+    {
+     "item": 3165369057378413,
+     "name": "Chip",
+     "count": 3
+    },
+    {
+     "item": 2282083904999832,
+     "name": "Miguel",
+     "count": 3
+    },
+    {
+     "item": 956333145208243,
+     "name": "Davy Jones",
+     "count": 3
+    },
+    {
+     "item": 6060808516526379,
+     "name": "Namaari",
+     "count": 3
+    },
+    {
+     "item": 5537606910669675,
+     "name": "Randall Boggs",
+     "count": 3
+    },
+    {
+     "item": 996449903919935,
+     "name": "Sergeant Calhoun",
+     "count": 3
+    },
+    {
+     "item": 8232078859616500,
+     "name": "Daisy Duck",
+     "count": 3
+    },
+    {
+     "item": 4848833534828072,
+     "name": "Hiro Hamada",
+     "count": 3
+    },
+    {
+     "item": 6821044605998230,
+     "name": "Cogsworth",
+     "count": 3
+    },
+    {
+     "item": 5932862018656444,
+     "name": "Hermes",
+     "count": 3
+    },
+    {
+     "item": 5750479545619797,
+     "name": "Dale",
+     "count": 3
+    },
+    {
+     "item": 6216505969050057,
+     "name": "Gadget",
+     "count": 3
+    },
+    {
+     "item": 26,
+     "name": "Level Up Potions",
+     "count": 1000,
+     "min_level": 54
+    }
+   ]
+  }
+ ]
+}

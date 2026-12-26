@@ -1,0 +1,80 @@
+{
+ "drops": [
+  {
+   "item": 7872898963639989,
+   "name_key": "ENCHANTMENT_01_POTENCY_NAME",
+   "nodes": [
+    {
+     "campaign": 16,
+     "map": 0,
+     "node": 0,
+     "battle": 0,
+     "name_key": "CAMPAIGNNODE_01_A_NAME"
+    },
+    {
+     "campaign": 16,
+     "map": 1,
+     "node": 0,
+     "battle": 0,
+     "name_key": "CAMPAIGNNODE_02_A_NAME"
+    },
+    {
+     "campaign": 16,
+     "map": 1,
+     "node": 3,
+     "battle": 0,
+     "name_key": "CAMPAIGNNODE_02_D_NAME"
+    },
+    {
+     "campaign": 16,
+     "map": 1,
+     "node": 5,
+     "battle": 0,
+     "name_key": "CAMPAIGNNODE_02_F_NAME"
+    },
+    {
+     "campaign": 5453892519953982,
+     "map": 0,
+     "node": 0,
+     "battle": 0,
+     "name_key": "CAMPAIGNNODE_01_A_NAME"
+    },
+    {
+     "campaign": 5453892519953982,
+     "map": 0,
+     "node": 3,
+     "battle": 0,
+     "name_key": "CAMPAIGNNODE_01_D_NAME"
+    },
+    {
+     "campaign": 5453892519953982,
+     "map": 0,
+     "node": 6,
+     "battle": 0,
+     "name_key": "CAMPAIGNNODE_01_G_NAME"
+    },
+    {
+     "campaign": 5453892519953982,
+     "map": 1,
+     "node": 0,
+     "battle": 0,
+     "name_key": "CAMPAIGNNODE_02_A_NAME"
+    },
+    {
+     "campaign": 5453892519953982,
+     "map": 1,
+     "node": 3,
+     "battle": 0,
+     "name_key": "CAMPAIGNNODE_02_D_NAME"
+    },
+    {
+     "campaign": 5453892519953982,
+     "map": 1,
+     "node": 6,
+     "battle": 0,
+     "name_key": "CAMPAIGNNODE_02_G_NAME"
+    }
+   ]
+  }
+ ]
+}

@@ -1155,6 +1155,34 @@ def test_normal_campaigns_drop_the_listed_chance_token():
         int(u["promotionMaterial"]) for u in gd.table("unit") if u.get("nameKey") == "EEYORE_UNIT_NAME"]
 
 
+HEX_MOTE = 7872898963639989
+HEX_MOTE_NODES = {"heroes": ("01_A", "02_A", "02_D", "02_F"),
+                  "villains": ("01_A", "01_D", "01_G", "02_A", "02_D", "02_G")}
+
+
+async def test_hex_motes_drop_in_the_campaign_nodes_the_original_added_them_to(client):
+    """T1 Hex Mote (Bruno's and Pepa's first gear) could only be requested from the club (player report 2026-12-24):
+    ten hero / villain nodes drop it by chance next to what they already gave, and the map shows it."""
+    gd = game(client).gamedata
+    keys = {"heroes": "HEROCAMPAIGN_NAME", "villains": "VILLAINCAMPAIGN_NAME"}
+    for short, names in HEX_MOTE_NODES.items():
+        camp = next(x for x in gd.table("campaign") if x.get("nameKey") == keys[short])
+        res = await client.call("campaign_detail", pb.CampaignDetailRequest(campaign_id=int(camp["id"])),
+                                pb.CampaignDetailResponse)
+        found = {}
+        for m in res.normal_maps:
+            for n in m.nodes:
+                for b in n.battles:
+                    if drops := [r for r in b.possible_reward_ranges if r.item_id == HEX_MOTE]:
+                        found[b.name] = drops
+                        assert any(r.item_id == HEX_MOTE for r in b.possible_rewards)
+                        # the T1 gear the node gave before is still there
+                        assert any(not r.guaranteed and r.item_id != HEX_MOTE for r in b.possible_reward_ranges)
+        assert set(found) == {f"CAMPAIGNNODE_{n}_NAME" for n in names}
+        assert all(len(d) == 1 and (d[0].count_min, d[0].count_max, d[0].guaranteed, d[0].loot_tag)
+                   == (1, 1, False, pb.NONE_aa8b) for d in found.values())
+
+
 async def test_campaign_detail_shows_the_listed_chance_tokens(client):
     """The map the client is sent carries the listed token: replaced (4-B) and added (2-H) alike, in both reward
     lists."""

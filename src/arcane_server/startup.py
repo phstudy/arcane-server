@@ -126,9 +126,11 @@ def content_checks() -> tuple[Check, ...]:
         Check("achievements", "achievements (content/live/achievements.json) use unknown kinds",
               lambda g: inbox_store.achievement_problems()),
         Check("store", "content store items (content/store/event_store.json, chest_contents.json, exchange_packs.json, "
+              "exchange_additions.json, "
               "passholder_chests.py) do not resolve",
               lambda g: inbox_store.content_problems(g) + inbox_store.chest_problems(g)
-              + inbox_store.exchange_pack_problems(g) + passholder_chests.problems(g)),
+              + inbox_store.exchange_pack_problems(g) + inbox_store.exchange_addition_problems(g)
+              + passholder_chests.problems(g)),
         Check("store_catalog", "a store item the server hands out has no resolver or nothing to give "
               "(store_catalog.SYSTEMS)", _store_catalog_problems),
         Check("required_parts", "a mode instance lacks a part the client shows or needs (required_parts.PARTS)",
