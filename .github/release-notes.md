@@ -1,14 +1,18 @@
-## What's new in 0.16.12
+## What's new in 0.16.13
 
-- Abilities do what their descriptions say. About 200 abilities did less than, more than or something other than their
-  text: a chance that was never rolled, a bonus that went to the wrong unit, a value read from the wrong row, a raid
-  effect that never started. They now do what the text says. The descriptions themselves have not changed; some that are
-  imprecise will be corrected in a later version.
-- Squads and opponents that use these abilities are stronger or weaker than before, so some battles, towers and raids
-  are easier or harder.
+- The Loyalty Chest gets better with your player level, as in the original game; until now everybody got a beginner's
+  chest. Every chest now holds one character token card and two gear cards. From level 26 it adds Beta Ability Runes,
+  T4 gear materials and Anna and Mulan tokens; T5 materials from 35, T6 from 50, Gamma Ability Runes from 55; from 60
+  a T7 card, more gear materials and more gold.
+- Hex Mote (T1), the first gear Bruno and Pepa need, drops in the campaign: Heroes 1-A, 2-A, 2-D and 2-F, Villains 1-A,
+  1-D, 1-G, 2-A, 2-D and 2-G.
+- Platinum Donald's Shelled Heart Mote (T1) and Heartseed (T2) drop in the Health & Recovery Summoner Challenge, tiers
+  I to III.
+- The Tournament Exchange sells tokens of Miguel, Chip, Davy Jones, Namaari, Randall Boggs, Sergeant Calhoun, Daisy
+  Duck, Hiro Hamada, Cogsworth, Hermes, Dale and Gadget, and Level Up Potions from player level 54.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.12.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.13.
 
 ## Arcane Play: download and play
 
