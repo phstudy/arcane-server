@@ -1,16 +1,13 @@
-## What's new in 0.16.16
+## What's new in 0.16.17
 
-- Login calendar: once every reward of the month is claimed, it no longer opens each time you return to the home
-  screen. Accounts stuck on it are fixed at the next login.
-- Event and tower bosses no longer bring the leader ability of their character: in Fairest in the Land, both Evil
-  Queen and Maleficent had theirs active.
-- Fairest in the Land: the cards of the opening no longer stay on the floor during the battle.
-- Club Conquest in single-player and the offline app follows the original schedule: a war starts on Monday and on
-  Thursday, and you register for each one with REGISTER. A war already running is played to its end. Hosts who want
-  wars back to back can turn on `club_war_always_on`.
+- Club Conquest: chests you have not opened now wait for you and pile up. Open them one after another, the oldest
+  first; the home screen keeps its badge until the last one is open. Before, after a few days away the next war's
+  result replaced a chest you had not opened yet.
+- Daily quests: when every reward of the month's login calendar is claimed, the quest to collect the check-in reward
+  counts as done, so the chest for completing all quests can be earned.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.16.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.17.
 
 ## Arcane Play: download and play
 
