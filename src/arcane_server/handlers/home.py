@@ -251,6 +251,10 @@ def roll_daily_login(player: pb.Player, now: int) -> None:
 
     Every calendar has a slot for each day of its month (`_fit`), so a player can always claim today's (the 31st
     of a 30-slot calendar was unclaimable and popped up on every HOME).
+
+    With every slot claimed before the month is over (an import into a new install, whose calendar starts the month
+    again, keeps the days claimed), there is nothing left to claim: today counts as claimed, bonus included. The game
+    opens the calendar on every HOME, and badges it, while today is not claimed.
     """
     st = player.daily_login_status
     last = st.today_bonus_eligibility_timestamp
@@ -259,6 +263,9 @@ def roll_daily_login(player: pb.Player, now: int) -> None:
     if st.today_claimed and day_start(last) != day_start(now):
         st.today_claimed = False
         st.today_bonus_granted = False
+    if not st.today_claimed and st.days_claimed_this_month >= month_days(now):
+        st.today_claimed = st.today_bonus_granted = True
+        st.starting_day_today = st.days_claimed_this_month
     if not st.today_claimed:
         st.starting_day_today = st.days_claimed_this_month + 1
     st.definition_id = LOGIN_CALENDAR_ID

@@ -362,3 +362,31 @@ async def test_the_mail_follows_the_players_month(clock, client, game, monkeypat
     nxt = dt(2026, month + 1, 1, tzinfo=ZoneInfo(tz))
     assert [(m.subject_key, m.expiry_timestamp) for m in mail] == \
         [(home_mod.calendar_mail(key)[0], int(nxt.timestamp()))]
+
+
+async def test_nothing_left_to_claim_never_opens_the_calendar(clock, client, game):
+    """Every slot claimed before the month is over (an account imported into a new install, whose calendar starts
+    the month again, brings the days it had claimed): from the next day on nothing is left to claim, and HOME neither
+    opens nor badges the calendar. The next month starts a new one."""
+    clock["t"] = at(2026, 12, 23)
+    _account(game, client, created=at(2026, 12, 1))
+    cal = await _calendar(client)
+    st = game.player(client.public_id).daily_login_status
+    st.days_claimed_this_month = len(cal.rewards)
+    st.today_claimed = st.today_bonus_granted = True
+    st.today_bonus_eligibility_timestamp = clock["t"]
+    game.save(client.public_id)
+    for d in range(24, 32):
+        clock["t"] = at(2026, 12, d)
+        p = await _player(client)
+        assert not home_opens_daily_login(p, clock["t"]), d
+        assert p.daily_login_status.today_claimed and p.daily_login_status.today_bonus_granted
+        assert client_day_state(p, len(cal.rewards)) == TODAY and plus_slots(p, cal) == []
+        for rpc, req in (("claim_daily_login", pb.ClaimDailyLoginRequest()),
+                         ("claim_daily_login_bonus", pb.ClaimDailyLoginBonusRequest()),
+                         ("buy_expired_daily_login", pb.BuyExpiredDailyLoginRequest())):
+            assert (await client.call_raw(rpc, req)).response_code == pb.BAD_REQUEST, (d, rpc)
+    clock["t"] = at(2027, 1, 1)
+    p = await _player(client)
+    assert home_opens_daily_login(p, clock["t"]) and p.daily_login_status.days_claimed_this_month == 0
+    assert (await _claim(client))[:1] == [_reward(await _calendar(client), 1)]
