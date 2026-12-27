@@ -887,6 +887,28 @@ async def test_one_time_progress_survives_rotations_and_periodic_events_reset(cl
     assert moana_runs >= 2
 
 
+@pytest.mark.parametrize("group", [*ev.TRIALS_TUE, *ev.TRIALS_SAT])
+async def test_a_trial_keeps_its_cleared_tiers_for_its_next_run(client, game, cat, at, group):
+    """Two attempts a run, five tiers: a trial that started over with every run could not be finished. Attempts are
+    new with each run."""
+    player = game.player(client.public_id)
+    trial = next(e for e in cat.events.values() if e.event_group_id == group)
+    cid, now = trial.content_id, None
+    for cleared in range(3):  # a tier won in each of three runs
+        now = first_time(cat, lambda ws: any(w.group_id == group for w in ws), now)
+        end = next(w.end for w in cat.windows(now) if w.group_id == group)
+        at(now)
+        await client.call("get_scheduled_events", pb.GetScheduledEventsRequest(), pb.GetScheduledEventsResponse)
+        stars = {p.id.tier_index: p.star_count for p in player.event_progress if p.id.event_content_id == cid}
+        assert [stars.get(t) for t in range(cleared)] == [3] * cleared
+        status = await client.call("get_event_status", pb.GetEventStatusRequest(event_content_id=cid),
+                                   pb.GetEventStatusResponse)
+        assert status.status.battles_remaining == trial.battle_limit
+        ev._progress(player, cid, cleared).star_count = 3  # the tier the last run's win opened
+        ev._status(player, trial, now).battles_remaining = 0
+        now = end + 1
+
+
 async def test_vip_challenges_have_no_cooldown(client, game):
     """Cooldowns on (default, no_cooldowns off): a challenge battle starts the event's cooldown (600 s), except
     for VIP (standard rules: VIP has no challenge cooldown)."""

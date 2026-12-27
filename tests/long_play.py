@@ -37,7 +37,7 @@ from google.protobuf.message import Message
 from arcane_server import account_picker, accounts, clock, scenarios
 from arcane_server.app import GAME, create_app
 from arcane_server.handlers import inbox_store
-from arcane_server.handlers.events import STANDARD_TOWER_ID
+from arcane_server.handlers.events import STANDARD_TOWER_ID, TRIAL_GROUPS
 from arcane_server.inventory import grant_item
 from arcane_server.proto import serverproto_pb2 as pb
 
@@ -398,8 +398,9 @@ class LongPlay:
                     f"event {cid}: {status.battles_remaining} of {e.battle_limit} left, {self.wins[today]} won today")
         stars = {p.id.tier_index: p.star_count for p in (await self.player()).event_progress if p.id.event_content_id == cid}
         self.expect(0 in stars, "event progress", f"event {cid}: the first tier is locked")
-        if run in self.won:
-            self.expect(stars.get(0) == 3, "event progress", f"event {cid}: the stars of this run are gone")
+        won = (cid, 0) if e.event_group_id in TRIAL_GROUPS else run  # a trial's tiers stay cleared in its later runs
+        if won in self.won:
+            self.expect(stars.get(0) == 3, "event progress", f"event {cid}: the stars won are gone")
             self.seen["event progress kept"] += 1
         if left <= 0 or status.next_battle_cooldown_timestamp > clock.real_now():
             return
@@ -413,7 +414,7 @@ class LongPlay:
             return
         await self.ask("event_battle_end", pb.EventBattleEndRequest(win=True, star_level=3), pb.EventBattleEndResponse)
         self.wins[today] += 1
-        self.won.add(run)
+        self.won.add(won)
         self.seen["event battles"] += 1
 
     def required_spells(self, restriction_id: int) -> list[int]:

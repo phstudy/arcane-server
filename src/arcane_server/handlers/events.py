@@ -250,6 +250,7 @@ TRIALS_SAT = (
     FEROCIOUS_FACE_OFF,  # ST sorcerer stones 01 (Ferocious Face-Off)
     690426003785334,  # ST sorcerer stones 02 (Spectral Standoff)
 )
+TRIAL_GROUPS = frozenset((*TRIALS_TUE, *TRIALS_SAT))
 MONTH_FIRST_DAY = 3  # a monthly slot's first weekday of the month falls on this day .. this day + 6
 
 # Rotation order: the 2023-06..2024-04 order where the event ran then (only The Sensational Six
@@ -1137,10 +1138,11 @@ def _store(session: Session, key: str, win: int, data: bytes) -> None:
 
 
 def _resets_per_window(e: pb.Event) -> bool:
-    """Decided by the event's own data: lifetime-progress and permanent (one-time) events keep their progress
-    forever; daily challenges keep tier progress (only attempts reset daily); everything else starts over when it
-    rotates back in."""
-    return not (e.lifetime_progress_event or e.is_permanent or _is_daily(e.content_id))
+    """Lifetime-progress and permanent (one-time) events, by their own data, keep their progress forever, and so do
+    daily challenges and Sorcerer's Trials (only attempts reset; an original account just into a trial's run, both
+    attempts left, had four of its five tiers cleared); everything else starts over when it rotates back in."""
+    return not (e.lifetime_progress_event or e.is_permanent or _is_daily(e.content_id)
+                or e.event_group_id in TRIAL_GROUPS)
 
 
 def sync_event_window(session: Session, e: pb.Event) -> bool:
