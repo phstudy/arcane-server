@@ -20,6 +20,13 @@ from synthetic_archive import synthetic_archive  # noqa: F401  (fixture)
 pytestmark = pytest.mark.usefixtures("synthetic_archive")  # the archived clubs
 
 
+@pytest.fixture
+def settings(settings):
+    """A war that is in BATTLE as soon as it is opened (club_war_always_on): the always-on tests below; the shared war's
+    server turns it off."""
+    return dataclasses.replace(settings, toggles=dataclasses.replace(settings.toggles, club_war_always_on=True))
+
+
 @pytest.fixture(autouse=True)
 def _battle_server(battle_server):
     return battle_server
@@ -616,3 +623,54 @@ def test_club_count_setting():
     s = load_settings()
     bad = dataclasses.replace(s, toggles=dataclasses.replace(s.toggles, club_war_clubs=4))
     assert any("ARCANE_CLUB_WAR_CLUBS" in p for p in settings_problems(bad))
+
+
+async def test_solo_player_through_a_scheduled_war(aiohttp_client, settings, clock_shift, monkeypatch):
+    """The single-player and offline servers follow the schedule too: alone in a club, the player registers, the
+    server-played opponent's defenses are up when BATTLE starts, the player attacks and opens a chest in TALLY."""
+    s = dataclasses.replace(settings, toggles=dataclasses.replace(settings.toggles, club_war_always_on=False))
+    srv = await aiohttp_client(create_app(s))
+    game, t0 = _game(srv), cw.now_s()
+    types, offs = cw.phases(cw.war_def(game))
+    monkeypatch.setattr(cw, "scheduled_start", lambda t, *a: (t0 - 60, t0 + offs[-1] + 3600))
+
+    def to(phase: str) -> None:
+        clock_shift[0] = offs[types.index(phase)] + 60
+
+    c = await _player(srv, "Alone At The Schedule")
+    war = await _war(c)
+    assert types[war.phase] == "REGISTRATION" and c.public_id not in war.registered_player_ids
+    await c.call("club_war_register_member", pb.ClubWarRegisterMemberRequest(), pb.ClubWarRegisterMemberResponse)
+    assert c.public_id in (await _war(c)).registered_player_ids
+    to("PLANNING")
+    war = await _war(c)
+    assert types[war.phase] == "PLANNING"
+    assert not any(n.num_defenders for n in war.nodes if n.owner_team_id == 2)  # not shown before BATTLE
+    to("BATTLE")
+    war = await _war(c)
+    assert types[war.phase] == "BATTLE" and any(n.num_defenders for n in war.nodes if n.owner_team_id == 2)
+    st = cw._load(game, clubs.membership(game, c.public_id).club_id)
+    d = cw.war_def(game, st)
+    nid, x = next((n, x) for n in sorted(st["nodes"]) if cw.attackable(st, d, 1, n, cw.now_s())
+                  for x in cw.node_defenses(st, n) if not x["dead"])
+    p = game.player(c.public_id)
+    known, spells = game.gamedata.by_id("unit"), game.gamedata.by_id("spell")
+    units = [u.definition_id for u in p.unit_inventory if u.definition_id in known]
+    for uid in known:
+        if len(units) >= 5:
+            break
+        if known[uid].get("playable", True) and uid not in units and known[uid].get("unitType", "STANDARD") == "STANDARD":
+            p.unit_inventory.add(definition_id=uid, rarity=7, level=80, gear_tier=7)
+            units.append(uid)
+    start = await c.call("club_war_battle_start", pb.ClubWarBattleStartRequest(
+        gd_node_id=nid, defense_id=x["id"], units=units[:5], leader_unit=units[0],
+        spells=[s.definition_id for s in p.spell_inventory if s.definition_id in spells][:2]),
+        pb.ClubWarBattleStartResponse)
+    assert start.battle_id
+    to("TALLY")
+    assert types[(await _war(c)).phase] == "TALLY"
+    rw = await c.call("club_war_rewards", pb.ClubWarRewardsRequest(), pb.ClubWarRewardsResponse)
+    assert rw.is_player_eligible and rw.club_war_rewards
+    opened = await c.call("club_war_open_reward", pb.ClubWarOpenRewardRequest(id=rw.club_war_rewards[0].id),
+                          pb.ClubWarOpenRewardResponse)
+    assert opened.inventory_delta.items

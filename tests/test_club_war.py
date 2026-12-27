@@ -18,6 +18,13 @@ from arcane_server.handlers import clubs, pvp
 from arcane_server.proto import serverproto_pb2 as pb
 
 
+@pytest.fixture
+def settings(settings):
+    """A war that is in BATTLE as soon as it is opened (club_war_always_on): these tests fight, they do not wait for the
+    schedule (the schedule's own tests turn it off)."""
+    return dataclasses.replace(settings, toggles=dataclasses.replace(settings.toggles, club_war_always_on=True))
+
+
 @pytest.fixture(autouse=True)
 def _battle_server(battle_server):
     # these tests exercise remote-battle bookkeeping; a battle server address must be configured for it
@@ -271,7 +278,7 @@ async def test_created_club_war_and_clubless(client, server):
 
 
 async def test_original_schedule_monday_and_thursday(member, server):
-    """club_war_always_on off (multiplayer): wars start Monday and Thursday 10:00 am Pacific (standard rules) with
+    """club_war_always_on off: wars start Monday and Thursday 10:00 am Pacific (standard rules) with
     REGISTRATION; attacks only in BATTLE; a finished war stays in TALLY until the next scheduled start."""
     game = _game(server)
     game.settings = dataclasses.replace(game.settings,
@@ -474,7 +481,7 @@ async def test_captured_nodes_are_garrisoned_from_the_reserve(seeded):
 
 
 async def test_planning_phase_original_schedule(seeded, monkeypatch):
-    """club_war_always_on off (multiplayer): nobody has defenses during REGISTRATION; at PLANNING the opponent is
+    """club_war_always_on off: nobody has defenses during REGISTRATION; at PLANNING the opponent is
     matched and both clubs' members commit; the other club's defenses stay hidden until BATTLE (as in the
     original game)."""
     server, me = seeded
@@ -1116,3 +1123,40 @@ async def test_ai_battle_shows_under_attack_before_resolving(member, server):
     # this fight resolves at its finish (a held defense may be attacked again by a later wave: another fight)
     cw._advance(game, st, d, b["finish"])
     assert b not in st.get("ai_battles", [])
+
+
+async def test_a_running_war_ends_before_the_schedule_starts(member, server):
+    """A war begun while a war was always running (no scheduled end) is played to its end once wars follow the
+    schedule; the next one is the schedule's."""
+    game = _game(server)
+    cid = HOME_CLUB
+
+    def always_on(on: bool) -> None:
+        game.settings = dataclasses.replace(game.settings, toggles=dataclasses.replace(
+            game.settings.toggles, club_war_always_on=on))
+
+    async def war():
+        return (await member.call("club_war", pb.ClubWarRequest(), pb.ClubWarResponse)).war
+
+    always_on(True)
+    await war()
+    st = cw._load(game, cid)
+    war_id, start = st["war_id"], st["start"]
+    always_on(False)
+    w = await war()
+    assert cw._load(game, cid)["war_id"] == war_id and w.war_start_time == start
+    assert cw.war_def(game)["phases"][w.phase]["phaseType"] == "BATTLE" and USER_ID in w.registered_player_ids
+    st = cw._load(game, cid)
+    st["start"] -= cw.phases(cw.war_def(game))[1][-1]  # its last phase is over
+    cw._save(game, cid, st)
+    w = await war()
+    st = cw._load(game, cid)
+    assert st["war_id"] != war_id and (st["start"], st["until"]) == cw.scheduled_start(cw.now_s(), int(st["def"]))
+
+
+def test_every_profile_follows_the_original_schedule():
+    """Two wars a week, like the original: the single-player and offline servers too."""
+    from arcane_server.config import Toggles
+
+    f = next(f for f in dataclasses.fields(Toggles) if f.name == "club_war_always_on")
+    assert (f.metadata["single"], f.metadata["multiplayer"]) == (False, False)

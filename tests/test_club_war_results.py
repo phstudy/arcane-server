@@ -149,6 +149,13 @@ async def test_single_player_attack_results(server, request, kind, remote):
 
 
 @pytest.fixture
+def settings(settings):
+    """A war that is in BATTLE as soon as it is opened (club_war_always_on): these tests fight, they do not wait for the
+    schedule (the shared war's fixture turns it off)."""
+    return dataclasses.replace(settings, toggles=dataclasses.replace(settings.toggles, club_war_always_on=True))
+
+
+@pytest.fixture
 async def multiplayer(aiohttp_client, settings, monkeypatch, battle_server):
     s = dataclasses.replace(settings, toggles=dataclasses.replace(
         settings.toggles, club_war_always_on=False, club_war_human_opponents=True, server_played_club_members=False))

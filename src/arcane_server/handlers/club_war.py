@@ -11,19 +11,19 @@ War model (one war per club, state in club_kv scope=<club id>, key "war"):
   12.5 h, TALLY 2 h). The player's club is team 1 (TEAM_A); another club (a server-played club, matched below)
   is team 2. The teams come from the definition's nodes (`teams_of`), so a 3-club definition still works.
 - Schedule (config.Toggles.club_war_always_on):
-  - off (multiplayer, the original): a war starts every Monday and Thursday at 10:00 am Pacific with REGISTRATION
+  - off (the default): a war starts every Monday and Thursday at 10:00 am Pacific with REGISTRATION
     (since 2021-11-18: registration Thursday 10:00 am to Friday 9:00 am PDT, matchmaking to 10 am,
     planning to Saturday 8:30 am, attacks to 9 pm = exactly the 1v1 definition's phase lengths; the 2020 3-club wars
     started at 00:00 Pacific). After TALLY
     the finished war stays in its TALLY phase (rewards visible) until the next scheduled start.
-  - on (single-player): a war is always running: a new war starts at the first BATTLE phase
+  - on: a war is always running: a new war starts at the first BATTLE phase
     (registration/matchmaking/planning are skipped so the player can fight right away; registration and defense
     setup still work at any time). When the last phase ends the next war starts immediately.
 - Registration / matchmaking / planning: the club's server-played members (clubs._is_ai: population players no device
   claimed; with config.Toggles.server_played_club_members) register when the war is made if they reached the
   CLUB_WAR level (gamedata lockableFeatures). Humans register themselves (club_war_register_member: the war's
-  REGISTER button), for each war anew; opening the war registers nobody (single-player: the player who opens it, as
-  its war has no registration phase). At PLANNING (single-player: when the war is made, it starts in BATTLE)
+  REGISTER button), for each war anew; opening the war registers nobody (always on: the player who opens it, as
+  its war has no registration phase). At PLANNING (always on: when the war is made, it starts in BATTLE)
   the opponent is matched (the club closest in average power of its registered participants, among clubs
   with at least the definition's minClubMembers members who can field squads; rotating among the closest few) and
   every server-played member of both clubs commits defenses like a full club's players do (measured on the device: each
@@ -955,7 +955,7 @@ def _plan(game: Game, st: dict, d: dict[str, Any]) -> None:
 
 def _new_war(game: Game, club_id: str, now: int, serial: int, registered: list[str],
              kept: list[dict] | tuple = ()) -> dict:
-    """The club's war of the current schedule slot (single-player: one starting now in BATTLE), the club = team 1,
+    """The club's war of the current schedule slot (club_war_always_on: one starting now in BATTLE), the club = team 1,
     with a provisional server-played opponent until matchmaking (the client lists the war's clubs in every phase);
     `kept`: the club's own defenses of the last war, committed again when this one is planned (_restore_kept)."""
     d = war_def(game)
@@ -996,7 +996,7 @@ def _members_registered(game: Game, club_id: str) -> list[str]:
 
 
 def _opener(game: Game, pid: str) -> list[str]:
-    """Who a new war registers for opening it: single-player (club_war_always_on) the player, its war starting in
+    """Who a new war registers for opening it: with club_war_always_on the player, its war starting in
     BATTLE with no registration phase to register in; on the schedule nobody, as the client has it (a member registers
     with the war's REGISTER button, for each war anew: the client never asks for auto_register)."""
     return [pid] if _always_on(game) else []
@@ -1010,7 +1010,8 @@ def war_state(game: Game, club_id: str, pid: str, now: int) -> tuple[dict, int]:
         st = _new_war(game, club_id, now, 0, _members_registered(game, club_id) + _opener(game, pid))
     d = war_def(game, st)
     idx, end, _ = war_phase(d, st, now)
-    if idx >= len(d["phases"]) or (not _always_on(game) and now >= int(st.get("until") or 0)):
+    until = int(st.get("until") or 0)  # 0: a war begun with club_war_always_on, played to its end
+    if idx >= len(d["phases"]) or (not _always_on(game) and until and now >= until):
         # war over: finish the old one (rewards stay visible until the next one ends) and start the next
         _advance(game, st, d, end)
         team = team_of(st, club_id)

@@ -82,7 +82,7 @@ class Toggles:
         "then the lower floors' open rooms), take part in the club quests (a full club reaches every top tier), "
         "earn tower event XP for the club milestones (clubs, raids, expeditions, club_quests, tower_club)")
     club_war_always_on: bool = _toggle(
-        True, False, "a club war is always running, starting in BATTLE, its opener registered; off: Monday and Thursday 10:00 Pacific, members register with REGISTER for each war (club_war)")
+        False, False, "a club war is always running, starting in BATTLE, its opener registered; off: Monday and Thursday 10:00 Pacific, members register with REGISTER for each war (club_war)")
     club_war_clubs: int = _toggle(
         2, 2, "clubs per Club Conquest war: 2 (the 1v1 format, 2021-11 to the end) or 3 (the older format); a war keeps "
         "the format it started with (club_war)")
