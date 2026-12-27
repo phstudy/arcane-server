@@ -114,6 +114,7 @@ ORIGINAL_TOP = 75437  # a contest group's #1 score (Rescue Rangers contest, meas
 BUNDLE = "icons_scheduled_events_leaderboard_events"
 
 GEMS, GOLD, GAMMA, PASSHOLDER_COINS = 31, 13, 6221535176831871, 7707209185139104
+DELTA, MAUI_TOKENS, GRAMMA_TALA_TOKENS = 4010306196179359, 7783817140035183, 5472212811304502
 INFERNO_ENERGY, ASCENSION_ENERGY, GRAND_ENERGY, CAMPAIGN_ENERGY = (
     3701683338706488, 34843600555934, 5910100625777133, 2694745420183802)
 ALL_ENERGY = {INFERNO_ENERGY: 30, ASCENSION_ENERGY: 25, GRAND_ENERGY: 20, CAMPAIGN_ENERGY: 10}
@@ -532,9 +533,20 @@ def _token(game: Game, unit: int) -> int:
     return int(game.gamedata.by_id("unit").get(unit, {}).get("promotionMaterial", 0))
 
 
+# The global board of a damage contest per BOARD_BANDS, from a player's screenshot of the Oceanic one (2023, ranks 1-5;
+# the bands from 11 on were not visible: ours). The runes are paid by every damage contest; the tokens (Maui: tagged
+# exclusive, and Gramma Tala) are that contest's own, and what the others gave in their place is not known.
+DAMAGE_GLOBAL_RUNES = ((50, 100), (40, 75), (30, 50), (25, 45), (15, 30), (10, 20))  # delta, gamma
+GLOBAL_TOKENS = {"OCEANIC_DAMAGE": (
+    (MAUI_TOKENS, (330, 230, 145, 80, 50, 25)), (GRAMMA_TALA_TOKENS, (300, 250, 200, 150, 100, 50)))}
+
+
 def _reward_items(game: Game, kind: Kind, board: str, i: int) -> list[tuple[int, int]]:
     """Rank band i of a board (personal: GROUP_BANDS, else BOARD_BANDS)."""
-    if board != "personal":  # global / club: gems, plus the contest's own currency
+    if board == "global" and kind.reward == "damage":
+        delta, gamma = DAMAGE_GLOBAL_RUNES[i]
+        return [(DELTA, delta), (GAMMA, gamma), *((t, n[i]) for t, n in GLOBAL_TOKENS.get(kind.key, ()))]
+    if board != "personal":  # global / club: gems
         gems = (1000, 750, 500, 300, 200, 100)[i] if board == "global" else (500, 400, 300, 200, 100, 50)[i]
         return [(GEMS, gems)]
     r = kind.reward

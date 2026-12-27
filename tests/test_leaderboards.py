@@ -283,6 +283,18 @@ async def test_rank_reward_bands(client):
     assert not lc.rank_reward(g, k, "personal", 0)
 
 
+async def test_oceanic_damage_global_rewards_match_the_original_leaderboard(client):
+    """A player's screenshot of the contest's global board (2023): ranks 1 to 5."""
+    g, k = game(client), lc.BY_KEY["OCEANIC_DAMAGE"]
+    delta, gamma, maui, gramma_tala = 4010306196179359, 6221535176831871, 7783817140035183, 5472212811304502
+    want = {1: (50, 100, 330, 300), 2: (40, 75, 230, 250), 3: (30, 50, 145, 200), 4: (25, 45, 80, 150),
+            5: (25, 45, 80, 150)}
+    for rank, counts in want.items():
+        assert lc.rank_reward(g, k, "global", rank) == list(zip((delta, gamma, maui, gramma_tala), counts))
+    # the other damage contests pay the same runes; whose tokens they gave is not known
+    assert lc.rank_reward(g, lc.BY_KEY["HEROES_DAMAGE"], "global", 1) == [(delta, 50), (gamma, 100)]
+
+
 async def test_friendly_brawl_gold_contest_counts_wins(client, clock):
     from test_social_pvp import a_friend, invite, match
 

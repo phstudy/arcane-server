@@ -622,7 +622,8 @@ def showdown_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
             seasons.add(r.season_index)
             for _need, items in ss.SEASON_MILESTONES:
                 yield from _pairs("showdown", items, r.start, r.end, 1, (), "milestone")
-            yield from _ranked("showdown", [items for _rank, items in ss.SEASON_RANK_REWARDS], r.start, r.end, 1)
+            for bands in (ss.SEASON_GROUP_REWARDS, ss.SEASON_GLOBAL_REWARDS):
+                yield from _ranked("showdown", [items for _rank, items in bands], r.start, r.end, 1)
 
 
 def contests_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:

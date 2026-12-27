@@ -248,7 +248,7 @@ ROUND_MILESTONES = (
     (105_500, ((GOLD, 150_000), (PASSHOLDER_COIN, 300))),
     (132_500, ((GAMMA_RUNE, 5), (GEMS, 100))),
 )
-# Season milestones and rank rewards: not known; ours.
+# Season milestones: not known; ours.
 SEASON_MILESTONES = (
     (50_000, ((GOLD, 100_000),)),
     (150_000, ((DELTA_RUNE, 1), (STAMINA_ITEM, 100))),
@@ -264,14 +264,33 @@ ROUND_RANK_REWARDS = (
 # Generic Summoner Showdown season rank frames (Platinum / Gold / Silver / Bronze).
 FRAME_PLATINUM, FRAME_GOLD = 5079294152854157, 4749695073171947
 FRAME_SILVER, FRAME_BRONZE = 867685354184144, 3264970612858783
-SEASON_RANK_REWARDS = (
-    (1, ((DELTA_RUNE, 5), (GEMS, 1000), (FRAME_PLATINUM, 1))),
-    (2, ((DELTA_RUNE, 4), (GEMS, 750), (FRAME_GOLD, 1))),
-    (3, ((DELTA_RUNE, 3), (GEMS, 500), (FRAME_GOLD, 1))),
-    (4, ((DELTA_RUNE, 2), (GEMS, 300), (FRAME_SILVER, 1))),
-    (11, ((DELTA_RUNE, 1), (GEMS, 200), (FRAME_BRONZE, 1))),
-    (51, ((GAMMA_RUNE, 3), (GEMS, 100), (FRAME_BRONZE, 1))),
+POTIONS, MALEFICENT_TOKENS = 26, 2493484969130575
+# The season's two boards, read from players' screenshots of them: the contest group (2024-01, ranks 1-5) and the global
+# board (2023, ranks 1-10; the "+1 MORE!" item of ranks 1-3 was hidden: Passholder Coins, the item every other rank
+# ends with, amounts ours). The lower bands were not visible: ours, falling off from the last one that was.
+SEASON_GROUP_REWARDS = (
+    (1, ((GOLD, 500_000), (POTIONS, 150_000), (DELTA_RUNE, 5), (PASSHOLDER_COIN, 12_000))),
+    (2, ((GOLD, 300_000), (POTIONS, 100_000), (DELTA_RUNE, 4), (PASSHOLDER_COIN, 7_500))),
+    (3, ((GOLD, 200_000), (POTIONS, 75_000), (DELTA_RUNE, 3), (PASSHOLDER_COIN, 5_000))),
+    (4, ((GOLD, 100_000), (POTIONS, 50_000), (DELTA_RUNE, 1), (PASSHOLDER_COIN, 2_000))),
+    (11, ((GOLD, 75_000), (POTIONS, 35_000), (GAMMA_RUNE, 3), (PASSHOLDER_COIN, 1_500))),
+    (26, ((GOLD, 50_000), (POTIONS, 25_000), (GAMMA_RUNE, 2), (PASSHOLDER_COIN, 1_000))),
+    (51, ((GOLD, 25_000), (POTIONS, 10_000), (GAMMA_RUNE, 1), (PASSHOLDER_COIN, 500))),
 )
+SEASON_GLOBAL_REWARDS = (
+    (1, ((FRAME_PLATINUM, 1), (MALEFICENT_TOKENS, 4), (DELTA_RUNE, 35), (GAMMA_RUNE, 65), (GOLD, 5_000_000),
+         (PASSHOLDER_COIN, 15_000))),
+    (2, ((FRAME_GOLD, 1), (MALEFICENT_TOKENS, 3), (DELTA_RUNE, 25), (GAMMA_RUNE, 50), (GOLD, 3_500_000),
+         (PASSHOLDER_COIN, 10_000))),
+    (3, ((FRAME_SILVER, 1), (MALEFICENT_TOKENS, 2), (DELTA_RUNE, 20), (GAMMA_RUNE, 40), (GOLD, 3_000_000),
+         (PASSHOLDER_COIN, 7_500))),
+    (4, ((FRAME_BRONZE, 1), (DELTA_RUNE, 15), (GAMMA_RUNE, 20), (GOLD, 1_250_000), (PASSHOLDER_COIN, 5_000))),
+    (11, ((FRAME_BRONZE, 1), (DELTA_RUNE, 10), (GAMMA_RUNE, 15), (GOLD, 750_000), (PASSHOLDER_COIN, 3_500))),
+    (51, ((FRAME_BRONZE, 1), (DELTA_RUNE, 6), (GAMMA_RUNE, 10), (GOLD, 500_000), (PASSHOLDER_COIN, 2_500))),
+    (101, ()),
+)
+GLOBAL_REWARDED = 100  # the global board pays its top 100, like every contest's (leaderboards.BOARD_SIZE)
+GROUP_SIZE = 68  # a contest group, like every contest's (leaderboards.GROUP_SIZE)
 # A fresh round's lobby shows 1d 14h left -> Friday 7:30 AM PT .. Sunday 0:00 PT
 # (the info texts' battle phase), regroup Saturday 0:00 - 7:30 AM PT.
 ROUND_END = (2, 0, 0)  # days after the Friday, hour, minute (PT)
@@ -479,6 +498,22 @@ def leaderboard(game: Game, board: str, me: str, start: int, end: int, now: int)
     return [(p, s) for p, (s, t) in sorted(rows.items(), key=lambda kv: (-kv[1][0], kv[1][1], kv[0]))]
 
 
+def contest_group(game: Game, rows: list[tuple[str, int]], me: str) -> list[tuple[str, int]]:
+    """The player's contest group on a board: they and the GROUP_SIZE - 1 scorers closest in power, by rank."""
+    if len(rows) <= GROUP_SIZE:
+        return rows
+    known = {p.id: p for p in opponents.rivals(game, me)}
+
+    def power(pid: str) -> int:
+        p = known.get(pid) or opponents.find(game, pid)
+        return int(p.collection_power) if p is not None else 0
+
+    mine = power(me)
+    near = sorted((abs(power(pid) - mine), pid) for pid, _ in rows if pid != me)
+    ids = {me, *(pid for _, pid in near[:GROUP_SIZE - 1])}
+    return [row for row in rows if row[0] in ids]
+
+
 def my_rank(board_rows: list[tuple[str, int]], me: str) -> tuple[int, int]:
     for i, (p, s) in enumerate(board_rows):
         if p == me:
@@ -608,8 +643,8 @@ def season_lc(game: Game, r: Round) -> pb.LeaderboardChallengeDefinition:
         detailed_description_key=s.detailed_desc_key, detailed_description_title_key="LCA_LTA_DETAILED_TITLE",
         is_activated=True, hidden_start_time=end, event_visual_asset=SEASON_VISUAL,
         short_info_key="LCA_LTA_SEASON_SHORT_INFO", milestone_point_item_id=item, preview_start_time=start - PREVIEW_S)
-    d.personal_rewards.append(_band_proto(SEASON_RANK_REWARDS))
-    d.global_rewards.CopyFrom(_band_proto(SEASON_RANK_REWARDS))
+    d.personal_rewards.append(_band_proto(SEASON_GROUP_REWARDS))
+    d.global_rewards.CopyFrom(_band_proto(SEASON_GLOBAL_REWARDS))
     d.milestone_rewards.CopyFrom(season_table(game, r))
     return d
 
@@ -640,10 +675,9 @@ def lc_status(game: Game, public_id: str, lc_id: int, now: int) -> pb.Leaderboar
         return None
     board, start, end, _ = found
     rows = leaderboard(game, board, public_id, start, end, now)
-    rank, points = my_rank(rows, public_id)
     st = pb.LeaderboardChallengeStatus(challenge_id=lc_id, start_time=start)
-    for info in (st.personal_score_info, st.global_score_info):
-        info.rank, info.points = rank, points
+    for info, board_rows in ((st.personal_score_info, contest_group(game, rows, public_id)), (st.global_score_info, rows)):
+        info.rank, info.points = my_rank(board_rows, public_id)
     return st
 
 
@@ -803,7 +837,7 @@ def game_player(game: Game, public_id: str) -> pb.Player | None:
 def pending_rewards(game: Game, public_id: str, rs: dict, r: Round, now: int) -> list[pb.LimitedTimeArenaPendingReward]:
     """The round's contest rank reward, claimable after the round ended (if the player scored)."""
     rows = leaderboard(game, r.key, public_id, r.start, r.end, now)
-    rank, points = my_rank(rows, public_id)
+    rank, points = my_rank(contest_group(game, rows, public_id), public_id)
     if rank == 0 or points <= 0:
         return []
     items = _band(ROUND_RANK_REWARDS, rank)
@@ -1215,15 +1249,17 @@ def owns_challenge(game: Game, lc_id: int, now: int) -> bool:
     return _board_bounds(game, lc_id, now) is not None
 
 
-def leaderboard_entries(session: Session, lc_id: int, now: int, size: int = 100) -> list[pb.PlayerLeaderboardEntry]:
+def leaderboard_entries(session: Session, lc_id: int, now: int, group: bool) -> list[pb.PlayerLeaderboardEntry]:
     """Contest group / global leaderboard of a round or season. The
     player is always listed."""
     game = session.game
     board, start, end, _ = _board_bounds(game, lc_id, now)
     rows = leaderboard(game, board, session.public_id, start, end, now)
+    if group:
+        rows = contest_group(game, rows, session.public_id)
     out = []
     for rank, (pid, points) in enumerate(rows, 1):
-        if rank > size and pid != session.public_id:
+        if rank > GLOBAL_REWARDED and pid != session.public_id:
             continue
         p = session.player if pid == session.public_id else opponents.find(game, pid)
         if p is not None:
@@ -1251,7 +1287,7 @@ def get_leaderboard_challenge_leaderboard(session: Session, req: pb.GetLeaderboa
     res = pb.GetLeaderboardChallengeLeaderboardResponse(leaderboard_challenge=_ident(req.leaderboard_challenge))
     res.inventory_delta.SetInParent()
     if owns_challenge(session.game, req.leaderboard_challenge.definition_id, now):
-        res.entries.extend(leaderboard_entries(session, req.leaderboard_challenge.definition_id, now, 50))
+        res.entries.extend(leaderboard_entries(session, req.leaderboard_challenge.definition_id, now, group=True))
     return res
 
 
@@ -1260,7 +1296,7 @@ def get_leaderboard_challenge_global_leaderboard(session: Session, req: pb.GetLe
     res = pb.GetLeaderboardChallengeGlobalLeaderboardResponse(leaderboard_challenge=_ident(req.leaderboard_challenge))
     res.inventory_delta.SetInParent()
     if owns_challenge(session.game, req.leaderboard_challenge.definition_id, now):
-        res.entries.extend(leaderboard_entries(session, req.leaderboard_challenge.definition_id, now, 100))
+        res.entries.extend(leaderboard_entries(session, req.leaderboard_challenge.definition_id, now, group=False))
     return res
 
 
@@ -1345,7 +1381,8 @@ def claim_milestone(session: Session, table_id: int, reward_id: int, now: int) -
 
 
 def pay_season(session: Session, now: int) -> None:
-    """Season leaderboard rewards (contest group rank) by inbox once the season ended (LC_LTA_SEASON_GENERIC texts)."""
+    """Season leaderboard rewards (contest group and global rank) by inbox once the season ended
+    (LC_LTA_SEASON_GENERIC texts)."""
     game = session.game
     state = load_state(game, session.public_id)
     changed = False
@@ -1358,13 +1395,18 @@ def pay_season(session: Session, now: int) -> None:
             continue
         ss["paid"] = changed = True
         rows = leaderboard(game, key, session.public_id, start, end, now)
-        rank, points = my_rank(rows, session.public_id)
-        if rank and points > 0:
-            from arcane_server.handlers.inbox_store import send_inbox_message
+        from arcane_server.handlers.inbox_store import send_inbox_message
 
-            send_inbox_message(game, session.public_id, subject_key="LTA_INBOX_PERSONAL_GENERIC_SUBJECT",
-                               body_key="LC_LTA_SEASON_GENERIC_INBOX_PERSONAL_BODY",
-                               attachments=list(_band(SEASON_RANK_REWARDS, rank)), additional_parameters=[str(rank)])
+        for board_rows, bands, subject, body in (
+                (contest_group(game, rows, session.public_id), SEASON_GROUP_REWARDS,
+                 "LTA_INBOX_PERSONAL_GENERIC_SUBJECT", "LC_LTA_SEASON_GENERIC_INBOX_PERSONAL_BODY"),
+                (rows, SEASON_GLOBAL_REWARDS,
+                 "LTA_INBOX_GLOBAL_GENERIC_SUBJECT", "LC_LTA_SEASON_GENERIC_INBOX_GLOBAL_BODY")):
+            rank, points = my_rank(board_rows, session.public_id)
+            items = list(_band(bands, rank))
+            if points > 0 and items:
+                send_inbox_message(game, session.public_id, subject_key=subject, body_key=body,
+                                   attachments=items, additional_parameters=[str(rank)])
     if changed:
         save_state(game, session.public_id, state)
 

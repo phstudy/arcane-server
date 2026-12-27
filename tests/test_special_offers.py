@@ -297,3 +297,23 @@ async def test_offer_contents_and_info(client, clock):
     info = await client.call("store_item_info", pb.StoreItemInfoRequest(store_item_id=it.id),
                              pb.StoreItemInfoResponse)
     assert info.item.id == it.id and info.item.expiry
+
+
+def test_offers_rebuilt_from_player_screenshots():
+    """Their whole contents were visible: 2021-05 (Speed Stone), 2021-11 (Fantastic Friday), 2021-12 (runes)."""
+    alpha, beta, gamma, delta = 133, 3883066061505188, 6221535176831871, 4010306196179359
+    gems, gold, loyalty = 31, 13, 6490301028561825
+    want = {
+        "STORE_ITEM_FLAWED_SPEED_BUNDLE_NAME": (2000, 1, {
+            6548409204418918: 3, 2890938648940715: 100, 269741114810346: 25, 1880054509524447: 500, gems: 100,
+            gold: 25_000}),
+        "STORE_ITEM_ABILITY_MATS_GACHA_NAME:delta": (1000, 2, {
+            alpha: 150, beta: 50, gamma: 25, delta: 10, gold: 150_000, loyalty: 3}),
+        "STORE_ITEM_SO_FRIDAY_DEAL_NAME:gold": (1400, 1, {
+            gold: 500_000, gems: 500, alpha: 500, beta: 60, gamma: 30, delta: 15}),
+    }
+    by_key = {o.key: o for o in so.offers()}
+    for key, (price, limit, items) in want.items():
+        o = by_key[key]
+        assert (o.item.cost.count, o.limit) == (price, limit), key
+        assert {c.item_id: c.count_min for c in o.item.item_counts} == items, key

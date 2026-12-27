@@ -41252,6 +41252,233 @@
     "special_offer_popup_frequency_s": 259200,
     "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
    }
+  },
+  {
+   "key": "STORE_ITEM_FLAWED_SPEED_BUNDLE_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000030",
+    "name_key": "STORE_ITEM_FLAWED_SPEED_BUNDLE_NAME",
+    "sticker_key": "STORE_ITEM_SORCERER_STONE_STICKER",
+    "main_image": "store_special_offer_ss_speed/special_offer_ss_speed",
+    "cost": {
+     "item_id": "31",
+     "count": "2000"
+    },
+    "subtitle_key": "STORE_ITEM_FLAWED_SPEED_BUNDLE_DESC",
+    "box_back_asset": "store_pouch_2x_ss_speed/pouch_2x_ss_speed",
+    "item_counts": [
+     {
+      "item_id": "6548409204418918",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     },
+     {
+      "item_id": "2890938648940715",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     },
+     {
+      "item_id": "269741114810346",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "1880054509524447",
+      "count_min": 500,
+      "count_max": 500,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 100,
+      "count_max": 100,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 25000,
+      "count_max": 25000,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "6548409204418918",
+     "2890938648940715",
+     "269741114810346",
+     "1880054509524447",
+     "31",
+     "13"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_ss_speed/special_offer_ss_speed",
+    "special_offer_popup_frequency_s": 129600,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE"
+   }
+  },
+  {
+   "key": "STORE_ITEM_ABILITY_MATS_GACHA_NAME:delta",
+   "purchase_limit": 2,
+   "item": {
+    "id": "9500000000000031",
+    "name_key": "STORE_ITEM_ABILITY_MATS_GACHA_NAME",
+    "sticker_key": "STORE_ITEM_LIMITED_TIME_STICKER",
+    "main_image": "store_special_offer_abilitmats-pack/special_offer_abilitmats-pack",
+    "cost": {
+     "item_id": "31",
+     "count": "1000"
+    },
+    "subtitle_key": "STORE_ITEM_ABILITY_MATS_GEM_B_SUBTITLE",
+    "box_back_asset": "store_pouch_2x_ability_aby/pouch_2x_ability_aby",
+    "item_counts": [
+     {
+      "item_id": "133",
+      "count_min": 150,
+      "count_max": 150,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 50,
+      "count_max": 50,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6221535176831871",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "4010306196179359",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 150000,
+      "count_max": 150000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6490301028561825",
+      "count_min": 3,
+      "count_max": 3,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "133",
+     "3883066061505188",
+     "6221535176831871",
+     "4010306196179359",
+     "13",
+     "6490301028561825"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_abilitmats-pack/special_offer_abilitmats-pack",
+    "special_offer_popup_frequency_s": 129600,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE",
+    "is_special_offer": true
+   }
+  },
+  {
+   "key": "STORE_ITEM_SO_FRIDAY_DEAL_NAME:gold",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000032",
+    "name_key": "STORE_ITEM_SO_FRIDAY_DEAL_NAME",
+    "sticker_key": "STORE_STICKER_500_PCT_VALUE",
+    "main_image": "store_special_epic_chest/special_epic_chest",
+    "cost": {
+     "item_id": "31",
+     "count": "1400"
+    },
+    "subtitle_key": "STORE_ITEM_SO_FRIDAY_DEAL_SUBTITLE",
+    "box_back_asset": "store_chest_2x_epic/chest_2x_epic",
+    "item_counts": [
+     {
+      "item_id": "13",
+      "count_min": 500000,
+      "count_max": 500000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "31",
+      "count_min": 500,
+      "count_max": 500,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 500,
+      "count_max": 500,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 60,
+      "count_max": 60,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6221535176831871",
+      "count_min": 30,
+      "count_max": 30,
+      "guaranteed": true
+     },
+     {
+      "item_id": "4010306196179359",
+      "count_min": 15,
+      "count_max": 15,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "13",
+     "31",
+     "133",
+     "3883066061505188",
+     "6221535176831871",
+     "4010306196179359"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_epic_chest/special_epic_chest",
+    "special_offer_popup_frequency_s": 129600,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE",
+    "is_special_offer": true
+   }
   }
  ]
 }

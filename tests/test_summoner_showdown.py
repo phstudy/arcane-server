@@ -288,7 +288,55 @@ async def test_season_rank_rewards_by_inbox(client, monkeypatch):
     await client.call("get_limited_time_arena_statuses", pb.GetLimitedTimeArenaStatusesRequest(),
                       pb.GetLimitedTimeArenaStatusesResponse)
     inbox = await client.call("get_inbox_messages", pb.InboxMessagesRequest(), pb.InboxMessagesResponse)
-    assert any(m.subject_key == "LTA_INBOX_PERSONAL_GENERIC_SUBJECT" for m in inbox.messages)
+    season = ss.season_bounds(game(client).settings.toggles, r.season_index)
+    rows = ss.leaderboard(game(client), r.season_key, client.public_id, *season, end + 60)
+    group_rank = ss.my_rank(ss.contest_group(game(client), rows, client.public_id), client.public_id)[0]
+    global_rank = ss.my_rank(rows, client.public_id)[0]
+    paid = {m.subject_key: ([(a.id, a.count) for a in m.attachments], list(m.additional_parameters))
+            for m in inbox.messages if m.subject_key.startswith("LTA_INBOX_")}
+    want = {"LTA_INBOX_PERSONAL_GENERIC_SUBJECT": (list(ss._band(ss.SEASON_GROUP_REWARDS, group_rank)), [str(group_rank)])}
+    if global_rank <= ss.GLOBAL_REWARDED:
+        want["LTA_INBOX_GLOBAL_GENERIC_SUBJECT"] = (list(ss._band(ss.SEASON_GLOBAL_REWARDS, global_rank)),
+                                                    [str(global_rank)])
+    assert paid == want
+
+
+def test_season_rank_rewards_match_the_original_leaderboards():
+    """Players' screenshots of both season boards (2023 / 2024-01): what every visible rank gets."""
+    gold, potions, delta, gamma, pass_coins = 13, 26, 4010306196179359, 6221535176831871, 7707209185139104
+    maleficent = 2493484969130575
+    group = {1: (500_000, 150_000, 5, 12_000), 2: (300_000, 100_000, 4, 7_500), 3: (200_000, 75_000, 3, 5_000),
+             4: (100_000, 50_000, 1, 2_000), 5: (100_000, 50_000, 1, 2_000)}
+    for rank, counts in group.items():
+        assert ss._band(ss.SEASON_GROUP_REWARDS, rank) == tuple(zip((gold, potions, delta, pass_coins), counts))
+    top = {1: (ss.FRAME_PLATINUM, 4, 35, 65, 5_000_000), 2: (ss.FRAME_GOLD, 3, 25, 50, 3_500_000),
+           3: (ss.FRAME_SILVER, 2, 20, 40, 3_000_000)}
+    for rank, (frame, *counts) in top.items():  # the sixth item ("+1 MORE!") was not visible
+        got = ss._band(ss.SEASON_GLOBAL_REWARDS, rank)
+        assert got[:5] == ((frame, 1), *zip((maleficent, delta, gamma, gold), counts)) and len(got) == 6
+    for rank in (4, 9, 10):
+        assert ss._band(ss.SEASON_GLOBAL_REWARDS, rank) == (
+            (ss.FRAME_BRONZE, 1), (delta, 15), (gamma, 20), (gold, 1_250_000), (pass_coins, 5_000))
+    assert not ss._band(ss.SEASON_GLOBAL_REWARDS, ss.GLOBAL_REWARDED + 1)
+
+
+async def test_season_has_a_contest_group_and_a_global_board(client, monkeypatch):
+    """The contest group is the player and those closest in power, ranked on its own; the global board is everyone."""
+    monkeypatch.setattr(ss, "GROUP_SIZE", 10)  # the test population is smaller than a real group
+    r = ready(client)
+    g, me = game(client), client.public_id
+    ss.add_score(g, r.season_key, me, 1, ss._now())
+    ident = pb.LeaderboardChallengeIdentifier(definition_id=r.season_lc_id, start_time=clock.to_real(r.start))
+    group = await client.call("get_leaderboard_challenge_leaderboard", pb.GetLeaderboardChallengeLeaderboardRequest(
+        leaderboard_challenge=ident), pb.GetLeaderboardChallengeLeaderboardResponse)
+    everyone = await client.call("get_leaderboard_challenge_global_leaderboard",
+                                 pb.GetLeaderboardChallengeGlobalLeaderboardRequest(leaderboard_challenge=ident),
+                                 pb.GetLeaderboardChallengeGlobalLeaderboardResponse)
+    group_rank = next(e.rank for e in group.entries if e.player.id == me)
+    global_rank = next(e.rank for e in everyone.entries if e.player.id == me)
+    assert len(group.entries) == group_rank == ss.GROUP_SIZE < global_rank  # 1 point: last on both
+    st = ss.lc_status(g, me, r.season_lc_id, ss._now())
+    assert (st.personal_score_info.rank, st.global_score_info.rank) == (group_rank, global_rank)
 
 
 def test_battle_server_counts_survivors_per_team():
