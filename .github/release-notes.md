@@ -1,13 +1,12 @@
-## What's new in 0.16.17
+## What's new in 0.16.18
 
-- Club Conquest: chests you have not opened now wait for you and pile up. Open them one after another, the oldest
-  first; the home screen keeps its badge until the last one is open. Before, after a few days away the next war's
-  result replaced a chest you had not opened yet.
-- Daily quests: when every reward of the month's login calendar is claimed, the quest to collect the check-in reward
-  counts as done, so the chest for completing all quests can be earned.
+- Sorcerer's Trials (Scrooge's Money Bin Heist, Sally's Potent Potions, Coastal Conflict and the others) keep the tiers
+  you have cleared: the next time a trial opens you go on where you left off, with new attempts. Before, every run
+  started over from the first tier. Tiers cleared in earlier runs cannot be brought back; what you clear from now on
+  stays.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.17.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.18.
 
 ## Arcane Play: download and play
 
