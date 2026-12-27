@@ -1,12 +1,14 @@
-## What's new in 0.16.18
+## What's new in 0.16.19
 
-- Sorcerer's Trials (Scrooge's Money Bin Heist, Sally's Potent Potions, Coastal Conflict and the others) keep the tiers
-  you have cleared: the next time a trial opens you go on where you left off, with new attempts. Before, every run
-  started over from the first tier. Tiers cleared in earlier runs cannot be brought back; what you clear from now on
-  stays.
+- Story and legendary events keep your progress, as in the original and as the Sorcerer's Trials do since 0.16.18:
+  cleared tiers, stars and what is left of each tier's token pool carry over to the next time the event opens. Only
+  your attempts are new.
+- **What changes for your rewards:** first-win rewards and each tier's token pool now come once per account, not again
+  every time the event returns. The progress you have now stays.
+- Event Towers still start over each run.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.18.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.19.
 
 ## Arcane Play: download and play
 
