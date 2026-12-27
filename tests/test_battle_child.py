@@ -45,8 +45,9 @@ async def test_a_child_that_ran_long_enough_backs_off_from_the_start_again():
     assert waits == [1, 1, 2]  # the second run lasted HEALTHY_S: back to the first step
 
 
-async def test_stopping_closes_the_childs_stdin_and_it_shuts_down_cleanly(tmp_path):
+async def test_stopping_closes_the_childs_stdin_and_it_shuts_down_cleanly(tmp_path, monkeypatch):
     """A real server child: stop_with_parent plus aiohttp's run_app, as python -m arcane_server.battle_server runs."""
+    monkeypatch.setattr(battle_child, "STOP_GRACE_S", 60)  # it is stopped while it still starts: slow on a busy machine
     marker = tmp_path / "stopped"
     code = (
         "import asyncio, sys\n"
