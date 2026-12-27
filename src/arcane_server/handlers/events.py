@@ -37,7 +37,7 @@ Battles (shapes as the server content has them):
   and template minions named in it); stats from the tier's localized RECOMMENDED text (level / star rarity / tier)
   either way.
 - event_battle_end: a win stores the stars, uses an attempt and grants the tier loot (first-time loot on the
-  first win, PERSISTENT_LOOT up to its PERSISTENT_GOAL per tier and event window).
+  first win, PERSISTENT_LOOT up to its PERSISTENT_GOAL per tier).
 - Towers (tower events and the standard Towers of Endurance share one engine, see "towers" below): enemies /
   levels / loot per node come from the tower definition; unit health persists across a map's battles
   (TowerStatus.unit_states indexed by persistent_id - 1, as the client expects).
@@ -250,7 +250,6 @@ TRIALS_SAT = (
     FEROCIOUS_FACE_OFF,  # ST sorcerer stones 01 (Ferocious Face-Off)
     690426003785334,  # ST sorcerer stones 02 (Spectral Standoff)
 )
-TRIAL_GROUPS = frozenset((*TRIALS_TUE, *TRIALS_SAT))
 MONTH_FIRST_DAY = 3  # a monthly slot's first weekday of the month falls on this day .. this day + 6
 
 # Rotation order: the 2023-06..2024-04 order where the event ran then (only The Sensational Six
@@ -1137,38 +1136,6 @@ def _store(session: Session, key: str, win: int, data: bytes) -> None:
         (session.public_id, key, win, data))
 
 
-def _resets_per_window(e: pb.Event) -> bool:
-    """Lifetime-progress and permanent (one-time) events, by their own data, keep their progress forever, and so do
-    daily challenges and Sorcerer's Trials (only attempts reset; an original account just into a trial's run, both
-    attempts left, had four of its five tiers cleared); everything else starts over when it rotates back in."""
-    return not (e.lifetime_progress_event or e.is_permanent or _is_daily(e.content_id)
-                or e.event_group_id in TRIAL_GROUPS)
-
-
-def sync_event_window(session: Session, e: pb.Event) -> bool:
-    """Start a new event window: drop the player's progress/status of the previous run of a non-lifetime event.
-    Returns True if the player changed."""
-    if not _resets_per_window(e):
-        return False
-    key = f"ev:{e.content_id}"
-    stored = _load(session, key)
-    if stored is not None and stored[0] == run_key(e.begin_timestamp):
-        return False
-    _store(session, key, run_key(e.begin_timestamp), b"")
-    if stored is None:
-        return False  # first time this player meets the event: nothing to reset
-    player = session.player
-    keep_p = [p for p in player.event_progress if p.id.event_content_id != e.content_id]
-    keep_s = [s for s in player.event_status if s.event_content_id != e.content_id]
-    changed = len(keep_p) != len(player.event_progress) or len(keep_s) != len(player.event_status)
-    if changed:
-        del player.event_progress[:]
-        player.event_progress.extend(keep_p)
-        del player.event_status[:]
-        player.event_status.extend(keep_s)
-    return changed
-
-
 # --- event status / progress -------------------------------------------------------------------------------------
 
 
@@ -1248,6 +1215,9 @@ def complete_daily_challenge(player: pb.Player, content_id: int, tiers: int) -> 
 
 def unlock_tiers(player: pb.Player, e: pb.Event) -> list[pb.EventProgress]:
     """Give the player an EventProgress entry for every tier they may play, return the new ones.
+
+    An event keeps its progress in its later runs, one-time rewards and token pools included, as in the original; only
+    attempts are new.
 
     Client rule (event tier list): a tier without an EventProgress entry in the player is
     shown locked (EVENT_TIER_REQUIRES_PREVIOUS_TIER); its stars are the entry's star_count. So tier 0 needs an entry
@@ -1634,8 +1604,6 @@ def _milestone_statuses(session: Session, cat: Catalog, towers: list[pb.TowerEve
 
 def _sync_all(session: Session, s: Served) -> None:
     changed = False
-    for e in s.events:
-        changed |= sync_event_window(session, e)
     for t in s.tower_events:
         changed |= sync_tower_window(session, cat_of(session), t)
     if changed:
@@ -1756,15 +1724,8 @@ async def get_event_status(session: Session, req: pb.GetEventStatusRequest) -> p
     now = _now()
     cat = cat_of(session)
     ids = list(req.event_content_ids) or ([req.event_content_id] if req.event_content_id else [])
-    statuses = []
-    changed = False
-    for cid in ids:
-        e = event_definition(cat, cid, now)
-        if e is not None:
-            changed |= sync_event_window(session, e)
-            statuses.append(event_status(session.player, e, now))
-    if changed:
-        session.save()
+    statuses = [event_status(session.player, e, now) for cid in ids
+                if (e := event_definition(cat, cid, now)) is not None]
     res = pb.GetEventStatusResponse(statuses=statuses)
     if req.event_content_id and statuses:
         res.status.CopyFrom(statuses[0])
@@ -1777,7 +1738,6 @@ async def event_battle_start(session: Session, req: pb.EventBattleStartRequest) 
     cat = cat_of(session)
     cid, tier_index = req.event_id.event_content_id, req.event_id.tier_index
     e = _playable_event(cat, cid, now)
-    sync_event_window(session, e)
     tier = _tier(e, tier_index)
     _check_tier_unlocked(player, e, tier_index)
     st = _status(player, e, now)
@@ -1875,7 +1835,6 @@ async def instant_battle_event(session: Session, req: pb.InstantBattleEventReque
     cid, tier_index = req.event_id.event_content_id, req.event_id.tier_index
     n = int(req.num_battles) or 1
     e = _playable_event(cat, cid, now)
-    sync_event_window(session, e)
     tier = _tier(e, tier_index)
     _check_instant(player, e, tier_index)
     st = _status(player, e, now)

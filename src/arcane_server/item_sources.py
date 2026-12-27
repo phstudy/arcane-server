@@ -223,9 +223,8 @@ EVENT_LOOT_TAGS = (pb.NONE_aa8b, pb.FIRST_TIME_REWARD)
 
 def _tier_grants(system: str, e: pb.Event, field: str, begin: int, end: int,
                  include_once: bool = True) -> Iterator[Grant]:
-    """An event's tiers: battle loot again and again, first-time loot and the reward chest once, persistent loot up
-    to its goal once a run (events._event_loot). Pass `include_once=False` on subsequent windows of non-resetting
-    events (lifetime_progress_event / is_permanent) whose progress never resets."""
+    """An event's tiers: battle loot again and again, first-time loot, the reward chest and persistent loot up to its
+    goal once (events._event_loot). An event keeps its progress: pass `include_once=False` for its later windows."""
     for ti, tier in enumerate(e.tiers):
         rows = (Row(field, (e.content_id, tier.id.tier_index if tier.HasField("id") else ti)),)
         loot = tier.battle_node.possible_reward_ranges
@@ -268,7 +267,7 @@ def _event_windows(game: "Game", lo: int, hi: int) -> Iterator[Any]:
 
 def events_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
     """Scheduled and one-time events (events.Catalog windows): their tiers while their group runs.
-    Non-resetting events (events._resets_per_window == False) only award one-time rewards once across the range."""
+    Their one-time rewards come once across the range: an event keeps its progress."""
     from arcane_server.handlers import events
 
     cat = events.catalog(game)
@@ -276,10 +275,8 @@ def events_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
     for w in _event_windows(game, lo, hi):
         for e in cat.events.values():
             if e.event_group_id == w.group_id:
-                resets = events._resets_per_window(e)
-                include_once = resets or e.content_id not in seen_once
-                if not resets:
-                    seen_once.add(e.content_id)
+                include_once = e.content_id not in seen_once
+                seen_once.add(e.content_id)
                 yield from _tier_grants("events", e, "scheduled_events", w.begin, w.end + 1, include_once=include_once)
 
 

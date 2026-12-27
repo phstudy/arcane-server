@@ -438,23 +438,6 @@ async def test_persistent_loot_stops_at_goal(client, game, cat, at):
     assert tier0.reward_count == tier0.goal == 5
 
 
-async def test_new_window_resets_a_non_lifetime_event(client, game, cat, at):
-    t = at(moana_time(cat))
-    player = game.player(client.public_id)
-    await client.call("get_scheduled_events", pb.GetScheduledEventsRequest(), pb.GetScheduledEventsResponse)
-    player.event_progress.add(id=pb.EventIdentifier(event_content_id=MOANA_A), star_count=3)
-    player.event_progress.add(id=pb.EventIdentifier(event_content_id=ALADDIN_ONBOARDING), star_count=3)
-    # Moana runs again one story cycle later (7 groups, two a week)
-    w = next(w for w in cat.windows(t) if w.group_id == 7594203238029715)
-    later = moana_time(cat, w.end + 1)
-    at(later)
-    await client.call("get_scheduled_events", pb.GetScheduledEventsRequest(), pb.GetScheduledEventsResponse)
-    moana = {p.id.tier_index: p.star_count for p in player.event_progress if p.id.event_content_id == MOANA_A}
-    assert moana == {0: 0}  # a new run starts from tier 0
-    onboarding = [p for p in player.event_progress if p.id.event_content_id == ALADDIN_ONBOARDING]
-    assert any(p.star_count == 3 for p in onboarding)  # lifetime progress is kept
-
-
 async def test_inactive_event_cannot_be_played(client, game):
     player = game.player(client.public_id)
     res = await client.call_raw("event_battle_start", pb.EventBattleStartRequest(
@@ -855,7 +838,7 @@ def test_one_time_groups_come_from_event_data_and_never_rotate(cat):
         assert permanent <= {w.group_id for w in cat.windows(now + h * 3600)}
 
 
-async def test_one_time_progress_survives_rotations_and_periodic_events_reset(client, game, cat, at):
+async def test_event_progress_survives_rotations(client, game, cat, at):
     t = at(moana_time(cat))
     player = game.player(client.public_id)
     await client.call("get_scheduled_events", pb.GetScheduledEventsRequest(), pb.GetScheduledEventsResponse)
@@ -883,14 +866,46 @@ async def test_one_time_progress_survives_rotations_and_periodic_events_reset(cl
         if any(w.group_id == 7594203238029715 and w.begin > first_end for w in cat.windows(now)):  # a later run
             moana_runs += 1
             moana = {p.id.tier_index: p.star_count for p in player.event_progress if p.id.event_content_id == MOANA_A}
-            assert moana == {0: 0}  # periodic event: a new run starts over
+            assert moana == {0: 3, 1: 0}  # the tier won stays won, the one it opened stays open
     assert moana_runs >= 2
 
 
-@pytest.mark.parametrize("group", [*ev.TRIALS_TUE, *ev.TRIALS_SAT])
-async def test_a_trial_keeps_its_cleared_tiers_for_its_next_run(client, game, cat, at, group):
-    """Two attempts a run, five tiers: a trial that started over with every run could not be finished. Attempts are
-    new with each run."""
+async def test_an_events_one_time_rewards_and_token_pools_are_not_new_with_its_next_run(client, game, cat, at):
+    """Each tier's first-win reward comes once and its token pool ("REMAINING") goes on where the last run left it."""
+    player, now = game.player(client.public_id), moana_time(cat)
+    e = cat.events[MOANA_A]
+    tier = next(t for t in e.tiers if {pb.FIRST_TIME_REWARD, pb.PERSISTENT_LOOT} <= {
+        r.loot_tag for r in t.battle_node.possible_reward_ranges})
+    index = tier.id.tier_index
+    session = type("S", (), {"player": player, "game": game, "public_id": client.public_id})()
+    goal = {r.item_id: r.count_max for r in tier.battle_node.possible_reward_ranges if r.loot_tag == pb.PERSISTENT_GOAL}
+
+    async def run_of(t: int) -> dict[int, int]:
+        at(t)
+        await client.call("get_scheduled_events", pb.GetScheduledEventsRequest(), pb.GetScheduledEventsResponse)
+        status = await client.call("get_event_status", pb.GetEventStatusRequest(event_content_id=MOANA_A),
+                                   pb.GetEventStatusResponse)
+        assert status.status.battles_remaining == e.battle_limit
+        return {p.item_id: p.reward_count for p in status.status.persistent_rewards if p.tier_index == index}
+
+    assert set((await run_of(now)).values()) == {0}
+    ev._won_battles(session, e, tier, ev._status(player, e, now), 1, 3, now)
+    left = {p.item_id: p.reward_count for p in ev._status(player, e, now).persistent_rewards if p.tier_index == index}
+    assert all(0 < left[i] < goal[i] for i in goal)
+    later = moana_time(cat, next(w.end for w in cat.windows(now) if w.group_id == e.event_group_id) + 1)
+    assert await run_of(later) == left
+    # the pool pays out what is left of it, and the first-win reward does not come again
+    ev._won_battles(session, e, tier, ev._status(player, e, later), 100, 3, later)
+    assert {p.item_id: p.reward_count for p in ev._status(player, e, later).persistent_rewards
+            if p.tier_index == index} == goal
+    delta = ev._won_battles(session, e, tier, ev._status(player, e, later), 1, 3, later).to_proto()
+    assert not set(goal) & {i.id for i in delta.items}
+
+
+@pytest.mark.parametrize("group", [*ev.TRIALS_TUE, *ev.TRIALS_SAT, 7594203238029715])
+async def test_an_event_keeps_its_cleared_tiers_for_its_next_run(client, game, cat, at, group):
+    """A trial's two attempts a run for five tiers, Moana's nine tiers: an event that started over with every run could
+    not be finished. Attempts are new with each run."""
     player = game.player(client.public_id)
     trial = next(e for e in cat.events.values() if e.event_group_id == group)
     cid, now = trial.content_id, None
