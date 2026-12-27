@@ -1,14 +1,11 @@
-## What's new in 0.16.19
+## What's new in 0.16.20
 
-- Story and legendary events keep your progress, as in the original and as the Sorcerer's Trials do since 0.16.18:
-  cleared tiers, stars and what is left of each tier's token pool carry over to the next time the event opens. Only
-  your attempts are new.
-- **What changes for your rewards:** first-win rewards and each tier's token pool now come once per account, not again
-  every time the event returns. The progress you have now stays.
-- Event Towers still start over each run.
+- The Friend Chest is in the store's chest tab, so Friend Coins have a use: 50 Friend Coins give 20,000 gold and 1 to 3
+  outfit tokens of Shark Maui, Hawaiian Cobra Bubbles or Wedding Day Calhoun, with the original's odds. An outfit
+  takes 100 tokens.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.19.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.20.
 
 ## Arcane Play: download and play
 
