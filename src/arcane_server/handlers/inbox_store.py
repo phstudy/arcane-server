@@ -1086,19 +1086,26 @@ class ContentItem:
     after: str  # a content store item's name key, or a content item's id
     item: pb.StoreItem
     event_group: int = 0  # on sale only while this event group runs (0: always)
+    details_text: str = ""  # the details popup's text where the card shows none (its subtitle_key otherwise)
 
 
 @cache
 def _content_items() -> tuple[ContentItem, ...]:
     doc = json.loads(EVENT_STORE.read_text(encoding="utf-8"))
     return tuple(ContentItem(int(c["tab"]), str(c["after"]), json_format.ParseDict(c["item"], pb.StoreItem()),
-                             int(c.get("event_group", 0))) for c in doc["items"])
+                             int(c.get("event_group", 0)), str(c.get("details_text", ""))) for c in doc["items"])
 
 
 @cache
 def _event_groups() -> dict[int, int]:
     """Store item id -> the event group it is sold with."""
     return {c.item.id: c.event_group for c in _content_items() if c.event_group}
+
+
+@cache
+def _details_texts() -> dict[int, str]:
+    """Store item id -> its details popup's text, for the items whose card shows none."""
+    return {c.item.id: c.details_text for c in _content_items() if c.details_text}
 
 
 @cache
@@ -1368,8 +1375,8 @@ def content_problems(game: Game) -> list[str]:
         out += [f"{where}: unknown item {i}" for i in ids if i not in items]
         out += [f"{where}: missing bundle {a.split('/')[0]}" for a in (it.main_image, it.box_back_asset)
                 if a and a.split("/")[0] not in bundles]
-        out += [f"{where}: unknown localization key {k}" for k in (it.name_key, it.sticker_key, it.subtitle_key)
-                if k and k not in keys]
+        out += [f"{where}: unknown localization key {k}" for k in
+                (it.name_key, it.sticker_key, it.subtitle_key, c.details_text) if k and k not in keys]
         if _is_real_money(it):
             if it.iap_product_id_android not in _usd_prices():
                 out.append(f"{where}: IAP product {it.iap_product_id_android} is not in the original IAP catalog")
@@ -1941,7 +1948,8 @@ async def store_item(session: Session, req: pb.StoreItemRequest) -> pb.StoreItem
     if sorcery_surge.is_item(req.store_item_id):
         return sorcery_surge.details(session, sorcery_surge.BY_ID[req.store_item_id])
     it = _detailed_item(session, req.store_item_id)
-    res = pb.StoreItemResponse(title_loc_key=it.name_key, short_description_loc_key=it.subtitle_key)
+    res = pb.StoreItemResponse(title_loc_key=it.name_key,
+                               short_description_loc_key=_details_texts().get(it.id) or it.subtitle_key)
     n = 0
     for slot in pack_table(session.game, it):
         if slot.bonus:

@@ -3564,6 +3564,109 @@
      ]
     ]
    ]
+  },
+  {
+   "tab": 5157625726100426,
+   "after": "STORE_ITEM_FREE_AD_NAME",
+   "details_text": "STORE_ITEM_FRIENDCHEST_DESC",
+   "item": {
+    "id": "2022092000000001",
+    "name_key": "STORE_ITEM_FRIENDCHEST_NAME",
+    "main_image": "store_chest_1x_friends/chest_1x_friends",
+    "cost": {
+     "item_id": "1033093911628411",
+     "count": "50"
+    },
+    "purchase_limits": {
+     "limit_elapsed_timestamp": "18446744011573954816"
+    },
+    "box_back_asset": "store_2x_chest_friends_curruncy/2x_chest_friends_curruncy",
+    "item_counts": [
+     {
+      "item_id": "13",
+      "count_min": 20000,
+      "count_max": 20000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "130190567838733",
+      "count_min": 1,
+      "count_max": 3
+     },
+     {
+      "item_id": "1016986121328974",
+      "count_min": 1,
+      "count_max": 3
+     },
+     {
+      "item_id": "1463305566066865",
+      "count_min": 1,
+      "count_max": 3
+     }
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    }
+   },
+   "odds": [
+    [
+     [
+      "130190567838733",
+      1,
+      29.33333333
+     ],
+     [
+      "1016986121328974",
+      1,
+      29.33333333
+     ],
+     [
+      "1463305566066865",
+      1,
+      29.33333333
+     ],
+     [
+      "130190567838733",
+      2,
+      3.33333333
+     ],
+     [
+      "1016986121328974",
+      2,
+      3.33333333
+     ],
+     [
+      "1463305566066865",
+      2,
+      3.33333333
+     ],
+     [
+      "130190567838733",
+      3,
+      0.66666667
+     ],
+     [
+      "1016986121328974",
+      3,
+      0.66666667
+     ],
+     [
+      "1463305566066865",
+      3,
+      0.66666667
+     ]
+    ],
+    [
+     [
+      "13",
+      20000,
+      100
+     ]
+    ]
+   ]
   }
  ]
 }
