@@ -118,7 +118,6 @@
     2138773536759910
    ],
    "battle_environment": "env_nightmare_arena/env_nightmare_arena",
-   "intro_cinematic": "cin_intro_cinematic_nightmare/intro_cinematic_nightmare",
    "tiers": [
     {
      "restriction": 564269364860730,

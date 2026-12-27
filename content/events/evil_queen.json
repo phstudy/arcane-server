@@ -141,7 +141,6 @@
     ]
    },
    "battle_environment": "env_evil_queen_mirror_room/env_evil_queen_mirror_room",
-   "intro_cinematic": "cin_intro_cinematic_evil_queen_mirror_room/intro_cinematic_evil_queen_mirror_room",
    "tiers": [
     {
      "restriction": 4355283052141410,
@@ -1311,7 +1310,6 @@
     2306668922361925
    ],
    "battle_environment": "env_evil_queen_mirror_room/env_evil_queen_mirror_room",
-   "intro_cinematic": "cin_intro_cinematic_evil_queen_mirror_room/intro_cinematic_evil_queen_mirror_room",
    "tiers": [
     {
      "restriction": 3295242545503480,
@@ -1888,7 +1886,6 @@
     1956259962729663
    ],
    "battle_environment": "env_evil_queen_mirror_room/env_evil_queen_mirror_room",
-   "intro_cinematic": "cin_intro_cinematic_evil_queen_mirror_room/intro_cinematic_evil_queen_mirror_room",
    "tiers": [
     {
      "restriction": 2427663406061684,

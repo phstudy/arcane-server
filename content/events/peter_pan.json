@@ -125,7 +125,6 @@
     8347330485868400
    ],
    "battle_environment": "env_jolly_roger_01/env_jolly_roger_01",
-   "intro_cinematic": "cin_intro_cinematic_jolly_roger_01_cut/intro_cinematic_jolly_roger_01_cut",
    "tiers": [
     {
      "restriction": 8048640904428932,
@@ -502,7 +501,6 @@
     4071582345282933
    ],
    "battle_environment": "env_jolly_roger_02/env_jolly_roger_02",
-   "intro_cinematic": "cin_intro_cinematic_jolly_roger_02_cut/intro_cinematic_jolly_roger_02_cut",
    "tiers": [
     {
      "restriction": 1635660221042264,
@@ -858,7 +856,6 @@
     5457377408954747
    ],
    "battle_environment": "env_jolly_roger_02/env_jolly_roger_02",
-   "intro_cinematic": "cin_intro_cinematic_jolly_roger_02_cut/intro_cinematic_jolly_roger_02_cut",
    "tiers": [
     {
      "restriction": 4844684911812408,

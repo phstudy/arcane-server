@@ -171,7 +171,7 @@ async def test_battle_is_oogie_with_cauldron_born_and_satyrs_in_his_grove(client
     await play(client, 0, squad(player, HEROES, 3, 3))
     bs = client.last_bootstrap
     assert list(bs.environment.prefabs) == ["env_nightmare_arena/env_nightmare_arena"]
-    assert bs.intro_cinematic_override == "cin_intro_cinematic_nightmare/intro_cinematic_nightmare"
+    assert not bs.intro_cinematic_override  # the scene plays its own
     assert E3 in bs.mutators
     ai = next(p for p in bs.players if not p.is_human)
     units = [u for sq in ai.squads for u in sq.units]
