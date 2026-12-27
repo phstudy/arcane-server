@@ -296,7 +296,8 @@ def is_home(n: dict[str, Any]) -> bool:
 #
 # A war is one document (club_kv scope "war:<war_id>", key "doc") shared by every club in it; each club's
 # club_kv "war" row points at its current war ({"v", "war_id"}). Per-club parts of the document are keyed by the
-# club's team ("1", "2"): registered, target, rewards, prev_rewards. A club's team: st["teams"][club_id].
+# club's team ("1", "2"): registered, target, rewards, prev_rewards (the last war's),
+# owed (older wars' with a chest a member has yet to open, oldest first). A club's team: st["teams"][club_id].
 
 
 DOC_KEY = "doc"
@@ -566,7 +567,7 @@ def _merge(game: Game, d: dict[str, Any], members: list[tuple[str, dict]], fill:
     st.update({
         "war_id": new_id(), "teams": dict(zip(order, teams)), "matched": True, "planned": False,
         "scores": {str(t): 0 for t in teams}, "defenses": {}, "battles": {}, "ai_battles": [], "locks": {}, "rewards": {}, "won_at": 0,
-        "news": [], "registered": {}, "target": {}, "prev_rewards": {},
+        "news": [], "registered": {}, "target": {}, "prev_rewards": {}, "owed": {},
         "used": {k: v for _, src in members for k, v in src.get("used", {}).items()},
         "nodes": {n["id"]: {"owner": TEAM_BY_OWNER.get(n.get("initialOwner", ""), 1), "rebuild": 0} for n in d["nodes"]},
     })
@@ -576,6 +577,8 @@ def _merge(game: Game, d: dict[str, Any], members: list[tuple[str, dict]], fill:
         st["target"][str(team)] = _per(src, "target", old, "")
         if _per(src, "prev_rewards", old):
             st["prev_rewards"][str(team)] = _per(src, "prev_rewards", old)
+        if _per(src, "owed", old):
+            st["owed"][str(team)] = _per(src, "owed", old)
         for x in src["defenses"].values():
             if x["team"] == old and not x.get("ai"):
                 y = dict(x, team=team)
@@ -1016,7 +1019,8 @@ def war_state(game: Game, club_id: str, pid: str, now: int) -> tuple[dict, int]:
         _advance(game, st, d, end)
         team = team_of(st, club_id)
         _save_doc(game, st)
-        old_rewards = _per(st, "rewards", team)
+        old_rewards = _per(st, "rewards", team) or _per(st, "prev_rewards", team)
+        owed = [rw for rw in _past_rewards(st, team) if rw is not old_rewards and _owed_to(game, club_id, rw)]
         kept = _kept_defenses(st, team) if game.settings.toggles.club_war_keep_defenses else []
         stays = _opener(game, pid) if pid in _per(st, "registered", team, []) else []
         regs = list(dict.fromkeys(_members_registered(game, club_id) + stays))
@@ -1024,6 +1028,8 @@ def war_state(game: Game, club_id: str, pid: str, now: int) -> tuple[dict, int]:
         d = war_def(game, st)
         if old_rewards:
             st["prev_rewards"] = {"1": old_rewards}
+        if owed:
+            st["owed"] = {"1": owed}
     if _human_opponents(game) and not st.get("matched") and now >= _plan_at(d, st):
         _save(game, club_id, st)
         _match_human_clubs(game, d, st["start"])
@@ -1422,8 +1428,30 @@ def _ai_open(game: Game, st: dict, rewards: dict, club_id: str, now: int) -> Non
         opened.add(pid)
 
 
-def _current_rewards(st: dict, team: int) -> dict | None:
-    return _per(st, "rewards", team) or _per(st, "prev_rewards", team)
+def _past_rewards(st: dict, team: int) -> list[dict]:
+    """The rewards of the club's finished wars still kept, oldest first."""
+    last = (_per(st, "prev_rewards", team), _per(st, "rewards", team))
+    return [*_per(st, "owed", team, []), *(rw for rw in last if rw)]
+
+
+def _can_open(rw: dict, pid: str) -> bool:
+    """`pid` registered for that war and has yet to open a chest of it."""
+    return pid in rw.get("eligible", []) and not any(c["opened_by"] == pid for c in rw["chests"]) and \
+        any(not c["opened_by"] for c in rw["chests"])
+
+
+def _owed_to(game: Game, club_id: str, rw: dict) -> list[str]:
+    """The human members who can still open a chest of that war (server-played ones open theirs by themselves)."""
+    return [m.public_id for m in clubs.club_members(game, club_id)
+            if _can_open(rw, m.public_id) and not clubs._is_ai(game, m.public_id)]
+
+
+def _current_rewards(st: dict, team: int, pid: str) -> dict | None:
+    """What the rewards screen shows `pid`: the oldest war with a chest they have yet to open (unopened chests pile
+    up; the client asks again each time the screen opens, so they open one after another), else the last war's
+    result."""
+    past = _past_rewards(st, team)
+    return next((rw for rw in past if _can_open(rw, pid)), past[-1] if past else None)
 
 
 def _reward_items(game: Game, rw: dict) -> list[tuple[int, int]]:
@@ -1979,7 +2007,7 @@ async def club_war_battle_result(session: Session, req: pb.ClubWarBattleResultRe
 @rpc("club_war_rewards", pb.ClubWarRewardsRequest)
 async def club_war_rewards(session: Session, req: pb.ClubWarRewardsRequest) -> pb.ClubWarRewardsResponse:
     async with _war(session) as w:
-        rw = _current_rewards(w.st, w.team)
+        rw = _current_rewards(w.st, w.team, w.pid)
         if rw is None:
             return pb.ClubWarRewardsResponse()
         _ai_open(w.game, w.st, rw, w.ctx.club.id, w.now)
@@ -1993,16 +2021,14 @@ async def club_war_rewards(session: Session, req: pb.ClubWarRewardsRequest) -> p
 @rpc("club_war_open_reward", pb.ClubWarOpenRewardRequest)
 async def club_war_open_reward(session: Session, req: pb.ClubWarOpenRewardRequest) -> pb.ClubWarOpenRewardResponse:
     async with _war(session) as w:
-        rw = _current_rewards(w.st, w.team)
+        rw = next((rw for rw in _past_rewards(w.st, w.team) if any(c["id"] == req.id for c in rw["chests"])), None)
         if rw is None:
-            raise RpcError(pb.NOT_FOUND, "no club war rewards")
+            raise RpcError(pb.NOT_FOUND, "no such chest")
         if any(c["opened_by"] == w.pid for c in rw["chests"]):
             raise RpcError(pb.PLAYER_ALREADY_CLAIMED_CLUB_REWARD)
         if w.pid not in rw.get("eligible", []):
             raise RpcError(pb.BAD_REQUEST, "not registered for that war")
-        c = next((c for c in rw["chests"] if c["id"] == req.id), None)
-        if c is None:
-            raise RpcError(pb.NOT_FOUND, "no such chest")
+        c = next(c for c in rw["chests"] if c["id"] == req.id)
         if c["opened_by"]:
             raise RpcError(pb.PLAYER_ALREADY_CLAIMED_CLUB_REWARD, "chest already opened")
         c["opened_by"], c["opened_at"] = w.pid, w.now
@@ -2012,6 +2038,7 @@ async def club_war_open_reward(session: Session, req: pb.ClubWarOpenRewardReques
             res.inventory_delta.items.add(id=item_id, count=n)
         res.reward.CopyFrom(_reward_msg(w.game, w.ctx.club, c, rw))
         session.save()
+        pvp._expire(session, "club_war_rewards", "home_club_war")  # the next unopened chest, HOME's badge
         return res
 
 
@@ -2036,9 +2063,7 @@ async def home_club_war(session: Session, req: Any) -> pb.HomeClubWarResponse | 
 async def _home_club_war(session: Session) -> pb.HomeClubWarResponse:
     async with _war(session) as w:
         idx, end, _ = war_phase(war_def(w.game, w.st), w.st, w.now)
-        rw = _current_rewards(w.st, w.team)
-        unclaimed = bool(rw) and w.pid in rw.get("eligible", []) and \
-            not any(c["opened_by"] == w.pid for c in rw["chests"]) and any(not c["opened_by"] for c in rw["chests"])
+        unclaimed = any(_can_open(rw, w.pid) for rw in _past_rewards(w.st, w.team))
         return pb.HomeClubWarResponse(club_war_id=w.st["war_id"], club_war_def_id=w.st["def"], current_phase=idx,
                                       current_phase_end_time=end,
                                       is_player_registered=w.pid in _per(w.st, "registered", w.team, []),

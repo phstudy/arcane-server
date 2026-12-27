@@ -245,7 +245,7 @@ async def test_simulation_and_rewards(member, server):
     # the opened chest holds the items of the club's place and power tier, the ones the tier list shows
     st = cw._load(game, cid)
     team = cw.team_of(st, cid)
-    tier = cw._current_rewards(st, team)["tier"]
+    tier = cw._current_rewards(st, team, USER_ID)["tier"]
     assert tier == cw.power_tier(cw._power_score(game, st, team))
     contents = {(i.id, i.count) for i in opened.reward.items}
     assert contents == {(i.id, i.count) for i in opened.inventory_delta.items}
@@ -897,6 +897,47 @@ async def test_rewards_of_a_war_finished_before_the_update(member, server):
     cw._save(game, cid, st)
     opened = await member.call("club_war_open_reward", pb.ClubWarOpenRewardRequest(id="c0"), pb.ClubWarOpenRewardResponse)
     assert {(i.id, i.count) for i in opened.reward.items} == set(cw.chest_items(game.gamedata, "old", 1, 2))
+
+
+async def test_unopened_chests_pile_up_and_open_one_after_another(member, server):
+    """Chests of past wars wait until they are opened: a later war's result (whether or not the member registered for
+    it) neither hides nor replaces them. The rewards screen shows the oldest first, HOME keeps its badge until the last
+    one is open, and a chest whose owner opened it or left the club is not kept."""
+    game, cid = _game(server), HOME_CLUB
+    await member.call("club_war", pb.ClubWarRequest(), pb.ClubWarResponse)
+    st = cw._load(game, cid)
+    team = str(cw.team_of(st, cid))
+
+    def finished(war: str, eligible: list[str], opened_by: str = "") -> dict:
+        return {"place": 1, "created": cw.now_s(), "telemetry": war, "eligible": eligible, "tier": 2,
+                "chests": [{"id": f"{war}-{i}", "opened_by": opened_by if i == 0 else "", "opened_at": 0} for i in range(3)]}
+
+    def end_war(rewards: dict) -> None:
+        """The current war is over with these rewards, and the next one begins."""
+        now_st = cw._load(game, cid)
+        now_st["rewards"] = {str(cw.team_of(now_st, cid)): rewards}
+        now_st["until"] = 0
+        now_st["start"] -= 30 * 86400
+        now_st["last_tick"] = now_st["last_sim"] = cw.now_s()
+        cw._save(game, cid, now_st)
+
+    assert st["teams"][cid] == int(team)
+    for rewards in (finished("w1", [USER_ID]), finished("w2", [USER_ID], opened_by=USER_ID), finished("w3", ["GONE"]),
+                    finished("w4", [USER_ID]), finished("w5", [])):
+        end_war(rewards)
+        await member.call("club_war", pb.ClubWarRequest(), pb.ClubWarResponse)
+    kept = [r["telemetry"] for r in cw._per(cw._load(game, cid), "owed", 1, [])]
+    assert kept == ["w1", "w4"]
+    for war in ("w1", "w4"):
+        assert (await member.call("home_club_war", pb.HomeClubWarRequest(), pb.HomeClubWarResponse)).has_unclaimed_reward
+        rw = await member.call("club_war_rewards", pb.ClubWarRewardsRequest(), pb.ClubWarRewardsResponse)
+        assert rw.war_telemetry_id == war and rw.is_player_eligible
+        await member.call("club_war_open_reward", pb.ClubWarOpenRewardRequest(id=f"{war}-0"), pb.ClubWarOpenRewardResponse)
+        env = await member.call_raw("club_war_open_reward", pb.ClubWarOpenRewardRequest(id=f"{war}-1"))
+        assert env.response_code == pb.PLAYER_ALREADY_CLAIMED_CLUB_REWARD
+    assert not (await member.call("home_club_war", pb.HomeClubWarRequest(), pb.HomeClubWarResponse)).has_unclaimed_reward
+    rw = await member.call("club_war_rewards", pb.ClubWarRewardsRequest(), pb.ClubWarRewardsResponse)
+    assert rw.war_telemetry_id == "w5" and not rw.is_player_eligible  # nothing owed: the last war's result
 
 
 def test_power_tier_bounds():
