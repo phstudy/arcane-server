@@ -242,6 +242,13 @@ def calendar_at(session: Session, ts: int) -> pb.DailyLogin:
     return login_calendar(calendar_key_at(session, ts), month_days(ts))
 
 
+def calendar_finished(player: pb.Player, now: int) -> bool:
+    """Every slot of this month's calendar is claimed: nothing to collect until the next month."""
+    st = player.daily_login_status
+    last = st.today_bonus_eligibility_timestamp
+    return st.days_claimed_this_month >= month_days(now) and not (last and game_month(last) != game_month(now))
+
+
 def roll_daily_login(player: pb.Player, now: int) -> None:
     """Bring `player.daily_login_status` to the current day (idempotent).
 

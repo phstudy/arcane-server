@@ -336,7 +336,9 @@ class LongPlay:
         shown = {a.definition_id: a for a in (await self.player()).activities if a.type in inbox_store.DAILY_TYPES}
         missing = [q.kind for q in inbox_store.DAILY_QUESTS if q.id not in shown]
         self.expect(not missing, "daily quests", f"not handed out today: {missing}")
-        old = [a.name for a in shown.values() if a.current_value]
+        calendar_done = self.month == self.today[:2] and self.month_claims >= _month_days(self.now().date())
+        old = [a.name for a in shown.values() if a.current_value
+               and not (calendar_done and a.name == "DAILY_COMPLETE_LOGIN_NAME")]  # nothing to collect: done from the start
         self.expect(not old, "daily quests", f"progress from before the reset: {old}")
 
     async def claim_quests(self) -> None:
@@ -351,8 +353,7 @@ class LongPlay:
             self.expect(again.response_code != pb.OK, "daily quests", f"{a.name} was claimed twice")
             self.quests_claimed.add(a.definition_id)
             self.seen["daily quests"] += 1
-        kinds = {"daily_event_battle", "tower_battle"} | ({"daily_login"} if self.today in self.claimed_on else set())
-        done = {q.id for q in inbox_store.DAILY_QUESTS if q.kind in kinds}
+        done = {q.id for q in inbox_store.DAILY_QUESTS if q.kind in ("daily_login", "daily_event_battle", "tower_battle")}
         self.expect(done <= self.quests_claimed, "daily quests", f"done today but not claimable: {done - self.quests_claimed}")
 
     # --- events and towers ---

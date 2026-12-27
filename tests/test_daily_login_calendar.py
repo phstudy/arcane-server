@@ -382,6 +382,10 @@ async def test_nothing_left_to_claim_never_opens_the_calendar(clock, client, gam
         assert not home_opens_daily_login(p, clock["t"]), d
         assert p.daily_login_status.today_claimed and p.daily_login_status.today_bonus_granted
         assert client_day_state(p, len(cal.rewards)) == TODAY and plus_slots(p, cal) == []
+        quest = next(a for a in p.activities if a.name == "DAILY_COMPLETE_LOGIN_NAME")
+        assert quest.current_value == quest.required_value, d  # nothing to collect: "Collect Daily Check-in Reward" is done
+        await client.call("claim_activity", pb.ClaimActivityRequest(definition_id=quest.definition_id), pb.ClaimActivityResponse)
+        assert "DAILY_COMPLETE_LOGIN_NAME" not in {a.name for a in (await _player(client)).activities}, d
         for rpc, req in (("claim_daily_login", pb.ClaimDailyLoginRequest()),
                          ("claim_daily_login_bonus", pb.ClaimDailyLoginBonusRequest()),
                          ("buy_expired_daily_login", pb.BuyExpiredDailyLoginRequest())):
@@ -389,4 +393,5 @@ async def test_nothing_left_to_claim_never_opens_the_calendar(clock, client, gam
     clock["t"] = at(2027, 1, 1)
     p = await _player(client)
     assert home_opens_daily_login(p, clock["t"]) and p.daily_login_status.days_claimed_this_month == 0
+    assert next(a for a in p.activities if a.name == "DAILY_COMPLETE_LOGIN_NAME").current_value == 0
     assert (await _claim(client))[:1] == [_reward(await _calendar(client), 1)]

@@ -625,6 +625,19 @@ def _conform_daily(p: pb.Player) -> bool:
     return changed
 
 
+def _login_quest_without_reward(p: pb.Player, now: int) -> bool:
+    """With the month's calendar claimed to its end there is no check-in reward to collect: today's "Collect Daily
+    Check-in Reward" counts as done, or it (and the complete-all chest) could not be finished until the next month."""
+    from arcane_server.handlers.home import calendar_finished
+
+    quest = next(q for q in DAILY_QUESTS if q.kind == "daily_login")
+    a = next((a for a in p.activities if a.definition_id == quest.id and a.type == quest.type), None)
+    if a is None or a.current_value >= a.required_value or not calendar_finished(p, now):
+        return False
+    a.current_value = a.required_value
+    return True
+
+
 def refresh_daily_activities(session: Session) -> bool:
     """Daily reset (player's local midnight): replace the player's daily quests with a fresh set and move
     `day_end_timestamp`. Idempotent within a day; returns True (and saves) when it reset.
@@ -657,6 +670,8 @@ def refresh_daily_activities(session: Session) -> bool:
                 a.type == pb.DAILY_WATCH_AD_PLAYER_ACTIVITY for a in p.activities):  # (today's set predates it)
             p.activities.append(_watch_ad_activity(today))
             changed = True
+        if _login_quest_without_reward(p, now):
+            changed = True
         if not changed:
             return False  # (a set from an older quest list is replaced at once)
     else:
@@ -665,6 +680,7 @@ def refresh_daily_activities(session: Session) -> bool:
         p.activities.extend(keep)
         p.activities.extend(_daily_activities(now, p.level))
         p.activities.extend(arena_pack.activities(session.game.gamedata, today))  # the daily Arena Pack (own module)
+        _login_quest_without_reward(p, now)
         p.day_end_timestamp = day_end(now)
     state["daily_day"] = state["optional_day"] = state["arena_pack_day"] = today
     _save_state(session.game, session.public_id, state)
