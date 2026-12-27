@@ -28,8 +28,7 @@ Hero variants (`HERO_VARIANTS`: bosses with an id and a class of their own built
 Towers of Endurance bosses, e.g. the tower's Jafar; the events' empowered bosses, e.g. Goofy vs Scar's Scar, whose
 event mutators look for that class; the Inferno / Ascension arena Hades and Mickey) are the hero's
 gamedata unit relabelled with the variant's id and categories: the variant class picks its own ability classes for
-the hero's ability ids. A hero leader ability on a passive slot of the class becomes a passive (Syndrome's of the event
-Syndromes), a passive slot the hero has no ability for gets a passive (the event Hades' imp-summoning slot 4),
+the hero's ability ids. A boss leads no squad, so the hero's leader ability is left out; a passive slot the hero has no ability for gets a passive (the event Hades' imp-summoning slot 4),
 and a variant may wear one of the hero's skins and carry its own name (the arena Hades and Mickey).
 
 Summons (`SUMMONS`): a class that spawns reads the template from the spawning slot's Ability.add_unit
@@ -570,11 +569,13 @@ def hero_variant(gd: Gamedata, definition_id: int, level: int, rarity: int, gear
         u.skin_item_id = v.skin
         u.asset_id = skin.get("battlePrefab") or u.asset_id
         u.icon = skin.get("unitIcon") or u.icon
-    slots = raid_kits.ability_slots(src, definition_id)
+    # a boss leads no squad: the hero's leader ability stays out, and its slot empty
+    lead = {int(a.get("id", 0)) for a in gd.by_id("unit")[v.hero].get("abilities") or [] if a.get("abilityType") == "LEADER"}
+    keep = [a for a in u.abilities if a.id not in lead]
+    del u.abilities[:]
+    u.abilities.extend(keep)
+    slots = {i: s for i, s in raid_kits.ability_slots(src, definition_id).items() if i not in lead}
     have = {a.id: a for a in u.abilities}
-    for a in u.abilities:  # a leader ability the class runs as a passive (the variant leads no squad)
-        if a.ability_type == bb.ABILITY_TYPE["LEADER"] and a.id in slots and slots[a.id].kind == "passive":
-            a.ability_type = PASSIVE
     top = max((a.level for a in u.abilities), default=1)
     for slot, s in slots.items():
         if slot not in have and s.kind == "passive":

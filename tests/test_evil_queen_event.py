@@ -340,3 +340,20 @@ async def test_announcement_mail(client, cat, monkeypatch):
     mid = w.begin + (w.end + 1 - w.begin) // 2
     assert book2 not in await subjects(mid - 3600)
     assert (await subjects(mid + 60)).count(book2) == 1
+
+
+def test_event_bosses_bring_no_leader_ability(game):
+    """A boss leads no squad: none of the bosses built on a playable hero (Evil Queen and Maleficent here, and every
+    other event's and tower's) carries that hero's leader ability, under any ability type."""
+    from arcane_server import battle_bootstrap as bb, script_minions
+
+    units = game.gamedata.by_id("unit")
+    checked = 0
+    for vid, v in script_minions.HERO_VARIANTS.items():
+        lead = {int(a.get("id", 0)): a["nameKey"] for a in units[v.hero].get("abilities") or []
+                if a.get("abilityType") == "LEADER"}
+        u = script_minions.hero_variant(game.gamedata, vid, 85, 7, 9, 8)
+        assert not [a.name_key for a in u.abilities if a.id in lead or a.name_key in lead.values()
+                    or a.ability_type == bb.ABILITY_TYPE["LEADER"]], vid
+        checked += bool(lead)
+    assert checked >= 12
