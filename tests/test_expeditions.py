@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 
 import pytest
@@ -109,7 +110,6 @@ async def test_co_leaders_start_the_expedition_members_cannot(server):
     """As the client allows it: a role from co-leader up picks the difficulty (below it the client shows
     CLUB_EXPEDITION_MUST_BE_LEADER_TO_START); the server refuses a member only. Roles as a shared server keeps them
     (solo club rules would make every player its club's leader)."""
-    import dataclasses
     import time
 
     game = _game(server)
@@ -330,6 +330,9 @@ async def test_club_milestones_on_the_club_total_claimed_by_each_member(member, 
 
 async def test_unclaimed_club_milestones_granted_after_the_season(member, server, monkeypatch):
     game = _game(server)
+    # The club XP is the player's alone: what server-played members earn differs with the population.
+    monkeypatch.setattr(game, "settings", dataclasses.replace(game.settings, toggles=dataclasses.replace(
+        game.settings.toggles, server_played_club_members=False)))
     await _start(member, 8)
     st = _state(server)
     ex.player_state(st, USER_ID)["xp"] = 10000
@@ -448,6 +451,31 @@ def test_a_full_clear_reaches_every_club_milestone(server, difficulty):
     assert ex.milestone_problems(game) == []
 
 
+# A club's chart of the original's club milestones (tiers 6-9): what each one gives, in order.
+G, GC, CC, PC, UT, K, Y, D = (ex.GOLD, ex.GRAND_COIN, ex.CLUB_COIN, ex.PASSHOLDER_COIN, ex.ULTIMATE_TOKEN, ex.KIDA_TOKEN,
+                              ex.GAMMA_RUNE, ex.DELTA_RUNE)
+MILESTONE_CHART = {
+    9: [(G, 50_000), (GC, 5500), (CC, 9500), (PC, 1000), (G, 800_000), (UT, 100), (PC, 1000), (CC, 10_000), (PC, 2000),
+        (Y, 10), (D, 10), (K, 5), (Y, 20), (D, 15), (K, 5)],
+    8: [(G, 35_000), (GC, 5500), (CC, 5000), (PC, 1000), (G, 275_000), (UT, 100), (PC, 1000), (CC, 10_000), (PC, 2000),
+        (Y, 10), (D, 5), (K, 2), (Y, 10), (D, 5), (K, 3)],
+    7: [(G, 15_000), (GC, 5500), (CC, 5000), (PC, 1000), (G, 150_000), (UT, 100), (PC, 1000), (CC, 6000), (PC, 2000),
+        (K, 1), (Y, 15), (K, 2)],
+    6: [(G, 10_000), (GC, 5500), (CC, 4500), (PC, 500), (G, 135_000), (UT, 100), (PC, 1000), (CC, 5000), (PC, 1000),
+        (PC, 1000), (Y, 10), (K, 1)],
+}
+
+
+def test_club_milestones_give_what_the_original_chart_lists(server):
+    game = _game(server)
+    for tier, want in MILESTONE_CHART.items():
+        assert [items for _, items, _ in ex.club_milestones(game, tier - 1)] == [[x] for x in want], tier
+    for d in range(1, len(ex.TIERS)):  # a higher tier never gives less of anything
+        low, high = ({i: sum(n for _, items, _ in ex.club_milestones(game, t) for j, n in items if j == i)
+                      for i in (G, GC, CC, PC, UT, K, Y, D)} for t in (d - 1, d))
+        assert all(low[i] <= high[i] for i in low), (d, low, high)
+
+
 def test_kida_per_expedition_as_the_official_cap(server):
     """Kida tokens of one expedition, club milestones and chests together: about 16 at tier 9 (2022-03-08: everyone
     capped at 114 after about seven weekly expeditions, chests included), fewer on lower tiers."""
@@ -481,8 +509,6 @@ async def test_marked_rooms(member):
 @pytest.fixture
 async def mp_member(aiohttp_client, settings, monkeypatch):
     """A club leader on a multiplayer-profile server (original expedition rules), with a pinnable clock."""
-    import dataclasses
-
     from arcane_server.app import create_app
     from arcane_server.config import load_toggles
 

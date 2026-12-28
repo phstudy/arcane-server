@@ -7,6 +7,7 @@ import dataclasses
 import pytest
 from client_model import ranking_row_rewards
 
+from arcane_server import contest_rewards
 from arcane_server.app import GAME
 from arcane_server.handlers import leaderboards as lc
 from arcane_server.handlers import passport
@@ -282,6 +283,8 @@ async def test_rank_rewards_mailed_once_after_the_end(client, clock):
 async def test_rank_reward_bands(client):
     g, k = game(client), lc.BY_KEY["INFERNO_ENERGY"]
     assert lc.rank_reward(g, k, "global", 100) and not lc.rank_reward(g, k, "global", 101)
+    everyone = lc.BY_KEY["HEROES_DAMAGE"]  # a damage contest's global board pays everyone on it (seen: rank 1,916)
+    assert lc.rank_reward(g, everyone, "global", contest_rewards.EVERYONE) and not lc.rank_reward(g, everyone, "club", 101)
     assert lc.rank_reward(g, k, "personal", 300)  # every contest group participant with points
     assert not lc.rank_reward(g, k, "personal", 0)
 
@@ -291,27 +294,100 @@ def test_every_board_shows_what_it_pays(client):
     run = run_of("ENERGY")
     for kind in lc.KINDS:
         d = lc.definition(g, dataclasses.replace(run, kind=kind))
-        boards = {"personal": (d.personal_rewards[0], lc.GROUP_SIZE)}
+        last = {board: lc.rank_table(g, kind, board).last for board in kind.boards}
+        boards = {"personal": (d.personal_rewards[0], last["personal"])}
         if "global" in kind.boards:
-            boards["global"] = (d.global_rewards, lc.BOARD_SIZE)
+            boards["global"] = (d.global_rewards, last["global"])
         if "club" in kind.boards:
-            boards["club"] = (d.club_global_rewards, lc.BOARD_SIZE)
+            boards["club"] = (d.club_global_rewards, last["club"])
         for board, (sent, last) in boards.items():
             for rank in range(1, last + 1):
                 assert ranking_row_rewards(sent, rank) == lc.rank_reward(g, kind, board, rank), (kind.key, board, rank)
             assert not ranking_row_rewards(sent, last + 1)
 
 
-async def test_oceanic_damage_global_rewards_match_the_original_leaderboard(client):
-    """A player's screenshot of the contest's global board (2023): ranks 1 to 5."""
-    g, k = game(client), lc.BY_KEY["OCEANIC_DAMAGE"]
-    delta, gamma, maui, gramma_tala = 4010306196179359, 6221535176831871, 7783817140035183, 5472212811304502
-    want = {1: (50, 100, 330, 300), 2: (40, 75, 230, 250), 3: (30, 50, 145, 200), 4: (25, 45, 80, 150),
-            5: (25, 45, 80, 150)}
-    for rank, counts in want.items():
-        assert lc.rank_reward(g, k, "global", rank) == list(zip((delta, gamma, maui, gramma_tala), counts))
-    # the other damage contests pay the same runes; whose tokens they gave is not known
-    assert lc.rank_reward(g, lc.BY_KEY["HEROES_DAMAGE"], "global", 1) == [(delta, 50), (gamma, 100)]
+GEMS, GOLD, COINS, CLUB = 31, 13, 7707209185139104, 3058145459290044
+ALPHA, BETA, GAMMA, DELTA = 133, 3883066061505188, 6221535176831871, 4010306196179359
+GRAND_ENERGY, CAMPAIGN_ENERGY = 5910100625777133, 2694745420183802
+KUZCO_FRAME, MAUI, TALA = 88267659469912, 7783817140035183, 5472212811304502
+VISION, MIRAGE, COPPER = 4369788399977460, 1888778738265051, 688058347776208
+WARDING, WIND = 5554127934867117, 3502828265659883
+TOKEN = "the contest's character token"
+FRAME = "the contest's profile frame"
+# Players' screenshots of the original boards: (contest, board) -> what a row shows, by rank.
+ORIGINAL_ROWS = {
+    ("PEPA_ENERGY", "personal"): ((FRAME, COINS, BETA, GAMMA, TOKEN), {
+        1: (1, 3000, 150, 50, 25), 2: (1, 2000, 100, 40, 20), 3: (1, 1500, 75, 30, 15), 4: (0, 1000, 50, 25, 10),
+        10: (0, 1000, 50, 25, 10)}),
+    ("MIGUEL_ENERGY", "personal"): ((COINS, BETA, GAMMA, TOKEN), {  # (an older screen, drawn the other way around)
+        8: (1000, 50, 25, 10), 10: (1000, 50, 25, 10), 11: (750, 40, 20, 5), 17: (750, 40, 20, 5)}),
+    ("TIANA_ENERGY", "global"): ((GEMS, GOLD, TOKEN), {
+        1: (500, 5_000_000, 330), 2: (400, 4_000_000, 230), 3: (300, 3_000_000, 145), 4: (250, 2_000_000, 80),
+        39: (150, 500_000, 40)}),
+    ("ENERGY", "personal"): ((ALPHA, BETA, GAMMA, WARDING, WIND), {
+        1: (150, 75, 50, 50, 50), 2: (100, 50, 20, 45, 45), 3: (75, 35, 5, 40, 40), 4: (50, 25, 0, 35, 35),
+        7: (50, 25, 0, 35, 35)}),
+    ("EMPERORS_NEW_GROOVE_DAMAGE", "personal"): ((KUZCO_FRAME, COINS, GAMMA, BETA, ALPHA), {
+        1: (1, 5000, 30, 75, 150), 2: (1, 3000, 20, 50, 100), 3: (1, 2000, 10, 35, 75), 4: (0, 1000, 5, 25, 50),
+        7: (0, 1000, 5, 25, 50)}),
+    ("EMPERORS_NEW_GROOVE_DAMAGE", "global"): ((KUZCO_FRAME, DELTA, GAMMA, BETA, COINS), {
+        1: (1, 50, 100, 200, 20_000), 2: (1, 40, 75, 150, 15_000), 3: (1, 30, 50, 100, 10_000),
+        4: (1, 25, 45, 90, 9000), 6: (1, 25, 45, 90, 9000), 1916: (0, 0, 15, 30, 3000)}),
+    ("OCEANIC_DAMAGE", "personal"): ((GAMMA, MAUI, TALA), {
+        1: (30, 25, 60), 2: (20, 15, 40), 3: (10, 10, 30), 4: (5, 5, 20), 5: (5, 5, 20)}),
+    ("OCEANIC_DAMAGE", "global"): ((DELTA, GAMMA, MAUI, TALA), {
+        1: (50, 100, 330, 300), 2: (40, 75, 230, 250), 3: (30, 50, 145, 200), 4: (25, 45, 80, 150),
+        5: (25, 45, 80, 150), 23: (20, 40, 70, 100), 25: (20, 40, 70, 100), 26: (15, 35, 60, 75),
+        87: (15, 35, 60, 75)}),
+    ("OCEANIC_DAMAGE", "club"): ((GRAND_ENERGY, CAMPAIGN_ENERGY, CLUB), {  # 8-12: another damage contest's club board
+        8: (45, 90, 8500), 10: (45, 90, 8500), 11: (40, 80, 8000), 16: (40, 80, 8000), 24: (40, 80, 8000)}),
+    ("MALEFICENT_DAMAGE", "personal"): ((GOLD, COINS, GAMMA, BETA, ALPHA), {
+        1: (250_000, 3000, 25, 75, 150), 2: (150_000, 2000, 15, 50, 100), 3: (100_000, 1000, 5, 35, 75),
+        4: (0, 0, 0, 25, 50), 7: (0, 0, 0, 25, 50)}),
+    ("MALEFICENT_DAMAGE", "global"): ((DELTA, VISION, MIRAGE, COPPER), {
+        1: (50, 480, 240, 240), 2: (40, 360, 180, 180), 3: (30, 240, 120, 120), 4: (25, 120, 60, 60),
+        9: (25, 120, 60, 60)}),
+}
+
+
+@pytest.mark.parametrize("key,board", ORIGINAL_ROWS)
+def test_rank_rewards_match_the_original_boards(client, key, board):
+    g, k = game(client), lc.BY_KEY[key]
+    columns, ranks = ORIGINAL_ROWS[key, board]
+    items = [lc._token(g, k.token_unit) if c == TOKEN else k.frames[0] if c == FRAME else c for c in columns]
+    assert board in k.boards
+    for rank, counts in ranks.items():
+        assert lc.rank_reward(g, k, board, rank) == [(i, n) for i, n in zip(items, counts) if n], rank
+
+
+def test_rank_rewards_never_rise_down_a_board(client):
+    """Every contest and board: a lower band pays no item more than the band above it, and a row of our tables
+    holds at most the five items the original's rows show."""
+    g = game(client)
+    for k in lc.KINDS:
+        for board in k.boards:
+            bands = lc.rank_table(g, k, board).bands
+            assert [best for best, _ in bands] == sorted({best for best, _ in bands}) and bands[0][0] == 1
+            rows = [dict(row) for _, row in bands]
+            for (best, row), above, below in zip(bands[1:], rows, rows[1:]):
+                assert all(n <= above.get(i, 0) for i, n in below.items()), (k.key, board, best)
+            assert all(0 < len(r) <= (6 if k.reward in ("t9", "t8") else 5) for r in rows), (k.key, board)
+
+
+def test_every_profile_frame_of_a_contest_is_on_one_of_its_boards(client):
+    g = game(client)
+    for k in lc.KINDS:
+        paid = {i for board in k.boards for _, row in lc.rank_table(g, k, board).bands for i, _ in row}
+        assert set(k.frames) <= paid, k.key
+
+
+def test_character_contests_have_a_global_board_and_maleficent_no_club_board(client):
+    """As the original screens' tabs show, and with a global rank mail text of their own."""
+    keys = lc._loc_keys(game(client))
+    for k in lc.KINDS:
+        if k.scoring == "energy" and k.token_unit:
+            assert k.boards == ("personal", "global") and k.inbox_body_key("global") in keys, k.key
+    assert lc.BY_KEY["MALEFICENT_DAMAGE"].boards == ("personal", "global")
 
 
 async def test_friendly_brawl_gold_contest_counts_wins(client, clock):
@@ -901,7 +977,7 @@ async def test_pvp_damage_contests_are_served_with_the_clients_texts(client, clo
         assert df.milestone_point_item_id == point_item and df.visual_asset == visual
         assert df.deep_link_location == lc.DL_PVP
         assert [r.required_value for r in df.milestone_rewards.personal_rewards] == milestones
-        assert df.HasField("global_rewards") and df.HasField("club_rewards")  # every board (their DETAILED_DESC)
+        assert df.HasField("global_rewards") and df.HasField("club_rewards") == ("club" in k.boards)
     tech = lc.BY_KEY["TECH_DAMAGE"]
     assert tech.damage_units == (lc.WALLE, lc.EVE, lc.GIZMODUCK) and tech.tracker == 4791560487946791
 

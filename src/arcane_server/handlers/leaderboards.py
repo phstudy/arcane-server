@@ -8,9 +8,11 @@ What the client knows (localization, gamedata, the protocol):
   get_event_milestone_rewards / claim_event_milestone_reward (table name LCA_CONTEST_MILESTONE_VIEW_NAME).
 - Three boards (LeaderboardChallengeTypes Personal / Global / ClubGlobal): the contest group (players close to the
   player's level, 68 entries, measured on the device), the global board and the club board (200 entries each, plus the
-  player's own entry when outside). Since 2021-03: rewards for the top 100 clubs and the top 100 players; the
-  contest group pays every participant with points. Which boards a contest has: its LCA_<contest>_DETAILED_DESC (its
-  contest group / club / global board sections).
+  player's own entry when outside). Since 2021-03: rewards for the top 100 clubs and the top 100 players
+  (from 2022 on rank 1,916 of a global board is paid too); the contest group pays every participant with points. Which
+  boards a contest has: its LCA_<contest>_DETAILED_DESC (its contest group / club / global board sections), and the
+  tabs on players' screenshots where they differ: the character energy contests have a global board, Maleficent's has no
+  club board.
 - Scoring rules: the POINT INFORMATION section of each DETAILED_DESC (energy points per energy kind, points per
   unit defeated per mode, Passholder Gold 25000 / Platinum 50000 / 1 per XP, damage = sum of each character's
   highest single hit). Damage contests use the battle library's own trackers (gamedata battleScript, a tracker
@@ -55,9 +57,9 @@ Reconstructed:
   elapsed share of the contest; 15% sit a contest out. Real accounts (claimed devices) count with their real
   score. Club score = sum of its members' scores; the club board is padded with the population's leaderboard-only
   clubs, their score scaled by TOP / 75437 (ORIGINAL_TOP, a contest group's top score measured on the device).
-- Rank rewards are invented (no definition is known): see REWARDS. Milestones follow a known contest milestone
-  table (MILESTONES). Four contests have known definition ids (GOLD_CONTEST_ID,
-  GARGOYLES_DAMAGE_ID, RESCUE_RANGERS_ID, OCEANIC_DAMAGE_ID); the others use ids of ours.
+- Rank rewards: contest_rewards.py, from players' screenshots of the original boards. Milestones follow a known contest
+  milestone table (MILESTONES). Four contests have known definition ids (GOLD_CONTEST_ID, GARGOYLES_DAMAGE_ID,
+  RESCUE_RANGERS_ID, OCEANIC_DAMAGE_ID); the others use ids of ours.
 - Contest milestones list the club's members with their points (club_members +
   stamped_public_club_id feed the client's club contribution view) for contests with a club board.
 
@@ -84,7 +86,8 @@ from typing import TYPE_CHECKING, Any
 
 from google.protobuf.message import Message
 
-from arcane_server import clock
+from arcane_server import clock, contest_rewards
+from arcane_server.contest_rewards import GAMMA, GOLD, GROUP_SIZE, RankTable
 from arcane_server.gamedata import Gamedata
 from arcane_server.inventory import item_count
 from arcane_server.proto import serverproto_pb2 as pb
@@ -109,13 +112,10 @@ SETTLE_WINDOW = 14 * DAY  # ended runs whose rank rewards are still mailed
 XP_ITEM = 30  # player XP (constants.xpIds.player)
 POINT_ITEM = 2888150586715104  # the only LEADERBOARD_CHALLENGE_POINT_ITEM
 POINTS_ICON = "icons_inventory_currency/leaderboard_challenge_currency"
-GROUP_SIZE = 68  # contest group size (measured on the device)
-BOARD_SIZE = 100  # top 100 rewarded (2021-03 message)
+BOARD_SIZE = 100  # ranks a global or club board lists
 ORIGINAL_TOP = 75437  # a contest group's #1 score (Rescue Rangers contest, measured on the device)
 BUNDLE = "icons_scheduled_events_leaderboard_events"
 
-GEMS, GOLD, GAMMA, PASSHOLDER_COINS = 31, 13, 6221535176831871, 7707209185139104
-DELTA, MAUI_TOKENS, GRAMMA_TALA_TOKENS = 4010306196179359, 7783817140035183, 5472212811304502
 INFERNO_ENERGY, ASCENSION_ENERGY, GRAND_ENERGY, CAMPAIGN_ENERGY = (
     3701683338706488, 34843600555934, 5910100625777133, 2694745420183802)
 ALL_ENERGY = {INFERNO_ENERGY: 30, ASCENSION_ENERGY: 25, GRAND_ENERGY: 20, CAMPAIGN_ENERGY: 10}
@@ -158,7 +158,7 @@ class Kind:
     key: str  # LCA_<key>_NAME ...
     scoring: str  # energy | defeat | damage | damage_ranges | passholder | upgrade | xp
     boards: tuple[str, ...]  # personal / global / club
-    reward: str  # REWARDS profile
+    reward: str  # contest_rewards.PROFILES, or t9 / t8 (that tier's catalysts)
     top: int  # a strong player's final score (server-played scores scale from it)
     visual: str
     meta: str
@@ -170,7 +170,7 @@ class Kind:
     modes: dict[str, int] | frozenset[str] = field(default_factory=dict)
     tracker: int = 0
     token_unit: int = 0  # reward: this unit's promotion material
-    frames: tuple[int, ...] = ()  # PROFILE_FRAME rewards for top personal ranks
+    frames: tuple[int, ...] = ()  # PROFILE_FRAME rewards: the group's top ranks get the first, the global board's the last
     deep_link: int = DL_CAMPAIGN
     original_id: int = 0  # the client-known definition id, where known (GOLD_CONTEST_ID, GARGOYLES_DAMAGE_ID)
     original_table: int = 0  # the client-known milestone table id, where known
@@ -212,7 +212,7 @@ def _hash_id(s: str) -> int:
 
 def _char(key: str, unit: int, art: str, energy: dict[int, int], top: int,
           frames: tuple[int, ...] = ()) -> Kind:
-    return Kind(key, "energy", ("personal",), "tokens", top, art, f"{BUNDLE}/leaderboard_energy_meta",
+    return Kind(key, "energy", ("personal", "global"), "character", top, art, f"{BUNDLE}/leaderboard_energy_meta",
                 f"{BUNDLE}/leaderboard_energy_portal", energy=energy, token_unit=unit, frames=frames,
                 start_mail=f"LCA_{key}_INBOXMESSAGE_START")
 
@@ -225,8 +225,8 @@ DAMAGE_MILESTONE_TOP = 100_000
 
 
 def _damage(key: str, tracker: int, visual: str, meta: str, portal: str, point_key: str = "",
-            original_id: int = 0, original_quest: int = 0) -> Kind:
-    return Kind(key, "damage", ("personal", "club", "global"), "damage", 200000, visual, meta, portal,
+            original_id: int = 0, original_quest: int = 0, reward: str = "damage") -> Kind:
+    return Kind(key, "damage", ("personal", "club", "global"), reward, 200000, visual, meta, portal,
                 point_key=point_key, tracker=tracker, modes=PVE_MODES, deep_link=DL_SCHEDULED_EVENTS,
                 original_id=original_id, original_quest=original_quest, milestone_top=DAMAGE_MILESTONE_TOP,
                 start_mail=f"LCA_{key}_INBOX")
@@ -248,11 +248,11 @@ S6_UNITS = (MICKEY, MINNIE, DONALD, DAISY, GOOFY, PLUTO, PLATINUM_MICKEY, PLATIN
 
 
 def _pvp_damage(key: str, tracker: int, units: tuple[int, ...], art: str, visual: str, meta: str, portal: str,
-                token_unit: int = 0) -> Kind:
+                reward: str, boards: tuple[str, ...] = ("personal", "club", "global")) -> Kind:
     n = len(units)
-    return Kind(key, "damage", ("personal", "club", "global"), "damage", 200000 * n // UNITS_PER_SQUAD,
+    return Kind(key, "damage", boards, reward, 200000 * n // UNITS_PER_SQUAD,
                 f"{art}/{visual}", f"{art}/{meta}", f"{art}/{portal}", tracker=tracker, modes=PVP_MODES,
-                deep_link=DL_PVP, token_unit=token_unit, milestone_top=DAMAGE_MILESTONE_TOP * n // UNITS_PER_SQUAD,
+                deep_link=DL_PVP, milestone_top=DAMAGE_MILESTONE_TOP * n // UNITS_PER_SQUAD,
                 damage_units=units, start_mail=f"LCA_{key}_INBOX")
 
 
@@ -290,7 +290,7 @@ KINDS: tuple[Kind, ...] = (
     _char("MILO_ENERGY", 902021459768147, "store_char_2x_milo_leaderboard/char_2x_milo_leaderboard", CAMPAIGN_ONLY, 40000,
           frames=(7430559255072315,)),
     # v29 (2024): its own list tile and portal (icons_scheduled_events_event_pumba)
-    Kind("PUMBAA_ENERGY", "energy", ("personal",), "tokens", 60000,
+    Kind("PUMBAA_ENERGY", "energy", ("personal", "global"), "character", 60000,
          "store_char_2x_pumba_leaderboard/char_2x_pumba_leaderboard",
          "icons_scheduled_events_event_pumba/pumba_event_meta_leaderboard",
          "icons_scheduled_events_event_pumba/event_portal_pumba", energy=ALL_ENERGY, token_unit=6991847326631177,
@@ -299,7 +299,7 @@ KINDS: tuple[Kind, ...] = (
     Kind("VILLAINS_ENERGY", "energy", ("personal",), "gold", 40000, f"{BUNDLE}/2x_leaderboard_villain_energy",
          f"{BUNDLE}/leaderboard_challenge_meta_villain_energy", f"{BUNDLE}/leaderboard_event_villain_energy_portal",
          energy=CAMPAIGN_ONLY, start_mail="LCA_VILLAINS_ENERGY_INBOXMESSAGE_START"),
-    Kind("ENERGY", "energy", ("personal",), "passholder", 40000, f"{BUNDLE}/leaderboard_energy_2x",
+    Kind("ENERGY", "energy", ("personal",), "energy", 40000, f"{BUNDLE}/leaderboard_energy_2x",
          f"{BUNDLE}/leaderboard_energy_meta", f"{BUNDLE}/leaderboard_energy_portal", energy=CAMPAIGN_ONLY,
          start_mail="LCA_ENERGY_INBOXMESSAGE_START"),
     Kind("INFERNO_ENERGY", "energy", ("personal", "global"), "t9", 3000, f"{BUNDLE}/leaderbaord_inferno_energy_2x",
@@ -327,27 +327,27 @@ KINDS: tuple[Kind, ...] = (
     _damage("LIGHTYEAR_DAMAGE", 3399093924853957, f"{BUNDLE}/char_2x_lightyear_damage_leaderboard",
             f"{BUNDLE}/lightyear_movie_event_meta_leaderboard_damage", f"{BUNDLE}/char_2x_lightyear_damage_leaderboard"),
     _damage("EMPERORS_NEW_GROOVE_DAMAGE", 2212945996229447, f"{BUNDLE}/2x_kuzco_pacha_damage_leaderboard",
-            f"{BUNDLE}/leaderboard_challenge_meta_new_groove_damage", f"{BUNDLE}/event_portal_pacha"),
+            f"{BUNDLE}/leaderboard_challenge_meta_new_groove_damage", f"{BUNDLE}/event_portal_pacha", reward="emperor"),
     _damage("GARGOYLES_DAMAGE", 3885959342254588, "store_char_2x_gargoyles_all/char_2x_gargoyles_all",
             f"{BUNDLE}/leaderboard_challenge_meta_hero_damage", "store_char_2x_gargoyles_all/char_2x_gargoyles_all",
             original_id=GARGOYLES_DAMAGE_ID, original_quest=GARGOYLES_QUEST),
     _damage("OCEANIC_DAMAGE", 2658833700726868, f"{BUNDLE}/2x_leaderboard_oceanic_damage",
             f"{BUNDLE}/leaderboard_challenge_meta_oceanic_damage", f"{BUNDLE}/leaderboard_event_oceanic_damage_portal",
-            original_id=OCEANIC_DAMAGE_ID, original_quest=OCEANIC_QUEST),
+            original_id=OCEANIC_DAMAGE_ID, original_quest=OCEANIC_QUEST, reward="oceanic"),
     # 2021-03: upgrade Chip and Dale; its milestone table is MILESTONES (top =
     # ORIGINAL_TOP, its own contest group #1). Rank mail texts are the LC_INBOXMESSAGE_*_RR_A ones.
-    Kind("RESCUE_RANGERS", "upgrade", ("personal", "club", "global"), "tokens", ORIGINAL_TOP,
+    Kind("RESCUE_RANGERS", "upgrade", ("personal", "club", "global"), "character", ORIGINAL_TOP,
          "store_char_2x_chip_dale/char_2x_chip_dale", f"{EVENT_RR}/rescuerangers_event_meta",
          f"{EVENT_RR}/event_portal_dale", units=(CHIP, DALE), token_unit=GADGET, deep_link=DL_UNIT_INVENTORY,
          original_id=RESCUE_RANGERS_ID, original_table=RESCUE_RANGERS_TABLE,
          inbox_body="LC_INBOXMESSAGE_{board}_BODY_RR_A"),
     # 2021-04 (Heart and Fang event): upgrade Namaari. Group and global boards (its DETAILED_DESC).
-    Kind("RAYA", "upgrade", ("personal", "global"), "tokens", 40000, "store_char_2x_namaari/char_2x_namaari",
+    Kind("RAYA", "upgrade", ("personal", "global"), "character", 40000, "store_char_2x_namaari/char_2x_namaari",
          "icons_scheduled_events_event_raya/adventure_event_meta_namari",
          "icons_scheduled_events_event_raya/event_portal_namari", units=(NAMAARI,), token_unit=RAYA,
          deep_link=DL_UNIT_INVENTORY, inbox_body="LC_INBOXMESSAGE_{board}_BODY_RAYA"),
     # Upgrade Mike Wazowski: its own leaderboard art (icons_scheduled_events_event_mike_wazowski).
-    Kind("MIKE", "upgrade", ("personal", "global"), "tokens", 40000,
+    Kind("MIKE", "upgrade", ("personal", "global"), "character", 40000,
          "store_char_2x_leaderboard_upgrade_mike_wazowski/char_2x_leaderboard_upgrade_mike_wazowski",
          "icons_scheduled_events_event_mike_wazowski/event_meta_leaderboard_mike_wazowski",
          "icons_scheduled_events_event_mike_wazowski/event_portal_mike_wazowski", units=(MIKE,), token_unit=MIKE,
@@ -358,7 +358,7 @@ KINDS: tuple[Kind, ...] = (
     Kind("PLAYER_XP", "xp", ("personal", "club", "global"), "gold", 6000, f"{BUNDLE}/leaderboard_player_xp_2x",
          f"{BUNDLE}/leaderboard_challenge_meta_player_xp", f"{BUNDLE}/event_portal_player_xp",
          start_mail="LCA_PLAYER_XP_INBOX"),
-    Kind("S6_DAMAGE_A", "damage_ranges", ("personal", "club", "global"), "damage", 30000,
+    Kind("S6_DAMAGE_A", "damage_ranges", ("personal", "club", "global"), "sensational_six", 30000,
          "icons_scheduled_events_event_platinum_minnie/leaderboard_2x_platinum_minnie",
          "icons_scheduled_events_event_platinum_minnie/platinum_minnie_event_meta",
          "icons_scheduled_events_event_platinum_minnie/event_portal_platinum_minnie",
@@ -366,12 +366,12 @@ KINDS: tuple[Kind, ...] = (
          modes=CAMPAIGN_MODES | PVP_MODES, token_unit=PLATINUM_MINNIE, frames=(3302551246671009, 8959018678312118),
          damage_units=S6_UNITS, damage_bonus={PLATINUM_MINNIE: 2}, start_mail="LCA_S6_PM_DAMAGE_INBOX"),
     _pvp_damage("CRUELLA_DAMAGE", 6290676694293718, (CRUELLA,), "icons_scheduled_events_event_cruella",
-                "leaderboard_2x_cruella", "leaderboard_meta_cruella", "cruella_event_portal", token_unit=CRUELLA),
+                "leaderboard_2x_cruella", "leaderboard_meta_cruella", "cruella_event_portal", "duel_downtown_villain"),
     _pvp_damage("MALEFICENT_DAMAGE", 1475219071874510, (MALEFICENT,), "icons_scheduled_events_event_maleficent",
                 "char_2x_maleficent_leaderboard", "leaderboard_event_meta_maleficent", "Event_portal_maleficent",
-                token_unit=MALEFICENT),
+                "duel_kingdom", boards=("personal", "global")),
     _pvp_damage("TECH_DAMAGE", 4791560487946791, (WALLE, EVE, GIZMODUCK), "icons_scheduled_events_event_walle",
-                "leaderboard_2x_walle", "leaderboard_meta_walle", "Event_portal_wall_e"),
+                "leaderboard_2x_walle", "leaderboard_meta_walle", "Event_portal_wall_e", "duel_downtown_hero"),
 )
 BY_KEY = {k.key: k for k in KINDS}
 # Stored state (lc_score) written under the ids we used before the client-known ones were known: moved by
@@ -399,9 +399,6 @@ ROTATION: tuple[str, ...] = (
 # (contest, month, day), START_OFFSET on that day, DURATION long.
 DATED: tuple[tuple[str, int, int], ...] = (("TECH_DAMAGE", 4, 20), ("CRUELLA_DAMAGE", 6, 26), ("MALEFICENT_DAMAGE", 7, 9))
 
-# Rank bands (best rank of each). Invented: no definition is known.
-GROUP_BANDS = (1, 2, 3, 4, 11, 26, 51)
-BOARD_BANDS = (1, 2, 3, 4, 11, 51)
 # A known contest milestone table (the Rescue Rangers contest, 2021-03, measured on the device): points needed, rewards
 # (alpha 133 / beta 3883066061505188 / gamma runes) and box art. Every contest uses it; points needed scale with the
 # contest's points (Kind.top / ORIGINAL_TOP, the same contest's contest-group #1), so a contest scored like Rescue
@@ -534,43 +531,19 @@ def _token(game: Game, unit: int) -> int:
     return int(game.gamedata.by_id("unit").get(unit, {}).get("promotionMaterial", 0))
 
 
-# The global board of a damage contest per BOARD_BANDS, from a player's screenshot of the Oceanic one (2023, ranks 1-5;
-# the bands from 11 on were not visible: ours). The runes are paid by every damage contest; the tokens (Maui: tagged
-# exclusive, and Gramma Tala) are that contest's own, and what the others gave in their place is not known.
-DAMAGE_GLOBAL_RUNES = ((50, 100), (40, 75), (30, 50), (25, 45), (15, 30), (10, 20))  # delta, gamma
-GLOBAL_TOKENS = {"OCEANIC_DAMAGE": (
-    (MAUI_TOKENS, (330, 230, 145, 80, 50, 25)), (GRAMMA_TALA_TOKENS, (300, 250, 200, 150, 100, 50)))}
-
-
-def _reward_items(game: Game, kind: Kind, board: str, i: int) -> list[tuple[int, int]]:
-    """Rank band i of a board (personal: GROUP_BANDS, else BOARD_BANDS)."""
-    if board == "global" and kind.reward == "damage":
-        delta, gamma = DAMAGE_GLOBAL_RUNES[i]
-        return [(DELTA, delta), (GAMMA, gamma), *((t, n[i]) for t, n in GLOBAL_TOKENS.get(kind.key, ()))]
-    if board != "personal":  # global / club: gems
-        gems = (1000, 750, 500, 300, 200, 100)[i] if board == "global" else (500, 400, 300, 200, 100, 50)[i]
-        return [(GEMS, gems)]
-    r = kind.reward
-    if r == "tokens":
-        out = [(_token(game, kind.token_unit), (150, 120, 100, 80, 50, 30, 15)[i])]
-    elif r == "gold":
-        out = [(GOLD, (500000, 400000, 300000, 200000, 150000, 100000, 50000)[i])]
-    elif r == "passholder":
-        out = [(PASSHOLDER_COINS, (1000, 800, 600, 400, 300, 200, 100)[i])]
-    elif r in ("t9", "t8"):
-        cats = _catalysts(game.gamedata, "09" if r == "t9" else "08")
-        n = (6, 5, 4, 3, 2, 1, 1)[i]
-        out = [(cats[j % len(cats)], 1) for j in range(n)] if cats else [(GEMS, 50 * n)]
-    else:  # damage contests
-        out = [(GEMS, (500, 400, 300, 200, 150, 100, 50)[i])]
-        if kind.token_unit:
-            out.append((_token(game, kind.token_unit), (100, 80, 60, 40, 25, 15, 10)[i]))
-    if kind.frames:
-        if i == 0:
-            out += [(f, 1) for f in kind.frames]
-        elif i <= 2:
-            out.append((kind.frames[-1], 1))
-    return out
+def rank_table(game: Game, kind: Kind, board: str) -> RankTable:
+    """What `board` (personal / global / club) of the contest pays (contest_rewards)."""
+    if board == "club":
+        return contest_rewards.CLUB
+    if kind.reward in ("t9", "t8"):
+        if board == "global":
+            return contest_rewards.GEMS_GLOBAL
+        return contest_rewards.catalyst_table(_catalysts(game.gamedata, "09" if kind.reward == "t9" else "08"))
+    group, everyone = contest_rewards.PROFILES[kind.reward]
+    token = _token(game, kind.token_unit) if kind.token_unit else 0
+    if board == "personal":
+        return contest_rewards.resolved(group, token, kind.frames[0] if kind.frames else 0)
+    return contest_rewards.resolved(everyone, token, kind.frames[-1] if kind.frames else 0)
 
 
 def _milestone_items(i: int) -> tuple[tuple[int, int], ...]:
@@ -611,18 +584,15 @@ def milestone_table(game: Game, kind: Kind, run: Run) -> pb.EventMilestoneReward
 
 
 def _ranked(game: Game, kind: Kind, board: str) -> pb.LeaderboardChallengeRankedRewards:
-    bands = GROUP_BANDS if board == "personal" else BOARD_BANDS
-    return ranked_rewards([(best, _reward_items(game, kind, board, i)) for i, best in enumerate(bands)],
-                          GROUP_SIZE if board == "personal" else BOARD_SIZE, _hash_id(f"lcr:{kind.key}:{board}"))
+    table = rank_table(game, kind, board)
+    return ranked_rewards(table.bands, table.last, _hash_id(f"lcr:{kind.key}:{board}"))
 
 
 def rank_reward(game: Game, kind: Kind, board: str, rank: int) -> list[tuple[int, int]]:
-    """Items for a final `rank` on `board` (none outside the top 100 of the global and club boards)."""
-    if rank <= 0 or (board != "personal" and rank > BOARD_SIZE):
-        return []
-    bands = GROUP_BANDS if board == "personal" else BOARD_BANDS
-    i = max(j for j, b in enumerate(bands) if b <= rank)
-    return _reward_items(game, kind, board, i)
+    """Items for a final `rank` on `board` (none past the last rank it pays)."""
+    table = rank_table(game, kind, board)
+    # the contest group pays every participant with points
+    return list(table.row(min(rank, table.last) if board == "personal" else rank))
 
 
 # --- definitions ---------------------------------------------------------------------------------------------------
@@ -669,7 +639,8 @@ def definition(game: Game, run: Run, activated: bool = False) -> pb.LeaderboardC
         d.club_global_rewards.CopyFrom(_ranked(game, k, "club"))
         d.club_rewards.CopyFrom(_ranked(game, k, "club"))
     d.milestone_rewards.CopyFrom(milestone_table(game, k, run))
-    top = _reward_items(game, k, "personal", 0)
+    token = _token(game, k.token_unit) if k.token_unit else 0
+    top = sorted(rank_reward(game, k, "personal", 1), key=lambda reward: reward[0] != token)  # the character first
     d.showcase_prizes.extend(pb.InventoryItem(id=i, count=c) for i, c in top)
     return d
 
@@ -1638,8 +1609,7 @@ def content_problems(game: Game) -> list[str]:
             milestone_item(game, k)
         except KeyError:
             problems.append(f"{k.key}: no milestone point item")
-        rewards = [i for b in k.boards for j in range(len(GROUP_BANDS if b == "personal" else BOARD_BANDS))
-                   for i, _ in _reward_items(game, k, b, j)]
+        rewards = [i for b in k.boards for _, row in rank_table(game, k, b).bands for i, _ in row]
         rewards += [i for j in range(len(MILESTONES)) for i, _ in _milestone_items(j)]
         rewards += [i for i, _ in QUEST_REWARDS] if k.has_quest else []
         unknown = sorted({i for i in rewards if i not in items})

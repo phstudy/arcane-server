@@ -144,31 +144,39 @@ GAMMA_RUNE, DELTA_RUNE, KIDA_TOKEN = 6221535176831871, 4010306196179359, 6857253
 MILO_TOKEN, ULTIMATE_TOKEN = 1031323108933762, 6463010382463932
 TRIGGER_TOKEN, DIE_TOKEN, BUCKET_TOKEN = 8577946658178907, 8301139718387521, 7765921330468482
 
-# Club milestones (EXPEDITION_INFO; since 2021-12-18: battles and beacon assignments earn the club XP; every member can
-# claim a milestone the club reaches; progress resets with each new expedition): the club's XP is its members' sum. Tier
-# 9 (measured on the device, club total 10,094: the first two claimable, the third at 15,000): 5,000 / 10,000 / 15,000
-# XP for 50,000 gold, 5,500 Grand coins, 9,500 club coins. Those three thresholds hold on every tier (a battle earns the
-# same XP on every tier). The later thresholds are not known (estimates): each is a share of the tier's loss-free full
-# clear (full_clear_xp, CLUB_MILESTONE_SHARES), the last a little under it, so a club that clears the whole board earns
-# every milestone, as the original meant (2022-02-12: tier 6-8 thresholds "decreased ... to ensure participating Clubs
-# in those tiers were correctly able to obtain those rewards"; 2022-03-08: "fixed the layout issues that prevented 100%
-# completion"). The rewards scale with the tier. Kida tokens: the 2022-03-08 note capped everyone at 114 after about
-# seven weekly expeditions (from 2022-01-20), "the max number any single person should have", chests included, so a
-# full clear of tier 9 gives about 16: the chests' 6 (CHEST_TOTALS) + 4 + 6 here. (tier 9 club XP measured on the
-# device or None for a share of the full clear, [(item, count)] at tier 9, background image).
-CLUB_MILESTONES_T9: tuple[tuple[int | None, list[tuple[int, int]], str], ...] = (
-    (5000, [(GOLD, 50000)], "store_coins_2x_m/coins_2x_m"),
-    (10000, [(GRAND_COIN, 5500)], "store_2x_currency_grand/2x_currency_grand"),
-    (15000, [(CLUB_COIN, 9500)], "store_coins_2x_club/coins_2x_club"),
-    (None, [(PASSHOLDER_COIN, 1500)], "store_coins_2x_passholder/coins_2x_passholder"),
-    (None, [(KIDA_TOKEN, 4)], "store_char_2x_kida/char_2x_kida"),
-    (None, [(GOLD, 150000)], "store_coins_2x_m/coins_2x_m"),
-    (None, [(GAMMA_RUNE, 25)], "store_pouch_2x_ability_gamma/pouch_2x_ability_gamma"),
-    (None, [(KIDA_TOKEN, 6)], "store_char_2x_kida/char_2x_kida"),
-)
-# The estimated milestones' thresholds: these shares of the tier's loss-free full clear, rounded down to
-# CLUB_MILESTONE_STEP (estimate; tier 9: 20,500 / 25,000 / 29,000 / 33,000 / 39,500).
-CLUB_MILESTONE_SHARES = (0.50, 0.60, 0.70, 0.80, 0.95)
+# Club milestones: the club's XP is its members' sum; when it reaches a threshold every member can claim the reward, and
+# both start over with each expedition. What each one gives on tiers 6-9 is a club's chart of the original's; tiers 1-5
+# are not on it: tier 6's list, its gold, coins and runes scaled by tier / 6 (estimate). The chart's Kida tokens and the
+# chests' (CHEST_TOTALS) make 16 on tier 9: a full clear a week reaches the original's cap of 114 in about seven.
+CLUB_MILESTONES: dict[int, tuple[tuple[int, int], ...]] = {
+    9: ((GOLD, 50_000), (GRAND_COIN, 5500), (CLUB_COIN, 9500), (PASSHOLDER_COIN, 1000), (GOLD, 800_000),
+        (ULTIMATE_TOKEN, 100), (PASSHOLDER_COIN, 1000), (CLUB_COIN, 10_000), (PASSHOLDER_COIN, 2000), (GAMMA_RUNE, 10),
+        (DELTA_RUNE, 10), (KIDA_TOKEN, 5), (GAMMA_RUNE, 20), (DELTA_RUNE, 15), (KIDA_TOKEN, 5)),
+    8: ((GOLD, 35_000), (GRAND_COIN, 5500), (CLUB_COIN, 5000), (PASSHOLDER_COIN, 1000), (GOLD, 275_000),
+        (ULTIMATE_TOKEN, 100), (PASSHOLDER_COIN, 1000), (CLUB_COIN, 10_000), (PASSHOLDER_COIN, 2000), (GAMMA_RUNE, 10),
+        (DELTA_RUNE, 5), (KIDA_TOKEN, 2), (GAMMA_RUNE, 10), (DELTA_RUNE, 5), (KIDA_TOKEN, 3)),
+    7: ((GOLD, 15_000), (GRAND_COIN, 5500), (CLUB_COIN, 5000), (PASSHOLDER_COIN, 1000), (GOLD, 150_000),
+        (ULTIMATE_TOKEN, 100), (PASSHOLDER_COIN, 1000), (CLUB_COIN, 6000), (PASSHOLDER_COIN, 2000), (KIDA_TOKEN, 1),
+        (GAMMA_RUNE, 15), (KIDA_TOKEN, 2)),
+    6: ((GOLD, 10_000), (GRAND_COIN, 5500), (CLUB_COIN, 4500), (PASSHOLDER_COIN, 500), (GOLD, 135_000),
+        (ULTIMATE_TOKEN, 100), (PASSHOLDER_COIN, 1000), (CLUB_COIN, 5000), (PASSHOLDER_COIN, 1000),
+        (PASSHOLDER_COIN, 1000), (GAMMA_RUNE, 10), (KIDA_TOKEN, 1)),
+}
+CHART_TIER = min(CLUB_MILESTONES)  # the lowest tier on the chart
+SCALED_BELOW_CHART = frozenset({GOLD, CLUB_COIN, PASSHOLDER_COIN, GAMMA_RUNE})
+MILESTONE_ART = {GOLD: "store_coins_2x_m/coins_2x_m", GRAND_COIN: "store_2x_currency_grand/2x_currency_grand",
+                 CLUB_COIN: "store_coins_2x_club/coins_2x_club",
+                 PASSHOLDER_COIN: "store_coins_2x_passholder/coins_2x_passholder",
+                 ULTIMATE_TOKEN: "store_chest_2x_ultimate_1x/chest_2x_ultimate_1x",
+                 GAMMA_RUNE: "store_pouch_2x_ability_gamma/pouch_2x_ability_gamma",
+                 DELTA_RUNE: "store_pouch_2x_ability_delta/pouch_2x_ability_delta",
+                 KIDA_TOKEN: "store_char_2x_kida/char_2x_kida"}
+# Thresholds: the first three are known (measured on the device, tier 9) and hold on every tier, as a battle earns the same XP on every
+# tier. The later ones are not known: even steps from there to CLUB_MILESTONE_LAST of the tier's loss-free full clear
+# (full_clear_xp), rounded down to CLUB_MILESTONE_STEP (estimate), so a club that clears the board earns them all, as
+# the original meant (in 2022-02 the thresholds of tiers 6-8 were lowered for it).
+CLUB_MILESTONES_KNOWN = (5000, 10_000, 15_000)
+CLUB_MILESTONE_LAST = 0.95
 CLUB_MILESTONE_STEP = 500
 # Server-played members (Toggles.server_played_club_members) play the board themselves (estimates): each looks in
 # every AI_VISIT_S (seeded per member and season, the first visit AI_FIRST_VISIT_S after the start) and spends the
@@ -342,11 +350,6 @@ def boss_unit(game: Game, season: int, difficulty: int, floor: int) -> pb.Battle
     return bb.gamedata_unit(game.gamedata, boss_of(season, floor)[1], level, rarity, gear, enemy=True)
 
 
-def _tier_scale(difficulty: int) -> float:
-    """Rewards relative to tier 9 (higher tiers pay more; linear in the tier: estimate)."""
-    return (min(max(difficulty, 0), len(TIERS) - 1) + 1) / len(TIERS)
-
-
 def _round(n: float) -> int:
     step = 1000 if n >= 10_000 else 100 if n >= 1_000 else 5 if n >= 50 else 1
     return max(1, int(round(n / step)) * step)
@@ -435,13 +438,10 @@ def content_problems(game: Game) -> list[str]:
 def milestone_problems(game: Game) -> list[str]:
     """Every tier's club milestone thresholds rise strictly, and the last is within the tier's loss-free full clear
     (full_clear_xp): a club that clears the board earns every milestone."""
-    estimated = sum(need is None for need, _, _ in CLUB_MILESTONES_T9)
-    if estimated != len(CLUB_MILESTONE_SHARES):
-        return [f"CLUB_MILESTONE_SHARES has {len(CLUB_MILESTONE_SHARES)} shares for {estimated} estimated milestones"]
     problems = []
     for d in range(len(TIERS)):
         needs, full = [need for need, _, _ in club_milestones(game, d)], full_clear_xp(game, d)
-        if any(b <= a for a, b in zip(needs, needs[1:])):
+        if any(a >= b for a, b in zip(needs, needs[1:])):
             problems.append(f"tier {d + 1}: club milestone thresholds {needs} do not rise")
         if needs[-1] > full:
             problems.append(f"tier {d + 1}: the last club milestone needs {needs[-1]} XP, a full clear earns {full}")
@@ -961,17 +961,23 @@ def _full_clear_xp(gd: Gamedata, difficulty: int) -> int:
     return xp
 
 
+def club_milestone_items(difficulty: int) -> tuple[tuple[int, int], ...]:
+    """What each club milestone of a tier gives, in order (CLUB_MILESTONES)."""
+    tier = min(max(difficulty, 0), len(TIERS) - 1) + 1
+    if tier >= CHART_TIER:
+        return CLUB_MILESTONES[tier]
+    return tuple((item, _round(n * tier / CHART_TIER) if item in SCALED_BELOW_CHART else n)
+                 for item, n in CLUB_MILESTONES[CHART_TIER])
+
+
 def club_milestones(game: Game, difficulty: int) -> list[tuple[int, list[tuple[int, int]], str]]:
-    """The club milestones of a tier: tier 9's (CLUB_MILESTONES_T9) with the reward counts scaled to the tier; the
-    estimated thresholds are CLUB_MILESTONE_SHARES of the tier's full clear (full_clear_xp)."""
-    k, full = _tier_scale(difficulty), full_clear_xp(game, difficulty)
-    shares = iter(CLUB_MILESTONE_SHARES)
-    out = []
-    for need, items, image in CLUB_MILESTONES_T9:
-        if need is None:
-            need = int(next(shares) * full) // CLUB_MILESTONE_STEP * CLUB_MILESTONE_STEP
-        out.append((need, [(item, _round(n * k)) for item, n in items], image))
-    return out
+    """The club milestones of a tier: (club XP needed, items, background image)."""
+    rewards = club_milestone_items(difficulty)
+    known, last = CLUB_MILESTONES_KNOWN, CLUB_MILESTONE_LAST * full_clear_xp(game, difficulty)
+    later = len(rewards) - len(known)
+    needs = known + tuple(int(known[-1] + (last - known[-1]) * i / later) // CLUB_MILESTONE_STEP * CLUB_MILESTONE_STEP
+                          for i in range(1, later + 1))
+    return [(need, [item], MILESTONE_ART[item[0]]) for need, item in zip(needs, rewards, strict=True)]
 
 
 def milestone_table(game: Game, now: int, st: dict[str, Any] | None, ps: dict[str, Any] | None,

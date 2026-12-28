@@ -68,10 +68,9 @@ SEVEN_STAR_EXCEPTIONS: dict[str, str] = {
     "BRUNO MADRIGAL": "contest-rank dependent (170 at #51+ in 2y; #26-50 reaches 330)",
     "LINGUINI AND REMY": "contest-rank dependent (170 at #51+ in 2y; #26-50 reaches 330)",
     "TIANA": "contest-rank dependent (173 at #51+ in 2y; #26-50 reaches 330)",
-    "FRANK WOLFF": "contest-rank dependent (175 at #51+ in 2y; #26-50 reaches 330)",
-    "LILY HOUGHTON": "contest-rank dependent (175 at #51+ in 2y; #26-50 reaches 330)",
-    "PLATINUM MINNIE": "contest-rank dependent (190 at #51+ in 2y; #11-25 reaches 330)",
-    "ELIZABETH SWANN": "contest-rank dependent (276 at #51+ in 2y; #26-50 reaches 330)",
+    "FRANK WOLFF": "contest-rank dependent (the lowest bands give under 330 in 2y)",
+    "LILY HOUGHTON": "contest-rank dependent (the lowest bands give under 330 in 2y)",
+    "PLATINUM MINNIE": "contest-rank dependent (the lowest bands give under 330 in 2y)",
 }
 
 

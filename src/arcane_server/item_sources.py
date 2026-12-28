@@ -514,8 +514,8 @@ def expeditions_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
                 for item, n in ex.chest_rewards(d, f) + ex.floor_rewards(d, f):
                     if n > 0:
                         yield Grant("expeditions", item, 0, n, begin, end, 1, rows)
-        for _need, items, _image in ex.CLUB_MILESTONES_T9:
-            yield from _pairs("expeditions", items, begin, end, 1, rows, "club milestone")
+        for d in range(len(ex.TIERS)):
+            yield from _pairs("expeditions", ex.club_milestone_items(d), begin, end, 1, rows, "club milestone")
         yield Grant("expeditions", ex.MILESTONE_ITEM, 1, 1, begin, end, 0, rows)
         t = max(t + 1, end)
     yield Grant("expeditions", ex.DEFAULT_ENERGY_ITEM, 1, 1, lo, hi, 0, rows)
@@ -626,14 +626,15 @@ def showdown_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
 
 
 def contests_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
-    """Leaderboard contests (leaderboards.py): the contest group's rank rewards, every milestone and the contest
-    quest, each run."""
+    """Leaderboard contests (leaderboards.py): the contest group's and the global board's rank rewards, every milestone
+    and the contest quest, each run. The club board is left out: it takes a club."""
     from arcane_server.handlers import leaderboards as lb
 
     for r in lb.runs_between(game, lo, hi):
-        # the contest group's bands: every participant of a group is ranked in one (GROUP_SIZE > the last band)
-        bands = [lb.rank_reward(game, r.kind, "personal", rank) for rank in lb.GROUP_BANDS]
-        yield from _ranked("contests", bands, r.start, r.end, 1)
+        for board in ("personal", "global"):
+            if board in r.kind.boards:
+                bands = [items for _best, items in lb.rank_table(game, r.kind, board).bands]
+                yield from _ranked("contests", bands, r.start, r.end, 1)
         for i in range(len(lb.MILESTONES)):
             yield from _pairs("contests", lb._milestone_items(i), r.start, r.end, 1, (), "milestone")
         quest = lb.quest_activity(game, r, 0)
