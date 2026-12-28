@@ -268,9 +268,9 @@ EVENT_RR = "icons_scheduled_events_event_rescue_rangers"
 
 
 KINDS: tuple[Kind, ...] = (
-    Kind("PASSHOLDER", "passholder", ("personal",), "passholder", 90000, f"{BUNDLE}/leaderboard_passholder_2x",
-         f"{BUNDLE}/leaderboard_passholder_meta", f"{BUNDLE}/leaderboard_passholder_portal", deep_link=DL_PASSPORT,
-         start_mail="LCA_PASSHOLDER_INBOXMESSAGE_START"),
+    Kind("PASSHOLDER", "passholder", ("personal", "club", "global"), "passholder", 90000,
+         f"{BUNDLE}/leaderboard_passholder_2x", f"{BUNDLE}/leaderboard_passholder_meta",
+         f"{BUNDLE}/leaderboard_passholder_portal", deep_link=DL_PASSPORT, start_mail="LCA_PASSHOLDER_INBOXMESSAGE_START"),
     _char("BRUNO_ENERGY", 4227732119141382, "store_char_2x_bruno_leaderboard/char_2x_bruno_leaderboard", ALL_ENERGY, 60000,
           frames=(88693450265882, 251764194770144)),
     _char("PEPA_ENERGY", 284892239857859, "store_char_2x_pepa_leaderboard/char_2x_pepa_leaderboard", ALL_ENERGY, 60000,

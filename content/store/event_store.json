@@ -3667,6 +3667,285 @@
      ]
     ]
    ]
+  },
+  {
+   "tab": 5177587151438301,
+   "after": "STORE_ITEM_F2_SVEN_PACK_NAME",
+   "details_text": "STORE_ITEM_PUMBAA_BUNDLE_GEMS_SUBTITLE",
+   "item": {
+    "id": "2024042600000001",
+    "name_key": "STORE_ITEM_PUMBAA_BUNDLE_GEMS_NAME",
+    "main_image": "store_char_2x_pumba/char_2x_pumba",
+    "cost": {
+     "item_id": "31",
+     "count": "1000"
+    },
+    "purchase_limits": {
+     "limit_elapsed_timestamp": "18446744011573954816"
+    },
+    "box_back_asset": "store_char_2x_pumba/char_2x_pumba",
+    "item_counts": [
+     {
+      "item_id": "262076253003567",
+      "count_min": 5,
+      "count_max": 330,
+      "guaranteed": true
+     }
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "highlighted_items": [
+     "262076253003567"
+    ]
+   },
+   "odds": [
+    [
+     [
+      "262076253003567",
+      5,
+      0.00910249
+     ],
+     [
+      "262076253003567",
+      9,
+      27.30748329
+     ],
+     [
+      "262076253003567",
+      10,
+      45.51246882
+     ],
+     [
+      "262076253003567",
+      12,
+      13.65374165
+     ],
+     [
+      "262076253003567",
+      15,
+      6.82687082
+     ],
+     [
+      "262076253003567",
+      20,
+      4.55124688
+     ],
+     [
+      "262076253003567",
+      25,
+      0.68268704
+     ],
+     [
+      "262076253003567",
+      50,
+      0.54614962
+     ],
+     [
+      "262076253003567",
+      80,
+      0.45512469
+     ],
+     [
+      "262076253003567",
+      145,
+      0.22756235
+     ],
+     [
+      "262076253003567",
+      230,
+      0.13653741
+     ],
+     [
+      "262076253003567",
+      330,
+      0.09102494
+     ]
+    ]
+   ]
+  },
+  {
+   "tab": 4972750404268087,
+   "after": "STORE_ITEM_DAILY_GEAR_DEFENSE_SPEED_NAME",
+   "details_text": "STORE_ITEM_SPELL_UPGRADE_B_GACHA_SUBTITLE",
+   "item": {
+    "id": "2024060500000001",
+    "name_key": "STORE_ITEM_SPELL_UPGRADE_B_GACHA_NAME",
+    "main_image": "store_material_2x_vermillion_ink_m/material_2x_vermillion_ink_m",
+    "cost": {
+     "item_id": "31",
+     "count": "400"
+    },
+    "purchase_limits": {
+     "limit_elapsed_timestamp": "18446744011573954816",
+     "purchase_data": [
+      {
+       "granularity": "DAY_PURCHASE_LIMIT_GRANULARITY",
+       "remaining_purchases": 5
+      }
+     ]
+    },
+    "box_back_asset": "store_material_2x_vermillion_ink_m/material_2x_vermillion_ink_m",
+    "item_counts": [
+     {
+      "item_id": "1548088886590623",
+      "count_min": 50,
+      "count_max": 500,
+      "guaranteed": true
+     }
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "highlighted_items": [
+     "1548088886590623"
+    ]
+   },
+   "odds": [
+    [
+     [
+      "1548088886590623",
+      50,
+      0.01877582
+     ],
+     [
+      "1548088886590623",
+      56,
+      41.30679717
+     ],
+     [
+      "1548088886590623",
+      63,
+      28.16372512
+     ],
+     [
+      "1548088886590623",
+      75,
+      18.77581608
+     ],
+     [
+      "1548088886590623",
+      94,
+      6.57153603
+     ],
+     [
+      "1548088886590623",
+      125,
+      2.81637261
+     ],
+     [
+      "1548088886590623",
+      150,
+      1.40818631
+     ],
+     [
+      "1548088886590623",
+      313,
+      0.7510327
+     ],
+     [
+      "1548088886590623",
+      500,
+      0.18775817
+     ]
+    ]
+   ]
+  },
+  {
+   "tab": 4972750404268087,
+   "after": "2024060500000001",
+   "details_text": "STORE_ITEM_SPELL_UPGRADE_C_GACHA_SUBTITLE",
+   "item": {
+    "id": "2024060500000002",
+    "name_key": "STORE_ITEM_SPELL_UPGRADE_C_GACHA_NAME",
+    "main_image": "store_material_2x_cerulean_ink_m/material_2x_cerulean_ink_m",
+    "cost": {
+     "item_id": "31",
+     "count": "600"
+    },
+    "purchase_limits": {
+     "limit_elapsed_timestamp": "18446744011573954816",
+     "purchase_data": [
+      {
+       "granularity": "DAY_PURCHASE_LIMIT_GRANULARITY",
+       "remaining_purchases": 5
+      }
+     ]
+    },
+    "box_back_asset": "store_material_2x_cerulean_ink_m/material_2x_cerulean_ink_m",
+    "item_counts": [
+     {
+      "item_id": "1221031952295618",
+      "count_min": 25,
+      "count_max": 250,
+      "guaranteed": true
+     }
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "highlighted_items": [
+     "1221031952295618"
+    ]
+   },
+   "odds": [
+    [
+     [
+      "1221031952295618",
+      25,
+      0.01877582
+     ],
+     [
+      "1221031952295618",
+      28,
+      41.30679717
+     ],
+     [
+      "1221031952295618",
+      31,
+      28.16372512
+     ],
+     [
+      "1221031952295618",
+      38,
+      18.77581608
+     ],
+     [
+      "1221031952295618",
+      47,
+      6.57153603
+     ],
+     [
+      "1221031952295618",
+      63,
+      2.81637261
+     ],
+     [
+      "1221031952295618",
+      75,
+      1.40818631
+     ],
+     [
+      "1221031952295618",
+      156,
+      0.7510327
+     ],
+     [
+      "1221031952295618",
+      250,
+      0.18775817
+     ]
+    ]
+   ]
   }
  ]
 }

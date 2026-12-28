@@ -3,7 +3,8 @@
 A table lists its rank bands as (best rank, items as the ranking row shows them, left to right). Rows marked `seen` are
 read off players' screenshots of the original boards; the others (`guess`) carry the same columns on down the board.
 What the screenshots share is used for the contests that have none:
-- the club boards of two different damage contests pay the same row at the same rank: every club board uses it;
+- the club boards of two damage contests pay the same row at the same rank, and the Passholder contest's 1st place
+  continues them upwards: every club board uses it;
 - the global damage boards of two contests pay the same Delta and Gamma runes. With no featured character the rest is
   Beta runes (2 per Gamma) and Passholder coins (200 per Gamma) down to rank 5: the bands below keep those ratios;
 - the group boards of two character contests pay the same row at the same rank: every character contest uses it.
@@ -49,7 +50,8 @@ def _table(last: int, columns: tuple[int, ...], rows: dict[int, tuple[int, ...]]
 
 
 CLUB = _table(TOP, (GRAND_ENERGY, CAMPAIGN_ENERGY, CLUB_COINS), {
-    1: (60, 120, 10_000), 2: (55, 110, 9500), 3: (50, 100, 9000),  # guess
+    1: (60, 120, 10_000),  # seen
+    2: (55, 110, 9500), 3: (50, 100, 9000),  # guess
     4: (45, 90, 8500), 11: (40, 80, 8000),  # seen
     26: (35, 70, 7500), 51: (30, 60, 7000)})  # guess
 
@@ -126,11 +128,17 @@ KINGDOM_T8 = (1888778738265051, 688058347776208)
 DOWNTOWN_VILLAIN_T8 = (1470570542306690, 4358575851543797)
 DOWNTOWN_HERO_T8 = (850208742744554, 2315083388706788)
 
+PASSHOLDER_GROUP = _table(GROUP_SIZE, (ALPHA, BETA, GAMMA, PASSHOLDER_COINS), {
+    1: (250, 75, 50, 5000), 2: (150, 50, 20, 4000), 3: (100, 35, 5, 3000), 4: (50, 25, 0, 2000),  # seen
+    11: (40, 20, 0, 1500), 26: (30, 15, 0, 1000), 51: (20, 10, 0, 500)})  # guess
+PASSHOLDER_GLOBAL = _table(EVERYONE, (PASSHOLDER_COINS, GEMS, GOLD), {
+    1: (10_000, 1000, 5_000_000), 2: (7500, 750, 4_000_000), 3: (5000, 500, 3_000_000),  # seen
+    4: (4000, 400, 2_000_000),  # seen
+    11: (3000, 300, 1_000_000), 26: (2000, 200, 500_000), 101: (1000, 100, 250_000)})  # guess
+
 # No screenshot of these boards: ours.
 GOLD_GROUP = _table(GROUP_SIZE, (GOLD,), {1: (500_000,), 2: (400_000,), 3: (300_000,), 4: (200_000,), 11: (150_000,),
                                           26: (100_000,), 51: (50_000,)})
-PASSHOLDER_GROUP = _table(GROUP_SIZE, (PASSHOLDER_COINS,), {1: (1000,), 2: (800,), 3: (600,), 4: (400,), 11: (300,),
-                                                            26: (200,), 51: (100,)})
 GEMS_GLOBAL = _table(TOP, (GEMS,), {1: (1000,), 2: (750,), 3: (500,), 4: (300,), 11: (200,), 51: (100,)})
 CATALYST_COUNTS = {1: 6, 2: 5, 3: 4, 4: 3, 11: 2, 26: 1}  # different catalysts of the contest's tier, one of each
 
@@ -146,7 +154,7 @@ PROFILES: dict[str, tuple[RankTable, RankTable]] = {
     "duel_downtown_villain": (DUEL_GROUP, duel_global(*DOWNTOWN_VILLAIN_T8)),
     "duel_downtown_hero": (DUEL_GROUP, duel_global(*DOWNTOWN_HERO_T8)),
     "gold": (GOLD_GROUP, GEMS_GLOBAL),
-    "passholder": (PASSHOLDER_GROUP, GEMS_GLOBAL),
+    "passholder": (PASSHOLDER_GROUP, PASSHOLDER_GLOBAL),
 }
 
 

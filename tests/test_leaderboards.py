@@ -341,6 +341,13 @@ ORIGINAL_ROWS = {
         87: (15, 35, 60, 75)}),
     ("OCEANIC_DAMAGE", "club"): ((GRAND_ENERGY, CAMPAIGN_ENERGY, CLUB), {  # 8-12: another damage contest's club board
         8: (45, 90, 8500), 10: (45, 90, 8500), 11: (40, 80, 8000), 16: (40, 80, 8000), 24: (40, 80, 8000)}),
+    ("PASSHOLDER", "personal"): ((ALPHA, BETA, GAMMA, COINS), {
+        1: (250, 75, 50, 5000), 2: (150, 50, 20, 4000), 3: (100, 35, 5, 3000), 4: (50, 25, 0, 2000),
+        5: (50, 25, 0, 2000)}),
+    ("PASSHOLDER", "global"): ((COINS, GEMS, GOLD), {
+        1: (10_000, 1000, 5_000_000), 2: (7500, 750, 4_000_000), 3: (5000, 500, 3_000_000), 4: (4000, 400, 2_000_000),
+        5: (4000, 400, 2_000_000)}),
+    ("PASSHOLDER", "club"): ((GRAND_ENERGY, CAMPAIGN_ENERGY, CLUB), {1: (60, 120, 10_000)}),
     ("MALEFICENT_DAMAGE", "personal"): ((GOLD, COINS, GAMMA, BETA, ALPHA), {
         1: (250_000, 3000, 25, 75, 150), 2: (150_000, 2000, 15, 50, 100), 3: (100_000, 1000, 5, 35, 75),
         4: (0, 0, 0, 25, 50), 7: (0, 0, 0, 25, 50)}),
