@@ -1,11 +1,19 @@
-## What's new in 0.16.20
+## What's new in 0.16.21
 
-- The Friend Chest is in the store's chest tab, so Friend Coins have a use: 50 Friend Coins give 20,000 gold and 1 to 3
-  outfit tokens of Shark Maui, Hawaiian Cobra Bubbles or Wedding Day Calhoun, with the original's odds. An outfit
-  takes 100 tokens.
+From players' screenshots of the original game, thank you!
+
+- Summoner Showdown's season has the original's two leaderboards: your contest group (the 67 players closest in power)
+  and the global one, each with its own rewards at the season's end. Global 1st pays 35 Delta Runes, 65 Gamma Runes,
+  4 Maleficent tokens, 5,000,000 gold and the platinum frame. Ranks the screenshots don't show are estimates.
+- Damage leaderboard contests pay Delta and Gamma Runes for global ranks instead of gems; the Oceanic one also gives
+  Maui and Gramma Tala tokens.
+- Every leaderboard contest shows the rewards it pays: ranks 5-10, 12-25 and so on showed the next, smaller tier. The
+  rewards you received were right.
+- Three more bundles in the store's rotating offers: the Speed Stone Bundle, an Ability Runes Pack with Delta Runes and
+  a Fantastic Friday Deal with 500,000 gold. The order of the rotation changes with them.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.20.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.21.
 
 ## Arcane Play: download and play
 
