@@ -53,6 +53,7 @@ class Human:
     joining: set[web.WebSocketResponse] = field(default_factory=set)
     ready: bool = False
     speed: float = 1.0
+    speed_data: str = ""  # the speed as its client told it, "<speed>:<index>"; "": not told yet
     disconnected_at: float | None = None
     forfeited: bool = False
 
@@ -176,6 +177,8 @@ class Battle:
         self._task: asyncio.Task | None = None
         self.on_closed: Callable[[Battle], None] | None = None
         self.ticks = 0
+        self._player_ids = [int(p.player_id) for p in pb.BattleLib_Bootstrap.FromString(bootstrap).players]
+        self._told: dict[int, str] = {}  # player id -> the speed (Human.speed_data) the clients play their turns at
 
     # --- setup ------------------------------------------------------------------------------------------
 
@@ -221,8 +224,8 @@ class Battle:
                 human.speed = max(0.1, min(4.0, float(data[1].replace(",", "."))))  # C# float in any locale
             except ValueError:
                 return
-            # clients key the speed index by player id: everyone gets it, the sender included
-            await self._broadcast_text(control(RC.BATTLE_SPEED, human.player_id, *data[1:]))
+            human.speed_data = ":".join(data[1:])
+            await self._tell_speeds()
         elif code == RC.EMOTE and len(data) == 2:
             await self._broadcast_text(control(RC.EMOTE, human.player_id, data[1]))  # the sender plays it on echo
         elif code == RC.FORFEIT:
@@ -254,6 +257,8 @@ class Battle:
                 return
             await self.engine.begin(self._eid)
             self.state = State.RUNNING
+            for text in self._speeds_told():  # again: a client that connected after one was told missed it
+                await self._broadcast_text(text)
             await self._broadcast_text(control(RC.ALL_CLIENTS_READY))
             await self._tick_loop()
         except EngineError as e:
@@ -286,9 +291,29 @@ class Battle:
             except TimeoutError:
                 pass
 
+    def _playing(self) -> list[Human]:
+        return [h for h in self.humans.values() if h.sockets and not h.forfeited]
+
     def speed(self) -> float:
-        connected = [h.speed for h in self.humans.values() if h.sockets and not h.forfeited]
-        return min(connected) if connected else 1.0
+        return min((h.speed for h in self._playing()), default=1.0)
+
+    async def _tell_speeds(self) -> None:
+        """Tell the clients the speed of every player whose speed changed. A client plays each turn at the speed told
+        for the player whose turn it is (1x or its mode's default for one never told), but the engine runs all of the
+        battle at `speed()`: a player with no client here (the engine plays them, or they left) is told as the slowest
+        human playing. Without it the computer's turns are shown slower than the engine runs them, and the human's next
+        turn appears when much of its time is already gone."""
+        playing = self._playing()
+        pace = min(playing, key=lambda h: h.speed).speed_data if playing else ""
+        here = {h.player_id: h.speed_data for h in playing}
+        for pid in self._player_ids:
+            data = here.get(pid, pace)
+            if data and self._told.get(pid) != data:
+                self._told[pid] = data
+                await self._broadcast_text(control(RC.BATTLE_SPEED, pid, data))
+
+    def _speeds_told(self) -> list[str]:
+        return [control(RC.BATTLE_SPEED, pid, data) for pid, data in self._told.items()]
 
     async def _tick_loop(self) -> None:
         last = self.clock()
@@ -297,6 +322,7 @@ class Battle:
             now = self.clock()
             real_dt, last = max(0.0, now - last), now
             await self._check_abandoned(now)
+            await self._tell_speeds()  # a human left or came back: the pace may have changed
             async with self._frames:
                 buf = await self._tick(real_dt)
             # an AI that decided inside this update (the in-script search plays its tries in the engine) took that
@@ -387,11 +413,13 @@ class Battle:
     # --- sending ----------------------------------------------------------------------------------------
 
     async def _join(self, human: Human, ws: web.WebSocketResponse) -> None:
-        """rc:3 and the engine's catch-up to `ws` alone, then `ws` joins the broadcast set. Under the frame lock: no
+        """The speeds told, rc:3 and the engine's catch-up to `ws` alone, then `ws` joins the broadcast set. Under the frame lock: no
         tick is sent between them, and the next tick is the first one after the catch-up."""
         async with self._frames:
             human.sockets.discard(ws)
             human.joining.add(ws)
+            for text in self._speeds_told():
+                await _safe(ws.send_str(text))
             await _safe(ws.send_str(control(RC.ALL_CLIENTS_READY)))
             buf = self._shown(await self.engine.catch_up(self._eid)) if self._eid is not None else b""
             if buf:

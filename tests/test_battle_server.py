@@ -328,6 +328,65 @@ async def test_speed_scales_battle_time(bserver):
     assert battle_time > 20 * battle_mod.TICK_S * 2  # ~3x real time
 
 
+async def _texts_until_ready(ws) -> list[str]:
+    """The control messages up to and including rc:3 (the battle starts, or a rejoin's catch-up follows)."""
+    texts = []
+    while not texts or texts[-1] != "rc:3":
+        texts.append((await asyncio.wait_for(ws.receive(), 5)).data)
+    return texts
+
+
+async def test_the_engine_played_side_is_shown_at_the_battles_speed(bserver):
+    """The client plays each turn at the speed told for the player whose turn it is (1x for one never told), while the
+    engine runs the whole battle at the humans' speed: untold, the computer's turns played at 1x fell behind the
+    engine, and the human's own turn was shown when most of its time was gone (its basic attack then went off by itself)."""
+    assert (await register(bserver, "sp1", 1)).status == 200
+    bserver.engines[-1].end_after = 30
+    ws = await bserver.ws_connect("/?battle_id=sp1&player_token=tok0")
+    await ws.send_str("rc:5:0:1.5:1")  # before the battle starts: the speed the player last used
+    await ws.send_str("rc:1")
+    before = await _texts_until_ready(ws)
+    assert "rc:5:0:1.5:1" in before and "rc:5:1:1.5:1" in before
+    await ws.send_str("rc:5:0:2:2")
+    texts, _ = await receive_until_end(ws)
+    assert texts == ["rc:5:0:2:2", "rc:5:1:2:2"]
+
+
+async def test_a_client_that_joins_late_is_told_every_speed(bserver):
+    """A speed told before a client connected (the opponent's, at a two-human start; every one, after a reconnect)."""
+    assert (await register(bserver, "sp2", 2)).status == 200
+    engine = bserver.engines[-1]
+    engine.end_after = 500
+    one = await bserver.ws_connect("/?battle_id=sp2&player_token=tok0")
+    await one.send_str("rc:5:0:2:2")
+    assert (await asyncio.wait_for(one.receive(), 5)).data == "rc:5:0:2:2"
+    two = await bserver.ws_connect("/?battle_id=sp2&player_token=tok1")
+    await one.send_str("rc:1")
+    await two.send_str("rc:1")
+    assert "rc:5:0:2:2" in await _texts_until_ready(two)
+    await two.close()
+    again = await bserver.ws_connect("/?battle_id=sp2&player_token=tok1")
+    await again.send_str("rc:1")
+    assert "rc:5:0:2:2" in await _texts_until_ready(again)
+    engine.end_after = 0
+
+
+async def test_a_player_who_left_is_shown_at_the_speed_of_those_still_there(bserver):
+    """The engine runs at the slowest connected human's speed: once the slower one is gone, their turns too."""
+    assert (await register(bserver, "sp3", 2)).status == 200
+    engine = bserver.engines[-1]
+    engine.end_after = 60
+    socks = [await bserver.ws_connect(f"/?battle_id=sp3&player_token=tok{i}") for i in (0, 1)]
+    await socks[0].send_str("rc:5:0:2:2")
+    await socks[1].send_str("rc:5:1:1:0")
+    for ws in socks:
+        await ws.send_str("rc:1")
+    await _texts_until_ready(socks[0])
+    await socks[1].close()
+    texts, _ = await receive_until_end(socks[0])
+    assert "rc:5:1:2:2" in texts
+
+
 def test_helper_protocol_framing():
     """The request framing cas_jit expects (native/cas_jit/src/protocol.h) (little endian: u32 length incl. op byte, op, payload)."""
     from arcane_server.battle_server import engine
