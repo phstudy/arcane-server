@@ -373,14 +373,13 @@ def special_offers_source(game: "Game", lo: int, hi: int) -> Iterator[Grant]:
 
     t = game.settings.toggles
     first, last = so.current_index(lo, t) - t.special_offer_slots, so.current_index(hi, t)
-    offers = so.offers()
     stride = so._stride(t)
     for n in range(max(0, first), last + 1):
         start = so.EPOCH + n * stride
         end = start + t.special_offer_duration_s
         if end <= lo or start >= hi:
             continue
-        o = offers[n % len(offers)]
+        o = so.offer_at(n)
         yield from _pack(game, "special_offers", o.item, start, end, o.limit or 0, (Row("store_items", (o.item.id,)),),
                          "purchase")
 

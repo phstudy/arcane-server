@@ -16,10 +16,13 @@ the store's column (add_group_tab), without which no page can be reached.
 
 Content: content/store/special_offers.json: the server content's offers plus rebuilt ones.
 Schedule (config.Toggles special_offer_duration_s / special_offer_slots): appearance n starts at
-EPOCH + n * duration/slots and lasts `duration`, so `slots` offers are on sale at any time, staggered. Appearance n
-sells offer ORDER[n % len(offers)] (a fixed shuffle): every offer comes once before any repeats. The store item id
-is the offer's own; its purchase limit counts per appearance (shop_state "special_offers": {appearance: bought}),
-so it starts over when the offer comes back. Offers cost their gem price (`cost`), in every profile.
+EPOCH + n * duration/slots and lasts `duration`, so `slots` offers are on sale at any time, staggered. Which offer
+appearance n sells: content/store/offer_rotation.json (Rotation), a written-down order, so that adding an offer moves no
+other one: `order` is the cycle, and each wave puts its offers in front of what would have come next, everything else
+following in the order it had. Every game has its own calendar, so a wave starts where the server first runs with it:
+from the next appearance on (table offer_wave), and what is on sale stays. Every offer comes once before any repeats.
+The store item id is the offer's own; its purchase limit counts per appearance (shop_state "special_offers":
+{appearance: bought}), so it starts over when the offer comes back. Offers cost their gem price (`cost`), in every profile.
 """
 
 from __future__ import annotations
@@ -38,11 +41,13 @@ from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import AFTER_RPC, RpcError, Session
 
 if TYPE_CHECKING:
+    import sqlite3
+
     from arcane_server.game import Game
 
 CONTENT = PROJECT_ROOT / "content" / "store" / "special_offers.json"
+ROTATION = PROJECT_ROOT / "content" / "store" / "offer_rotation.json"
 EPOCH = 1704067200  # 2024-01-01 00:00 UTC: appearance 0 starts here
-ORDER_SEED = "arcane-special-offers"
 NO_LIMIT_TS = 18446744011573954816  # "no cooldown" limit_elapsed_timestamp, as the client expects
 # PurchaseLimit.granularity of the content offers' limits: a value the v29 client has no name for (it knows DAY = 1
 # and LIFETIME = 2) and shows like LIFETIME (remaining / count available). Here: per appearance.
@@ -77,16 +82,99 @@ class Appearance:
 
 @cache
 def offers() -> tuple[Offer, ...]:
-    """All offers in rotation order (a fixed shuffle of the content file)."""
+    """All offers in the rotation, in the content file's order (when each is sold: offer_at)."""
     data = json.loads(CONTENT.read_text(encoding="utf-8"))
-    out = []
-    for o in sorted(data["offers"], key=lambda o: o["key"]):
-        if o["item"].get("name_key") in store_gear.SCHEDULE:
-            continue  # the daily gear bundles are sold in the store by weekday (store_gear.py)
-        item = json_format.ParseDict(o["item"], pb.StoreItem())
-        out.append(Offer(o["key"], item, o.get("purchase_limit")))
-    random.Random(ORDER_SEED).shuffle(out)
-    return tuple(out)
+    return tuple(Offer(o["key"], json_format.ParseDict(o["item"], pb.StoreItem()), o.get("purchase_limit"))
+                 for o in data["offers"]
+                 # the daily gear bundles are sold in the store by weekday (store_gear.py)
+                 if o["item"].get("name_key") not in store_gear.SCHEDULE)
+
+
+@dataclass(frozen=True)
+class Wave:
+    id: str
+    first: tuple[str, ...]  # offer keys: new ones, or ones of the cycle to bring forward
+
+
+@cache
+def rotation_content() -> tuple[tuple[str, ...], tuple[Wave, ...]]:
+    data = json.loads(ROTATION.read_text(encoding="utf-8"))
+    return tuple(data["order"]), tuple(Wave(w["id"], tuple(w["first"])) for w in data["waves"])
+
+
+class Rotation:
+    """Which offer each appearance sells. `starts`: the appearance each wave begins at, one per wave; `slots`: how many
+    appearances are on sale at once."""
+
+    def __init__(self, order: tuple[str, ...], waves: tuple[Wave, ...], starts: tuple[int, ...],
+                 slots: int = 3) -> None:
+        self._parts: list[tuple[int, tuple[str, ...]]] = [(0, order)]  # (origin, cycle): cycle[0] is sold at origin
+        begun = None
+        for wave, start in zip(waves, starts, strict=True):
+            begun = start if begun is None else max(start, begun)  # a calendar set back never reorders the waves
+            origin, cycle = self._parts[-1]
+            coming = [cycle[(begun - origin + i) % len(cycle)] for i in range(len(cycle))]
+            # an offer still on sale does not come a second time: it keeps its place, at the end of the cycle
+            first = [k for k in wave.first if k not in coming[-slots:]]
+            self._parts.append((begun, (*first, *(k for k in coming if k not in first))))
+
+    def key_at(self, n: int) -> str:
+        """The key of the offer appearance `n` sells."""
+        origin, cycle = next((p for p in reversed(self._parts[1:]) if p[0] <= n), self._parts[0])
+        return cycle[(n - origin) % len(cycle)]
+
+
+def _fresh_rotation() -> Rotation:
+    order, waves = rotation_content()
+    return Rotation(order, waves, (0,) * len(waves))
+
+
+_ROTATION: Rotation | None = None  # None: outside a server (tools, unit tests), every wave from appearance 0 on
+
+
+def install(rotation: Rotation | None) -> None:
+    """Make `rotation` the one of this process (the game server installs its persisted one at startup)."""
+    global _ROTATION
+    _ROTATION = rotation
+
+
+def load_rotation(conn: sqlite3.Connection, now: int, t: Toggles) -> Rotation:
+    """This server's rotation: waves it has not run yet start at the next appearance (game time `now`)."""
+    conn.execute("CREATE TABLE IF NOT EXISTS offer_wave (wave TEXT PRIMARY KEY, start INTEGER NOT NULL)")
+    begun = dict(conn.execute("SELECT wave, start FROM offer_wave").fetchall())
+    order, waves = rotation_content()
+    for w in waves:
+        if w.id not in begun:
+            begun[w.id] = current_index(now, t) + 1
+            conn.execute("INSERT INTO offer_wave(wave, start) VALUES (?,?)", (w.id, begun[w.id]))
+    return Rotation(order, waves, tuple(begun[w.id] for w in waves), t.special_offer_slots)
+
+
+def offer_at(n: int) -> Offer:
+    """The offer appearance `n` sells."""
+    global _ROTATION
+    if _ROTATION is None:
+        _ROTATION = _fresh_rotation()
+    return _by_key()[_ROTATION.key_at(n)]
+
+
+@cache
+def _by_key() -> dict[str, Offer]:
+    return {o.key: o for o in offers()}
+
+
+def rotation_problems(order: tuple[str, ...], waves: tuple[Wave, ...], keys: set[str]) -> list[str]:
+    """Startup check of offer_rotation.json: every offer of special_offers.json has a place, and only those."""
+    placed = set(order).union(*(w.first for w in waves))
+    out = [f"{ROTATION.name}: {k} has no place: add it to `first` of a new wave at the end (never to `order` or a "
+           "released wave: that would move every other offer)" for k in sorted(keys - placed)]
+    out += [f"{ROTATION.name}: {k} is not in {CONTENT.name}: put another offer in its place (taking a line out of "
+            "`order` would move every other offer)" for k in sorted(placed - keys)]
+    if len(set(order)) != len(order) or any(len(set(w.first)) != len(w.first) for w in waves):
+        out.append(f"{ROTATION.name}: an offer is listed twice")
+    if len({w.id for w in waves}) != len(waves):
+        out.append(f"{ROTATION.name}: two waves with one id")
+    return out
 
 
 @cache
@@ -109,14 +197,14 @@ def current_index(now: int, t: Toggles) -> int:
 
 def active(now: int, t: Toggles) -> list[Appearance]:
     """The offers on sale at game time `now`, newest first (the client treats the first as the highest priority)."""
-    all_offers, stride, g = offers(), _stride(t), now
+    stride, g = _stride(t), now
     k = current_index(now, t)
     out = []
     for n in range(k, k - t.special_offer_slots, -1):
         start = EPOCH + n * stride
         end = start + t.special_offer_duration_s
         if start <= g < end:
-            out.append(Appearance(n, all_offers[n % len(all_offers)], start, end))
+            out.append(Appearance(n, offer_at(n), start, end))
     return out
 
 
@@ -271,6 +359,7 @@ def content_problems(game: Game) -> list[str]:
     store_ids = {it.id for it in _all_items(base_store(rules_of(game)))}
     if len(_by_id()) != len(all_offers):
         problems.append("duplicate offer ids")
+    problems += rotation_problems(*rotation_content(), {o.key for o in all_offers})
     if len(all_offers) < game.settings.toggles.special_offer_slots:
         problems.append(f"{len(all_offers)} offers for {game.settings.toggles.special_offer_slots} slots")
     for o in all_offers:

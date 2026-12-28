@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from functools import cache
 
 import pytest
@@ -99,6 +100,58 @@ def test_rotation_shows_every_offer_before_repeating():
     assert so.active(so.EPOCH + (k0 + n_offers) * stride, T)[0].offer.key == keys[0]  # then it starts over
 
 
+def _wave(i: str, *keys: str) -> so.Wave:
+    return so.Wave(i, keys)
+
+
+def test_a_wave_comes_next_and_moves_no_other_offer():
+    order = tuple(f"o{i}" for i in range(40))
+    before = so.Rotation(order, (), ())
+    after = so.Rotation(order, (_wave("w1", "new", "o30"),), (95,))
+    assert [after.key_at(n) for n in range(-5, 95)] == [before.key_at(n) for n in range(-5, 95)]  # 94 is on sale
+    assert [after.key_at(95), after.key_at(96)] == ["new", "o30"]
+    rest = [after.key_at(n) for n in range(97, 97 + 39)]
+    assert rest == [k for n in range(95, 95 + 40) if (k := before.key_at(n)) != "o30"]  # the order they had
+    assert after.key_at(95 + 41) == "new"  # and around again: 41 offers
+    # a later release: again only in front
+    later = so.Rotation(order, (_wave("w1", "new", "o30"), _wave("w2", "newer")), (95, 100))
+    assert [later.key_at(n) for n in range(60, 100)] == [after.key_at(n) for n in range(60, 100)]
+    assert [later.key_at(n) for n in range(100, 142)] == ["newer", *(after.key_at(n) for n in range(100, 141))]
+
+
+def test_a_wave_does_not_bring_back_what_is_on_sale():
+    order = tuple(f"o{i}" for i in range(40))
+    r = so.Rotation(order, (_wave("w", "o9", "o7", "o6", "new"),), (10,), slots=3)
+    assert [r.key_at(n) for n in range(7, 13)] == ["o7", "o8", "o9", "o6", "new", "o10"]  # o6 just left
+    assert [r.key_at(10 + 40 - i) for i in (2, 1, 0)] == ["o7", "o8", "o9"]
+
+
+def test_a_server_starts_a_wave_at_its_next_appearance_and_remembers_it(tmp_path):
+    """Every game has its own calendar: a wave begins where the server first runs with it."""
+    conn = sqlite3.connect(tmp_path / "x.sqlite3", isolation_level=None)
+    order, waves = so.rotation_content()
+    k = so.current_index(NOW, T)
+    first = so.load_rotation(conn, NOW, T)
+    old = so.Rotation(order, (), ())
+    assert [first.key_at(n) for n in range(k - 2, k + 1)] == [old.key_at(n) for n in range(k - 2, k + 1)]
+    assert first.key_at(k + 1) == waves[0].first[0]
+    again = so.load_rotation(conn, NOW + 100 * DAY, T)  # a restart much later
+    assert [again.key_at(n) for n in range(k, k + 400)] == [first.key_at(n) for n in range(k, k + 400)]
+
+
+def test_every_offer_has_a_place_in_the_rotation():
+    order, waves = so.rotation_content()
+    keys = {o.key for o in so.offers()}
+    assert so.rotation_problems(order, waves, keys) == []
+    assert "new wave" in so.rotation_problems(order, waves, keys | {"NEW"})[0]
+    assert so.rotation_problems(order, waves, keys - {order[0]})
+
+
+async def test_the_server_runs_the_rotation_it_remembers(client):
+    conn = game_of(client).db.conn
+    assert [w for (w,) in conn.execute("SELECT wave FROM offer_wave")] == [w.id for w in so.rotation_content()[1]]
+
+
 def test_content_is_consistent(client):
     assert so.content_problems(game_of(client)) == []
     sources = {o.key: o for o in so.offers()}
@@ -172,10 +225,8 @@ async def test_dynamic_messages_wait_for_a_successful_response(client, clock):
 
 async def test_official_offer_is_served_as_the_official_server_did(client, clock):
     lumiere = next(o for o in so.offers() if o.key == "STORE_ITEM_BATB_LUMIERE_A_NAME")
-    n = next(i for i, o in enumerate(so.offers()) if o is lumiere)
     stride = T.special_offer_duration_s // T.special_offer_slots
-    k = so.current_index(NOW, T)
-    k += (n - k) % len(so.offers())
+    k = next(n for n in range(so.current_index(NOW, T), 10**6) if so.offer_at(n).key == lumiere.key)
     clock["t"] = so.EPOCH + k * stride + 60
     env = await client.call_raw("store", pb.StoreRequest())
     it = offers_pushed(env)[0].store_items[0]
@@ -213,10 +264,8 @@ def _count(it: pb.StoreItem | dict, item_id: int) -> int | None:
 async def test_29_99_offer_is_served_at_3000_gems(client, clock):
     """Hermes ($29.99 in the original's store) as the client gets it: 3000 gems, the $29.99 tier's contents."""
     hermes = next(o for o in so.offers() if o.key == "STORE_ITEM_HERC_HERMES_NAME")
-    n = next(i for i, o in enumerate(so.offers()) if o is hermes)
     stride = T.special_offer_duration_s // T.special_offer_slots
-    k = so.current_index(NOW, T)
-    k += (n - k) % len(so.offers())
+    k = next(n for n in range(so.current_index(NOW, T), 10**6) if so.offer_at(n).key == hermes.key)
     clock["t"] = so.EPOCH + k * stride + 60
     it = offers_pushed(await client.call_raw("store", pb.StoreRequest()))[0].store_items[0]
     assert it.name_key == hermes.key and (it.cost.item_id, it.cost.count) == (GEMS, 3000)
@@ -281,7 +330,8 @@ async def test_limit_starts_over_when_the_offer_comes_back(client, clock):
         store_item_id=a.offer.item.id))).response_code == pb.BAD_REQUEST
     # one full cycle later the same offer is on sale again, as a new appearance: limit reset
     stride = T.special_offer_duration_s // T.special_offer_slots
-    clock["t"] += len(so.offers()) * stride
+    back = next(n for n in range(a.n + 1, 10**6) if so.offer_at(n) is a.offer)
+    clock["t"] += (back - a.n) * stride
     env = await client.call_raw("store", pb.StoreRequest())
     pushed = offers_pushed(env)[0]
     again = next(x for x in pushed.store_items if x.id == a.offer.item.id)

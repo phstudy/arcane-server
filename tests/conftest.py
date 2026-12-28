@@ -292,12 +292,16 @@ def _fixed_start_time():
 
 @pytest.fixture(autouse=True)
 def _identity_game_clock():
-    """Each test starts and ends with game time = real time (create_app installs the server's persisted clock)."""
+    """Each test starts and ends with game time = real time (create_app installs the server's persisted clock)
+    and the special offers of a new server."""
     from arcane_server import clock
+    from arcane_server.handlers import special_offers
 
     clock.install(clock.IDENTITY)
+    special_offers.install(None)
     yield
     clock.install(clock.IDENTITY)
+    special_offers.install(None)
 
 
 @pytest.fixture(autouse=True)

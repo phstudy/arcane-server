@@ -302,6 +302,7 @@ TABLES: dict[str, Converter | None] = {
     "tutorial_state": None,  # no times
     "daily_login_month": None,  # the player's game-calendar month (a "YYYY-MM" string, game time already)
     "map_chest_repair": None,  # account ids only
+    "offer_wave": None,  # an appearance number of the special offers (they ran on game time from the start)
     "lta_state": None,  # keyed by round index
     "passport_state": None,  # keyed by run number
     "lc_score": None,  # keyed by the contest's start: game time already (leaderboards ran on game time)

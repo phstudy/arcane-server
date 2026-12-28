@@ -21,7 +21,7 @@ from arcane_server.config import Settings, settings_problems
 from arcane_server.content import Content, ContentError
 from arcane_server.db import Database
 from arcane_server.game import Game
-from arcane_server.handlers import friends, leaderboards, pvp, raids
+from arcane_server.handlers import friends, leaderboards, pvp, raids, special_offers
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.public_url import client_host, public_base_url
 from arcane_server.rpc import Session, dispatch, registry_problems
@@ -440,6 +440,7 @@ def create_app(settings: Settings, phases: startup.Phases | None = None) -> web.
         clock.install(clock.load_clock(db.conn, settings.toggles.game_speed, settings.game_epoch))
     if time_basis.migrate(db.conn):  # a database from before game state was kept in game time: converted once
         phases.done("stored times converted to game time")
+    special_offers.install(special_offers.load_rotation(db.conn, clock.now(), settings.toggles))
     game = Game(db, content, settings.seed_player, settings)
     pop = population.install_for(db, game.gamedata, settings.population_seed,
                                  include_free_agents=population.wants_free_agents(settings.toggles))  # before the club tables are used

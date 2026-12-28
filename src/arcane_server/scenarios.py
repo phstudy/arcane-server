@@ -560,7 +560,7 @@ def _special_offer_sold_out(game: Game, public_id: str, p: dict[str, Any]) -> st
     if a is None:
         stride = toggles.special_offer_duration_s // toggles.special_offer_slots
         n = next(n for n in range(so.current_index(now, toggles) + 1, 10**7)
-                 if so.offers()[n % len(so.offers())].key == p["offer"])
+                 if so.offer_at(n).key == p["offer"])
         raise ScenarioError(f"{p['offer']} is not on sale now; its next run starts at game time "
                             f"{so.EPOCH + n * stride} (a dev server started with ARCANE_GAME_EPOCH there has it)")
     state = _load_state(game, public_id)
