@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
+from client_model import ranking_row_rewards
 
 from arcane_server.app import GAME
 from arcane_server.handlers import leaderboards as lc
@@ -281,6 +284,22 @@ async def test_rank_reward_bands(client):
     assert lc.rank_reward(g, k, "global", 100) and not lc.rank_reward(g, k, "global", 101)
     assert lc.rank_reward(g, k, "personal", 300)  # every contest group participant with points
     assert not lc.rank_reward(g, k, "personal", 0)
+
+
+def test_every_board_shows_what_it_pays(client):
+    g = game(client)
+    run = run_of("ENERGY")
+    for kind in lc.KINDS:
+        d = lc.definition(g, dataclasses.replace(run, kind=kind))
+        boards = {"personal": (d.personal_rewards[0], lc.GROUP_SIZE)}
+        if "global" in kind.boards:
+            boards["global"] = (d.global_rewards, lc.BOARD_SIZE)
+        if "club" in kind.boards:
+            boards["club"] = (d.club_global_rewards, lc.BOARD_SIZE)
+        for board, (sent, last) in boards.items():
+            for rank in range(1, last + 1):
+                assert ranking_row_rewards(sent, rank) == lc.rank_reward(g, kind, board, rank), (kind.key, board, rank)
+            assert not ranking_row_rewards(sent, last + 1)
 
 
 async def test_oceanic_damage_global_rewards_match_the_original_leaderboard(client):

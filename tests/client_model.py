@@ -221,3 +221,15 @@ def home_opens_daily_login(p: pb.Player, now: int) -> bool:
     """On every return to HOME the client opens the daily login popup (the monthly calendar plus a tab per
     limited-time calendar) when either of the two above holds."""
     return should_show_daily_login(p) or claimable_daily_reward(p, now) is not None
+
+
+def ranking_row_rewards(board: pb.LeaderboardChallengeRankedRewards, rank: int) -> list[tuple[int, int]]:
+    """The rewards a contest's ranking row shows, left to right: a band's
+    min_rank is its last rank, the band starts one after the band before it. The items are drawn from the last one to
+    the first (seen on the emulator next to the original's screenshots)."""
+    first = board.rewards[0].min_rank if board.rewards else 0
+    for band in board.rewards:
+        if first <= rank <= band.min_rank:
+            return [(i.item_id, i.count) for i in reversed(band.rewards)]
+        first = band.min_rank + 1
+    return []

@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime
 
 import pytest
+from client_model import ranking_row_rewards
 from conftest import GameClient, assert_result_pending, battle_server_reports, report_token, until_held
 
 from arcane_server.app import GAME
@@ -299,6 +300,18 @@ async def test_season_rank_rewards_by_inbox(client, monkeypatch):
         want["LTA_INBOX_GLOBAL_GENERIC_SUBJECT"] = (list(ss._band(ss.SEASON_GLOBAL_REWARDS, global_rank)),
                                                     [str(global_rank)])
     assert paid == want
+
+
+def test_every_board_shows_what_it_pays(client):
+    game = client.http.app[GAME]
+    r = ss.rounds_at(game.settings.toggles, ss.round_at(game.settings.toggles, 40).start + 60)[0]
+    season = ss.season_lc(game, r)
+    for sent, bands, last in ((ss.round_lc(game, r).personal_rewards[0], ss.ROUND_RANK_REWARDS, ss.GROUP_SIZE),
+                              (season.personal_rewards[0], ss.SEASON_GROUP_REWARDS, ss.GROUP_SIZE),
+                              (season.global_rewards, ss.SEASON_GLOBAL_REWARDS, ss.GLOBAL_REWARDED)):
+        for rank in range(1, last + 1):
+            assert ranking_row_rewards(sent, rank) == list(ss._band(bands, rank)), rank
+        assert not ranking_row_rewards(sent, last + 1)
 
 
 def test_season_rank_rewards_match_the_original_leaderboards():

@@ -57,6 +57,7 @@ from arcane_server.handlers.campaign import Delta, grant_rewards
 from arcane_server.handlers.inbox_store import gems_for_currency
 from arcane_server.inventory import consume_item, item_count
 from arcane_server.proto import serverproto_pb2 as pb
+from arcane_server.rank_bands import ranked_rewards
 from arcane_server.rpc import RpcError, Session, rpc
 from arcane_server.unit_stats import MAX_RARITY, rules_for
 
@@ -255,7 +256,7 @@ SEASON_MILESTONES = (
     (300_000, ((GAMMA_RUNE, 5), (GEMS, 200))),
     (500_000, ((DELTA_RUNE, 2), (GEMS, 300))),
 )
-# (best rank of the band, rewards); bands as LeaderboardChallengeRewardBand.min_rank.
+# (best rank of the band, rewards as a row shows them, left to right): rank_bands.py.
 ROUND_RANK_REWARDS = (
     (1, ((GAMMA_RUNE, 10), (GEMS, 300))), (2, ((GAMMA_RUNE, 8), (GEMS, 250))), (3, ((GAMMA_RUNE, 6), (GEMS, 200))),
     (4, ((GAMMA_RUNE, 4), (GEMS, 150))), (11, ((GAMMA_RUNE, 3), (GEMS, 100))), (26, ((GAMMA_RUNE, 2), (GEMS, 50))),
@@ -542,13 +543,6 @@ def _color(r: int, g: int, b: int) -> pb.Color:
     return pb.Color(r=r, g=g, b=b, a=1.0)
 
 
-def _band_proto(bands) -> pb.LeaderboardChallengeRankedRewards:
-    out = pb.LeaderboardChallengeRankedRewards()
-    for best, items in bands:
-        out.rewards.add(min_rank=best, rewards=[pb.ItemCount(item_id=i, count=c, guaranteed=True) for i, c in items])
-    return out
-
-
 def _milestone_table(table_id: int, point_item: int, milestones, name: str, desc: str, expires: int) -> pb.EventMilestoneRewardTable:
     t = pb.EventMilestoneRewardTable(id=table_id, milestone_point_item_id=point_item, name=name, description=desc,
                                      expiration_timestamp=expires)
@@ -625,7 +619,7 @@ def round_lc(game: Game, r: Round) -> pb.LeaderboardChallengeDefinition:
         is_activated=True, hidden_start_time=r.end, event_visual_asset=EVENT_VISUAL.format(n=r.number + 1),
         short_info_key="LCA_LTA_SHORT_INFO", milestone_point_item_id=item, limited_time_arena_definition=r.definition_id,
         preview_start_time=r.start - PREVIEW_S)
-    d.personal_rewards.append(_band_proto(ROUND_RANK_REWARDS))
+    d.personal_rewards.append(ranked_rewards(ROUND_RANK_REWARDS, GROUP_SIZE))
     d.milestone_rewards.CopyFrom(round_table(gd, r))
     return d
 
@@ -643,8 +637,8 @@ def season_lc(game: Game, r: Round) -> pb.LeaderboardChallengeDefinition:
         detailed_description_key=s.detailed_desc_key, detailed_description_title_key="LCA_LTA_DETAILED_TITLE",
         is_activated=True, hidden_start_time=end, event_visual_asset=SEASON_VISUAL,
         short_info_key="LCA_LTA_SEASON_SHORT_INFO", milestone_point_item_id=item, preview_start_time=start - PREVIEW_S)
-    d.personal_rewards.append(_band_proto(SEASON_GROUP_REWARDS))
-    d.global_rewards.CopyFrom(_band_proto(SEASON_GLOBAL_REWARDS))
+    d.personal_rewards.append(ranked_rewards(SEASON_GROUP_REWARDS, GROUP_SIZE))
+    d.global_rewards.CopyFrom(ranked_rewards(SEASON_GLOBAL_REWARDS, GLOBAL_REWARDED))
     d.milestone_rewards.CopyFrom(season_table(game, r))
     return d
 

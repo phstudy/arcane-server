@@ -88,6 +88,7 @@ from arcane_server import clock
 from arcane_server.gamedata import Gamedata
 from arcane_server.inventory import item_count
 from arcane_server.proto import serverproto_pb2 as pb
+from arcane_server.rank_bands import ranked_rewards
 from arcane_server.rpc import RpcError, Session, rpc
 
 if TYPE_CHECKING:
@@ -398,7 +399,7 @@ ROTATION: tuple[str, ...] = (
 # (contest, month, day), START_OFFSET on that day, DURATION long.
 DATED: tuple[tuple[str, int, int], ...] = (("TECH_DAMAGE", 4, 20), ("CRUELLA_DAMAGE", 6, 26), ("MALEFICENT_DAMAGE", 7, 9))
 
-# Rank bands (min_rank). Invented: no definition is known.
+# Rank bands (best rank of each). Invented: no definition is known.
 GROUP_BANDS = (1, 2, 3, 4, 11, 26, 51)
 BOARD_BANDS = (1, 2, 3, 4, 11, 51)
 # A known contest milestone table (the Rescue Rangers contest, 2021-03, measured on the device): points needed, rewards
@@ -611,12 +612,8 @@ def milestone_table(game: Game, kind: Kind, run: Run) -> pb.EventMilestoneReward
 
 def _ranked(game: Game, kind: Kind, board: str) -> pb.LeaderboardChallengeRankedRewards:
     bands = GROUP_BANDS if board == "personal" else BOARD_BANDS
-    out = pb.LeaderboardChallengeRankedRewards(id=_hash_id(f"lcr:{kind.key}:{board}"))
-    for i, min_rank in enumerate(bands):
-        b = out.rewards.add(min_rank=min_rank)
-        for item, count in _reward_items(game, kind, board, i):
-            b.rewards.add(item_id=item, count=count, guaranteed=True)  # else the client tags it CHANCE
-    return out
+    return ranked_rewards([(best, _reward_items(game, kind, board, i)) for i, best in enumerate(bands)],
+                          GROUP_SIZE if board == "personal" else BOARD_SIZE, _hash_id(f"lcr:{kind.key}:{board}"))
 
 
 def rank_reward(game: Game, kind: Kind, board: str, rank: int) -> list[tuple[int, int]]:
