@@ -1,17 +1,20 @@
-## What's new in 0.16.22
+## What's new in 0.16.23
 
-From players' screenshots and event charts, thank you!
+From players' screenshots and charts, thank you!
 
-- The Edna Mode Legendary Bundle joins the store's rotating offers: 80 Edna Mode tokens, 500,000 gold, 50 Alpha, 25 Beta
-  and 10 Gamma Runes and 25,000 upgrade potions for 7,000 gems.
-- New bundles no longer reshuffle the rotating offers. What is on sale stays, the new ones come next, and all others keep
-  their order. First in line after this update: Edna Mode, then the Fantastic Friday Deal with 500,000 gold, the
-  Ability Runes Pack with Delta Runes and the Speed Stone Bundle, a new one every 32 hours of game time.
-- Peter Pan event: the first clear of Smee stages I and II gives 2 Peter's Shadow tokens instead of 1.
-- Pirates of the Caribbean event: the first clear of The Cursed Crew stage V gives 10 Will Turner tokens instead of 15.
+- Club Expedition: the club milestones give the original's rewards, 15 of them on tiers 8 and 9 and 12 on the others (8
+  before). All of tier 9's: 850,000 gold, 30 Gamma and 25 Delta Runes, 100 Ultimate Chest Tokens, 10 Kida tokens, and
+  Grand, Club and Passholder Coins. Clearing the whole board still earns every one. Tiers 1-5 and the points needed from
+  the fourth milestone on are our estimate.
+- Leaderboard contests: the rank rewards follow the original boards. 1st in a character contest's group gets 25 tokens
+  of the character, 50 Gamma and 150 Beta Runes and 3,000 Passholder Coins. Club boards give Grand Energy, Campaign
+  Energy and Club Coins instead of gems. Ranks we have no screenshot of are our estimate.
+- Character contests (Bruno, Pepa, Tiana, Miguel and the others) have their global board: 500 gems, 5,000,000 gold and
+  330 tokens of the character for 1st. The global boards of damage and character contests also pay ranks below 100.
+- Maleficent's contest has no club board, as in the original.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.22.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.23.
 
 ## Arcane Play: download and play
 
