@@ -151,7 +151,7 @@ def test_restrictions_are_the_guide_panels_gamedata_rows(game, cat):
 def test_rewards_and_token_pools_follow_the_guides(cat):
     smee, wendy, peter = (cat.events[c] for c in (SMEE_STAGE, WENDY_STAGE, PETER_PAN_STAGE))
     assert first_clear(smee, SMEE_TOKEN) == [1, 2, 3, 4, 5, 5, 5, 5]
-    assert first_clear(smee, SHADOW_TOKEN) == [1, 1, 2, 2, 2, 2, 2, 2]
+    assert first_clear(smee, SHADOW_TOKEN) == [2] * 8
     assert first_clear(wendy, WENDY_TOKEN) == [1, 2, 3, 4, 5, 5, 5] and first_clear(wendy, SHADOW_TOKEN) == [3] * 7
     assert first_clear(peter, PP_TOKEN) == [1, 2, 3, 4, 5, 5, 5] and first_clear(peter, TROPHY) == [0] * 6 + [1]
     assert per_win(smee, GOLD) == [2500, 5000, 7500, 10000, 15000, 20000, 25000, 30000]
@@ -192,7 +192,7 @@ async def test_smee_first_clear_per_win_and_three_attempts(client, game, live):
     await client.call("get_scheduled_events", pb.GetScheduledEventsRequest(), pb.GetScheduledEventsResponse)
     units = squad(game, player, [HOOK])
     first = gained(await play(client, SMEE_STAGE, 0, units))
-    assert first[SMEE_TOKEN] == 1 + 1 and first[SHADOW_TOKEN] == 1 and first[GOLD] == 2500
+    assert first[SMEE_TOKEN] == 1 + 1 and first[SHADOW_TOKEN] == 2 and first[GOLD] == 2500
     again = gained(await play(client, SMEE_STAGE, 0, units))
     assert again[SMEE_TOKEN] == 1 and SHADOW_TOKEN not in again and again[GOLD] == 2500
     await play(client, SMEE_STAGE, 0, units)

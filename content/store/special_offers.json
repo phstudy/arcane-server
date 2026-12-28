@@ -41479,6 +41479,82 @@
     "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE",
     "is_special_offer": true
    }
+  },
+  {
+   "key": "STORE_ITEM_EDNA_LEGENDARY_NAME",
+   "purchase_limit": 1,
+   "item": {
+    "id": "9500000000000033",
+    "name_key": "STORE_ITEM_EDNA_LEGENDARY_NAME",
+    "sticker_key": "SPECIAL_OFFER_LIMITED_TIME",
+    "main_image": "store_special_offer_edna_mode/special_offer_edna_mode",
+    "cost": {
+     "item_id": "31",
+     "count": "7000"
+    },
+    "subtitle_key": "STORE_ITEM_EDNA_LEGENDARY_DESC",
+    "box_back_asset": "store_char_2x_edna_mode/char_2x_edna_mode",
+    "item_counts": [
+     {
+      "item_id": "2440889240571390",
+      "count_min": 80,
+      "count_max": 80,
+      "guaranteed": true
+     },
+     {
+      "item_id": "13",
+      "count_min": 500000,
+      "count_max": 500000,
+      "guaranteed": true
+     },
+     {
+      "item_id": "6221535176831871",
+      "count_min": 10,
+      "count_max": 10,
+      "guaranteed": true
+     },
+     {
+      "item_id": "3883066061505188",
+      "count_min": 25,
+      "count_max": 25,
+      "guaranteed": true
+     },
+     {
+      "item_id": "133",
+      "count_min": 50,
+      "count_max": 50,
+      "guaranteed": true
+     },
+     {
+      "item_id": "26",
+      "count_min": 25000,
+      "count_max": 25000,
+      "guaranteed": true
+     }
+    ],
+    "special_offer_icon": "icons_store/special_offers_icon",
+    "special_offer_vgp_placement_triggers": [
+     "home_screen"
+    ],
+    "highlighted_items": [
+     "2440889240571390",
+     "13",
+     "6221535176831871",
+     "3883066061505188",
+     "133",
+     "26"
+    ],
+    "frame_color": {
+     "r": 112,
+     "g": 95,
+     "b": 152,
+     "a": 1.0
+    },
+    "main_image_special_offer_override": "store_special_offer_edna_mode/special_offer_edna_mode",
+    "special_offer_popup_frequency_s": 129600,
+    "popup_item_size": "SPECIAL_OFFER_STORE_ITEM_SIZE",
+    "is_special_offer": true
+   }
   }
  ]
 }

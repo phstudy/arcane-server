@@ -199,6 +199,9 @@ def test_rewards(cat):
             assert PIRATE_GOLD in {r.item_id for r in ranges(t, pb.NONE_aa8b) if r.guaranteed}
             assert [r.count_min for r in ranges(t, pb.NONE_aa8b) if r.item_id == GOLD] == [10000]
         assert sum(goals) == total, cid  # the tokens available in the event
+    crew = [next(r.count_min for r in ranges(t, pb.FIRST_TIME_REWARD) if r.item_id == WILL_T)
+            for t in cat.events[CURSED_CREW].tiers]
+    assert crew == [5, 5, 10, 10, 10, 10, 10, 15]  # players' event chart
     # panels: Seafarer's Treasure IV 7 tokens / 100 gems / 90,000 gold first, 1 Pirate's Gold a win
     iv = cat.events[SEAFARER].tiers[3]
     first = {r.item_id: r.count_min for r in ranges(iv, pb.FIRST_TIME_REWARD)}
