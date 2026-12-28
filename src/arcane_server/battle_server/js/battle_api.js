@@ -12,6 +12,7 @@
 //     (Vo.S4: none spawns, two kill through Z5). The end's sweep (v4) drops it (dv = undefined).
 //   P.v4(winner): the end's sweep: every unit of the teams that did not win marked gone (E7), before
 //     Extern_BattleEnded_V2
+//   P.Jv(): the unit whose turn it is, until its turn ends (undefined: none, the next turn may begin)
 //   P.Wl(unit, spot, ...): spawn a unit onto the field: its slot id, or 0 when refused (the team cap, the spot taken)
 //   P.Ct(template, spot, ...): spawn from a template (through Wl) at its type's kind: waves (Vt), revives (Ll),
 //     abilities' summons (their Zt template)
@@ -31,6 +32,7 @@ var __B = {
 
   // the field
   fieldUnits: function (P) { var out = [], i; for (i = 0; i < P.Y4.length; i++) if (P.Y4[i]) out.push(P.Y4[i]); return out; },
+  actingUnit: function (P) { return P.Jv(); },  // whose turn it is (undefined between turns)
   // a unit
   template: function (u) { return u.zt; },
   unitKind: function (u) { return u.bx; },

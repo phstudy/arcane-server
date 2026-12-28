@@ -122,11 +122,17 @@ PEEK_PROBE = (
     'return out}})()'
 )
 
+# appended to a level's script: "PROBED" whenever the search starts on an update (it reads the clock before it copies
+# the battle; nothing else in the script reads it)
+SEARCH_START_PROBE = ';(function(){var now=Date.now,G=Function("return this")();' \
+                     'Date.now=function(){G.Extern_DebugPrint("PROBED");return now()}})()'
+
 
 async def _play(aiohttp_client, monkeypatch, bs: pb.BattleLib_Bootstrap, level: str, battle_id: str,
-                probe: str = "") -> dict:
+                probe: str = "", auto: bool = True, stop=None) -> dict:
     """`bs` through the battle server at `level` with the original engine (the level scripts as the battle server builds
-    them, `probe` appended), the human (team 0's player) on auto, to its end, on virtual time."""
+    them, `probe` appended), the human (team 0's player) on auto (or, with `auto` False, never acting), to its end or
+    until `stop`(an update's results), on virtual time."""
     monkeypatch.setattr(battle_mod, "END_LINGER_S", 0.2)
     s = load_settings()
     gd = _gamedata()
@@ -157,7 +163,8 @@ async def _play(aiohttp_client, monkeypatch, bs: pb.BattleLib_Bootstrap, level: 
     await ws.send_str("rc:1")
     while (await asyncio.wait_for(ws.receive(), 120)).data != "rc:3":
         pass
-    await ws.send_bytes(PM(auto_battle=PM.AutoBattle(enabled=True)).SerializeToString())
+    if auto:
+        await ws.send_bytes(PM(auto_battle=PM.AutoBattle(enabled=True)).SerializeToString())
     await ws.send_str("rc:5:0:4:1")  # 4x speed
     logs: list[str] = []
     casts: list[tuple] = []
@@ -179,6 +186,8 @@ async def _play(aiohttp_client, monkeypatch, bs: pb.BattleLib_Bootstrap, level: 
                             encounter_index=e)).SerializeToString())
             if any(r.HasField("battle_ended") for r in results):
                 break
+            if stop and stop(results):
+                return {"reports": reports, "logs": logs, "refused": refused, "casts": casts}
         elif msg.type != WSMsgType.TEXT:
             raise AssertionError(f"socket closed early: {msg}")
     for _ in range(100):  # reported, and closed: its engine process ended before the test's loop does
@@ -208,6 +217,36 @@ async def test_a_pvp_defender_searches_inside_the_engine_and_replays_the_same(ai
     assert two["casts"] == one["casts"]
     assert two["reports"][0].winning_team_id == one["reports"][0].winning_team_id
     assert _searches(two["logs"]) == searched
+
+
+async def test_nothing_is_searched_while_a_human_is_choosing(aiohttp_client, monkeypatch, server):
+    """While a human's unit has the turn there is no AI decision to search: copying and trying the battle on every one
+    of those updates kept the engine busy all through the turn (a quarter of a second each on a phone)."""
+    bs = pvp_battle(_gamedata())
+    bs.players[0].enable_auto = False
+    seen = {"turn": None, "idled": False, "probed": 0}
+
+    def stop(results) -> bool:
+        """The human's first turn is over (or something was searched in it)."""
+        for r in results:
+            if r.HasField("unit_turn_started"):
+                if seen["turn"] not in (None, r.unit_turn_started.unit_id):  # the same unit: its time was extended
+                    return True
+                if r.unit_turn_started.player_id == 0:
+                    seen["turn"] = r.unit_turn_started.unit_id
+                continue  # the update that began the turn may have searched: the turn might have been the engine's
+            if seen["turn"] is not None:
+                if r.HasField("player_turn_idled"):
+                    seen["idled"] = True
+                    return True
+                seen["probed"] += list(r.debug_logs).count("PROBED")
+        return seen["probed"] > 0
+
+    played = await _play(aiohttp_client, monkeypatch, bs, "mid", "pvp-wait", probe=SEARCH_START_PROBE, auto=False,
+                         stop=stop)
+    assert "PROBED" in played["logs"], "the search never started: the probe sees nothing"
+    assert not seen["probed"]
+    assert seen["idled"], "the human's turn did not run out: too little of it was watched"
 
 
 async def test_a_pve_enemy_searches_with_a_team_health_it_trusts(aiohttp_client, monkeypatch, server):

@@ -216,7 +216,8 @@
       var ended = G["__ENDED__"];
       G["__ENDED__"] = function (e) { G.Extern_DebugPrint("ENDWIN " + (e && e.ci)); return ended.apply(this, arguments); };
     }
-    if (!b || S.mode !== null) return orig.apply(self, args);
+    // a unit has the turn already (a human choosing: this is called on every update): no turn begins, so no AI decides
+    if (!b || S.mode !== null || __B.actingUnit(P)) return orig.apply(self, args);
     var t0 = Date.now();
     trim();
     var recs = snapshot([P]);
