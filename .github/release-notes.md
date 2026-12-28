@@ -1,20 +1,19 @@
-## What's new in 0.16.23
+## What's new in 0.16.24
 
-From players' screenshots and charts, thank you!
+From players' screenshots, thank you!
 
-- Club Expedition: the club milestones give the original's rewards, 15 of them on tiers 8 and 9 and 12 on the others (8
-  before). All of tier 9's: 850,000 gold, 30 Gamma and 25 Delta Runes, 100 Ultimate Chest Tokens, 10 Kida tokens, and
-  Grand, Club and Passholder Coins. Clearing the whole board still earns every one. Tiers 1-5 and the points needed from
-  the fourth milestone on are our estimate.
-- Leaderboard contests: the rank rewards follow the original boards. 1st in a character contest's group gets 25 tokens
-  of the character, 50 Gamma and 150 Beta Runes and 3,000 Passholder Coins. Club boards give Grand Energy, Campaign
-  Energy and Club Coins instead of gems. Ranks we have no screenshot of are our estimate.
-- Character contests (Bruno, Pepa, Tiana, Miguel and the others) have their global board: 500 gems, 5,000,000 gold and
-  330 tokens of the character for 1st. The global boards of damage and character contests also pay ranks below 100.
-- Maleficent's contest has no club board, as in the original.
+- Passholder leaderboard contest: the rank rewards follow the original boards, and it has its global and club boards.
+  1st in the contest group gets 5,000 Passholder Coins, 50 Gamma, 75 Beta and 250 Alpha Runes; 1st on the global board
+  1,000 gems, 5,000,000 gold and 10,000 Passholder Coins. Ranks we have no screenshot of are our estimate.
+- Store: the Pumbaa Pack is back, 1,000 gems for 5-330 Pumbaa tokens. How often each amount drops is our estimate, here
+  and in the pigment packs.
+- Store: the Vermillion Pigment Pack (400 gems for 50-500) and the Cerulean Pigment Pack (600 gems for 25-250) are
+  back, each up to 5 times a day.
+- Special offers: the Pumbaa Bundle is 3,000 gems with 50 Pumbaa tokens (5,000 gems with 80 before), and the Pumbaa
+  Energy Bundle has 1,500 of each energy (1,600 before).
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.23.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.24.
 
 ## Arcane Play: download and play
 
