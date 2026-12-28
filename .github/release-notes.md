@@ -1,19 +1,17 @@
-## What's new in 0.16.21
+## What's new in 0.16.22
 
-From players' screenshots of the original game, thank you!
+From players' screenshots and event charts, thank you!
 
-- Summoner Showdown's season has the original's two leaderboards: your contest group (the 67 players closest in power)
-  and the global one, each with its own rewards at the season's end. Global 1st pays 35 Delta Runes, 65 Gamma Runes,
-  4 Maleficent tokens, 5,000,000 gold and the platinum frame. Ranks the screenshots don't show are estimates.
-- Damage leaderboard contests pay Delta and Gamma Runes for global ranks instead of gems; the Oceanic one also gives
-  Maui and Gramma Tala tokens.
-- Every leaderboard contest shows the rewards it pays: ranks 5-10, 12-25 and so on showed the next, smaller tier. The
-  rewards you received were right.
-- Three more bundles in the store's rotating offers: the Speed Stone Bundle, an Ability Runes Pack with Delta Runes and
-  a Fantastic Friday Deal with 500,000 gold. The order of the rotation changes with them.
+- The Edna Mode Legendary Bundle joins the store's rotating offers: 80 Edna Mode tokens, 500,000 gold, 50 Alpha, 25 Beta
+  and 10 Gamma Runes and 25,000 upgrade potions for 7,000 gems.
+- New bundles no longer reshuffle the rotating offers. What is on sale stays, the new ones come next, and all others keep
+  their order. First in line after this update: Edna Mode, then the Fantastic Friday Deal with 500,000 gold, the
+  Ability Runes Pack with Delta Runes and the Speed Stone Bundle, a new one every 32 hours of game time.
+- Peter Pan event: the first clear of Smee stages I and II gives 2 Peter's Shadow tokens instead of 1.
+- Pirates of the Caribbean event: the first clear of The Cursed Crew stage V gives 10 Will Turner tokens instead of 15.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.21.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.22.
 
 ## Arcane Play: download and play
 
