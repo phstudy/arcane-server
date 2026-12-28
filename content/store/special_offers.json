@@ -34257,15 +34257,15 @@
     "main_image": "store_special_offer_pumba/special_offer_pumba",
     "cost": {
      "item_id": "31",
-     "count": "5000"
+     "count": "3000"
     },
     "subtitle_key": "STORE_ITEM_PUMBAA_BUNDLE_SUBTITLE",
     "box_back_asset": "store_char_2x_pumba/char_2x_pumba",
     "item_counts": [
      {
       "item_id": "262076253003567",
-      "count_min": 80,
-      "count_max": 80,
+      "count_min": 50,
+      "count_max": 50,
       "guaranteed": true
      },
      {
@@ -34432,14 +34432,14 @@
      },
      {
       "item_id": "5910100625777133",
-      "count_min": 1600,
-      "count_max": 1600,
+      "count_min": 1500,
+      "count_max": 1500,
       "guaranteed": true
      },
      {
       "item_id": "2694745420183802",
-      "count_min": 1600,
-      "count_max": 1600,
+      "count_min": 1500,
+      "count_max": 1500,
       "guaranteed": true
      }
     ],

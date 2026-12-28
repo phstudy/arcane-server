@@ -369,3 +369,14 @@ def test_offers_rebuilt_from_player_screenshots():
         o = by_key[key]
         assert (o.item.cost.count, o.limit) == (price, limit), key
         assert {c.item_id: c.count_min for c in o.item.item_counts} == items, key
+
+
+def test_pumbaa_offers_give_what_the_originals_store_cards_show():
+    """2024-04 player screenshot: 50 tokens at $29.99 (3000 gems), and 1,500 of each energy at $19.99 (2000 gems)."""
+    pumbaa, gems, gold, potions = 262076253003567, 31, 13, 26
+    grand_energy, campaign_energy = 5910100625777133, 2694745420183802
+    by_key = {o.key: o.item for o in so.offers()}
+    bundle, energy = by_key["STORE_ITEM_PUMBAA_BUNDLE_NAME"], by_key["STORE_ITEM_PUMBAA_BUNDLE_ENERGY_NAME"]
+    assert (bundle.cost.item_id, bundle.cost.count, energy.cost.item_id, energy.cost.count) == (gems, 3000, gems, 2000)
+    assert [_count(bundle, i) for i in (pumbaa, gold, potions)] == [50, 200_000, 20_000]
+    assert [_count(energy, i) for i in (pumbaa, grand_energy, campaign_energy)] == [10, 1500, 1500]
