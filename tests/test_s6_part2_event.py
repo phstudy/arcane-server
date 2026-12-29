@@ -19,7 +19,8 @@ from arcane_server.proto import serverproto_pb2 as pb
 GROUP, SCUFFLE, PRESTIGE = 5612093870412200, 5612093870412201, 5612093870412202
 FROZEN_PRESTIGE = 2120263135446269
 PETE = 2985813494016716  # script class dnt (the class the mutators look for), on playable Pete's kit
-IMP, GUARD = 3460959051686191, 3267254572192500
+IMP, ROBOT_DOG = 3460959051686191, 8348586603157706
+GHOST, WEASEL = 6001881699133543, 8478790837286655
 DAISY, GOOFY, PLUTO, DONALD, MINNIE, MICKEY = (3331593180574271, 1428774108615339, 2760323008706986,
                                                1319488816909964, 3217439617028435, 3266443875899032)
 MICKEY_TOKEN, TROPHY = 5613827024296247, 3914128239040824
@@ -185,7 +186,7 @@ async def test_battle_is_pete_on_main_street_with_the_event_mutator(client, game
     assert set(event_mutators(SCUFFLE, 0)) <= set(bs.mutators)
     ai = next(p for p in bs.players if not p.is_human)
     ids = sorted(u.definition_id for sq in ai.squads for u in sq.units)
-    assert ids == sorted([PETE, IMP, IMP, GUARD, GUARD])
+    assert ids == sorted([PETE, IMP, IMP, ROBOT_DOG, ROBOT_DOG])
     pete = next(u for sq in ai.squads for u in sq.units if u.definition_id == PETE)
     assert (pete.level, pete.rarity) == (15, 2)  # the tier's RECOMMENDED level and stars (as the enemy cards show)
 
@@ -206,6 +207,16 @@ def test_video_waves_are_used(game, cat):
         assert [sorted(s.content_id for s in w) for w in plan.waves] == [sorted(u.id for u in w) for w in vb.waves]
     six = ev.event_enemy_plan(gd, cat, cat.events[SCUFFLE], cat.events[SCUFFLE].tiers[5])
     assert six.source == "sibling" and (six.level, six.rarity, six.gear_tier) == (45, 6, 5)
+
+
+def test_prestige_opens_with_ten(game, cat):
+    """The last Prestige stage opens with Pete and nine others; the four before it borrow that line-up."""
+    line_up = sorted([PETE] + [GHOST] * 3 + [ROBOT_DOG] * 2 + [WEASEL] * 2 + [IMP] * 2)
+    for i, tier in enumerate(cat.events[PRESTIGE].tiers):
+        plan = ev.event_enemy_plan(game.gamedata, cat, cat.events[PRESTIGE], tier)
+        assert plan.source == ("video" if i == 4 else "sibling")
+        assert [sorted(s.content_id for s in w) for w in plan.waves] == [line_up]
+        assert [s.content_id for s in plan.waves[0] if s.boss] == [PETE]
 
 
 # --- mail -------------------------------------------------------------------------------------------------------

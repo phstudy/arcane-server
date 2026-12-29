@@ -15185,6 +15185,274 @@
      ]
     }
    ]
+  },
+  {
+   "event": 1284646027873280,
+   "tier": 0,
+   "name_key": "EVENT_202010_SENSATIONALSIX_1_A_L0_NAME",
+   "waves": [
+    {
+     "enemies": [
+      {
+       "id": 221403608613517,
+       "count": 1,
+       "boss": true
+      },
+      {
+       "id": 1494696548715032,
+       "count": 2
+      },
+      {
+       "id": 3267254572192500,
+       "count": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "event": 1284646027873280,
+   "tier": 1,
+   "name_key": "EVENT_202010_SENSATIONALSIX_1_A_L1_NAME",
+   "waves": [
+    {
+     "enemies": [
+      {
+       "id": 221403608613517,
+       "count": 1,
+       "boss": true
+      },
+      {
+       "id": 1494696548715032,
+       "count": 2
+      },
+      {
+       "id": 3267254572192500,
+       "count": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "event": 1284646027873280,
+   "tier": 2,
+   "name_key": "EVENT_202010_SENSATIONALSIX_1_A_L2_NAME",
+   "waves": [
+    {
+     "enemies": [
+      {
+       "id": 221403608613517,
+       "count": 1,
+       "boss": true
+      },
+      {
+       "id": 1494696548715032,
+       "count": 2
+      },
+      {
+       "id": 3267254572192500,
+       "count": 3
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "event": 1284646027873280,
+   "tier": 3,
+   "name_key": "EVENT_202010_SENSATIONALSIX_1_A_L3_NAME",
+   "waves": [
+    {
+     "enemies": [
+      {
+       "id": 221403608613517,
+       "count": 1,
+       "boss": true
+      },
+      {
+       "id": 1494696548715032,
+       "count": 3
+      },
+      {
+       "id": 3267254572192500,
+       "count": 3
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "event": 1284646027873280,
+   "tier": 4,
+   "name_key": "EVENT_202010_SENSATIONALSIX_1_A_L4_NAME",
+   "waves": [
+    {
+     "enemies": [
+      {
+       "id": 221403608613517,
+       "count": 1,
+       "boss": true
+      },
+      {
+       "id": 1494696548715032,
+       "count": 3
+      },
+      {
+       "id": 3267254572192500,
+       "count": 4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "event": 1284646027873280,
+   "tier": 5,
+   "name_key": "EVENT_202010_SENSATIONALSIX_1_A_L5_NAME",
+   "waves": [
+    {
+     "enemies": [
+      {
+       "id": 221403608613517,
+       "count": 1,
+       "boss": true
+      },
+      {
+       "id": 1494696548715032,
+       "count": 3
+      },
+      {
+       "id": 3267254572192500,
+       "count": 4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "event": 5294044306083562,
+   "tier": 0,
+   "name_key": "EVENT_202010_SENSATIONALSIX_1_B_L0_NAME",
+   "waves": [
+    {
+     "enemies": [
+      {
+       "id": 8435117305040257,
+       "count": 1,
+       "boss": true
+      },
+      {
+       "id": 3524431964886272,
+       "count": 2
+      },
+      {
+       "id": 8992628868600459,
+       "count": 1
+      },
+      {
+       "id": 8504390825460539,
+       "count": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "event": 5294044306083562,
+   "tier": 1,
+   "name_key": "EVENT_202010_SENSATIONALSIX_1_B_L1_NAME",
+   "waves": [
+    {
+     "enemies": [
+      {
+       "id": 8435117305040257,
+       "count": 1,
+       "boss": true
+      },
+      {
+       "id": 3524431964886272,
+       "count": 2
+      },
+      {
+       "id": 8992628868600459,
+       "count": 1
+      },
+      {
+       "id": 8504390825460539,
+       "count": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "event": 5294044306083562,
+   "tier": 3,
+   "name_key": "EVENT_202010_SENSATIONALSIX_1_B_L3_NAME",
+   "waves": [
+    {
+     "enemies": [
+      {
+       "id": 8435117305040257,
+       "count": 1,
+       "boss": true
+      },
+      {
+       "id": 3524431964886272,
+       "count": 2
+      },
+      {
+       "id": 8992628868600459,
+       "count": 2
+      },
+      {
+       "id": 8504390825460539,
+       "count": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "event": 5209236775002059,
+   "tier": 0,
+   "name_key": "EVENT_202010_SENSATIONALSIX_1_C_L0_NAME",
+   "waves": [
+    {
+     "enemies": [
+      {
+       "id": 5559371775396751,
+       "count": 1,
+       "boss": true
+      },
+      {
+       "id": 5411986143930567,
+       "count": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "event": 5209236775002059,
+   "tier": 1,
+   "name_key": "EVENT_202010_SENSATIONALSIX_1_C_L1_NAME",
+   "waves": [
+    {
+     "enemies": [
+      {
+       "id": 5559371775396751,
+       "count": 1,
+       "boss": true
+      },
+      {
+       "id": 5411986143930567,
+       "count": 2
+      }
+     ]
+    }
+   ]
   }
  ]
 }

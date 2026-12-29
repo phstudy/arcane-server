@@ -33,6 +33,7 @@ from arcane_server import content_data
 
 GOLDEN_GUARDIAN, MENACING_GUARDIAN = 1203141047063960, 3267254572192500  # cave guardians (script minions)
 GUARDIAN_COBRA, VICIOUS_COBRA = 541339423403349, 1494696548715032  # cobras (script minions)
+BONE_SKULL_HYENA, STEEL_CLAN_ROBOT = 3524431964886272, 5411986143930567
 MIND_WORKER = 2406796535291490
 KAKAMORAS = (209691744164169, 889442866646246)  # two Kakamora classes (the Kakamora Chief's class looks for both)
 SECURITY_SNT, SECURITY_JJ = 5168849938429057, 6158746963335681
@@ -108,17 +109,27 @@ EVENT_ROSTERS: dict[int, Roster] = {
     3235322655256470: Roster((8040425887314762,), (5058125130786168,)),
     # "<hero> vs <villain>": the hero is the player's side; the villain's class has a mutator that ends the battle
     # when he falls
-    # Goofy vs Scar: Scar (aura EVENT_202010_SENSATIONALSIX_1_B: a defeated hyena buffs Scar); the hyenas: the tower
-    # ones the other event Scar calls (guess)
-    5294044306083562: Roster((8435117305040257,), (8992628868600459, 8504390825460539)),
-    1284646027873280: Roster((221403608613517,), (GUARDIAN_COBRA, VICIOUS_COBRA)),  # Jafar + cobras (guess)
-    5209236775002059: Roster((5559371775396751,), (7571174340397587,)),  # Hades + his imps
+    # Goofy vs Scar: Scar (aura EVENT_202010_SENSATIONALSIX_1_B: a defeated hyena buffs Scar); he calls more plain
+    # hyenas himself (his own kit's summon). Which class of each look the event used is a guess
+    5294044306083562: Roster((8435117305040257,), (BONE_SKULL_HYENA, 8992628868600459, 8504390825460539)),
+    1284646027873280: Roster((221403608613517,), (VICIOUS_COBRA, MENACING_GUARDIAN)),  # Jafar
+    5209236775002059: Roster((5559371775396751,), (STEEL_CLAN_ROBOT,)),  # Hades; he summons his imps himself
     # The Path of Peril: the tier texts name the Pixie Dusters (Bouncer, Brawler; Pixie Dusters Party adds the
     # Helpful one) and, in Trash Clash, the Trash Can (its mutator ends the battle when it falls) with the
     # Unicorns it calls; all four carry the Onward category
     4813965651358762: Roster((), (PIXIE_BOUNCER, PIXIE_BRAWLER)),
     5284501609403483: Roster((), (PIXIE_BOUNCER, PIXIE_BRAWLER, PIXIE_HELPFUL)),
     6355153775885394: Roster((TRASH_CAN,), (UNICORN,)),
+}
+
+
+# Event -> the AI its enemies play, where the battle script has one written for that event's villain: it casts his
+# abilities in a fixed order (videos show the summons as his first turn); his team picks as with the common AI. The
+# AI levels (smart_ai.PVE_ENEMY_AIS) do not replace these.
+EVENT_AIS: dict[int, int] = {
+    1284646027873280: 497159177986233,  # Daisy Duck vs Jafar: special B, special A, basic
+    5294044306083562: 2212734168791121,  # Goofy vs Scar: special B (his hyenas), special A, basic
+    5209236775002059: 3256869712979831,  # Donald Duck vs Hades: ability 4 (his imps), basic, special B, special A
 }
 
 

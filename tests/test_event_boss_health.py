@@ -76,7 +76,7 @@ HEALTH_READINGS = (
     ("platinum_mickey.json", 6001881699133543, 70, 7, 7, 5200, 2),  # Lonesome Ghost
     ("platinum_mickey.json", 8478790837286655, 70, 7, 7, 5200, 2),  # Weasel
     ("s6_part2.json", 2985813494016716, 60, 7, 6, 54500, 11),  # Pete
-    ("s6_part2.json", 3267254572192500, 60, 7, 6, 4800, 1),  # Menacing Cave Guardian
+    ("s6_part2.json", 8348586603157706, 60, 7, 6, 4800, 1),  # Robot Dog
     ("scars_lair.json", 1654482397986609, 45, 5, 4, 4200, 1),  # Hyena (Boss)
     ("toy_story_showdown.json", 6845400675393552, 60, 6, 6, 7850, 2),  # Gabby Gabby
     ("zero_to_hero.json", 8411138633033225, 45, 6, 5, 6000, 2),  # Phantasmal Phalanx

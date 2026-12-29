@@ -69,7 +69,7 @@ from arcane_server.handlers.campaign import Delta, grant_rewards, roll_loot
 from arcane_server.inventory import consume_item, item_count
 from arcane_server.pending_battles import PendingBattles
 from arcane_server.event_rosters import EVENT_ROSTERS  # noqa: F401  (re-exported: content_enemies, tests)
-from arcane_server.event_rosters import Roster, content_group_id, event_mutators, event_roster
+from arcane_server.event_rosters import EVENT_AIS, Roster, content_group_id, event_mutators, event_roster
 from arcane_server.script_minions import HERO_VARIANTS
 from arcane_server.handlers import clubs
 from arcane_server.proto import serverproto_pb2 as pb
@@ -1382,6 +1382,7 @@ class EnemyPlan:
     rarity: int
     gear_tier: int
     ability_level: int
+    ai: int = EVENT_AI  # the AI the enemies play (event_rosters.EVENT_AIS)
     source: str = "roster"  # "video" (this tier's waves), "sibling" (another tier's waves), "roster" (event_rosters)
     allies: tuple[int, ...] = ()  # server-given units on the player's side (Roster.allies), at the enemies' stats
     # unit id -> factor on its max health (Catalog.enemy_health: the unit's health in the event)
@@ -1518,7 +1519,8 @@ def event_enemy_plan(gd: Gamedata, cat: Catalog, e: pb.Event, tier: pb.EventTier
             waves = [tuple(dataclasses.replace(sp, content_id=roster.minions[0], range=_enemy_range(gd, roster.minions[0]),
                                                boss=False, unique=False) if sp.content_id in roster.bosses else sp
                            for sp in w) for w in waves]
-        return EnemyPlan(tuple(waves), *stats, source="video" if (e.content_id, ti) in videos else "sibling",
+        return EnemyPlan(tuple(waves), *stats, ai=EVENT_AIS.get(e.content_id, EVENT_AI),
+                         source="video" if (e.content_id, ti) in videos else "sibling",
                          health_scale=_health_scale(cat, e.content_id),
                          allies=roster.allies)
     bosses = list(roster.bosses[:MAX_SQUAD]) if tier.id.tier_index >= roster.boss_from_tier else []
@@ -1528,7 +1530,8 @@ def event_enemy_plan(gd: Gamedata, cat: Catalog, e: pb.Event, tier: pb.EventTier
     specs = [bb.EnemySpec(content_id=m, range=_enemy_range(gd, m)) for m in fill]
     specs += [bb.EnemySpec(content_id=h, range=_enemy_range(gd, h), boss=True, unique=True) for h in bosses]
     specs += [bb.EnemySpec(content_id=h, range=_enemy_range(gd, h), unique=True) for h in others]
-    return EnemyPlan((tuple(specs),), *stats, source="roster", allies=roster.allies,
+    return EnemyPlan((tuple(specs),), *stats, ai=EVENT_AIS.get(e.content_id, EVENT_AI),
+                     source="roster", allies=roster.allies,
                      health_scale=_health_scale(cat, e.content_id))
 
 
@@ -1543,7 +1546,7 @@ def event_bootstrap(gd: Gamedata, player: pb.Player, plan: EnemyPlan, ruleset: i
     after the base PvE one, as in the catalog's event battles. The plan's allies join the player's squad
     (battle_bootstrap.ally_unit, at the enemies' stats, as the catalog's ally events have them)."""
     bs = bb.pve_bootstrap(
-        gd, battle_id=seed, ruleset=ruleset or 1, enemy_ai=EVENT_AI, enemies=list(plan.specs),
+        gd, battle_id=seed, ruleset=ruleset or 1, enemy_ai=plan.ai, enemies=list(plan.specs),
         enemy_level=plan.level, enemy_rarity=plan.rarity, enemy_gear_tier=plan.gear_tier,
         enemy_ability_level=plan.ability_level, squad=units, leader_definition_id=leader, spells=spells,
         player_level=int(player.level), waves=[list(w) for w in plan.waves], mutators=mutators,

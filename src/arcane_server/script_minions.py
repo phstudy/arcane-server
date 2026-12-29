@@ -318,6 +318,10 @@ SUMMONS = {
     3021632039659421: {3: 1494696548715032},  # Guardian Lair Jafar: a field Vicious Cobra's stats
 }
 
+# Extra ability slots of a hero variant that its AI casts on a turn (event_rosters.EVENT_AIS), not a passive the class
+# triggers itself: sent as a passive, the ability is never cast and the AI waits for it.
+CAST_SLOTS = frozenset({(5559371775396751, 4)})  # event Hades: his imps
+
 
 def _load_content_events() -> None:
     """Rebuilt events (content/events/<name>.json) bring their own units: "script_minions" ([{"id", "asset",
@@ -579,8 +583,9 @@ def hero_variant(gd: Gamedata, definition_id: int, level: int, rarity: int, gear
     top = max((a.level for a in u.abilities), default=1)
     for slot, s in slots.items():
         if slot not in have and s.kind == "passive":
-            have[slot] = u.abilities.add(id=slot, level=top, shape=1, geo_id=GEO, ability_type=PASSIVE,
-                                         sort_order=slot, icon=NPC_ICON)
+            cast = (definition_id, slot) in CAST_SLOTS
+            have[slot] = u.abilities.add(id=slot, level=top, shape=1, geo_id=GEO, activated=cast,
+                                         ability_type=SPECIAL if cast else PASSIVE, sort_order=slot, icon=NPC_ICON)
             if s.cls:
                 have[slot].target_enemy, have[slot].target_ally, have[slot].target_self = passive_target(src, s.cls)
             else:
