@@ -1,18 +1,16 @@
-## What's new in 0.16.26
+## What's new in 0.16.27
 
-- The Sensational Six: the enemies of each stage now follow videos of the original game.
-  - Daisy Duck vs Jafar: Jafar with cobras and Menacing Cave Guardians, five to eight enemies. This one is harder than
-    before.
-  - Goofy vs Scar: Scar with Bone Skull Hyenas and two kinds of Hyena, five or six enemies, and more when Scar calls them.
-  - Donald Duck vs Hades: Hades with two Steel Clan Robots, and two Imps on Hades' first turn (they were never
-    summoned before).
-  - Jafar, Scar and Hades use their abilities in the fixed order the game has for them, at every AI level.
-  - Sensational Scuffle: the two grey beasts next to Pete are Robot Dogs (they were Menacing Cave Guardians).
-  - Prestige: Sensational Scuffle: opens with Pete and nine others: Lonesome Ghosts, Robot Dogs, Weasels and Imps.
-  - Stages without a video use the line-up of the nearest one that has a video.
+- The backgrounds of The Sensational Six: Part 1 follow videos of the original: Daisy Duck vs Jafar is fought in the
+  treasure cave, Goofy vs Scar in Scar's canyon, where he leaps down from a ledge, and Donald Duck vs Hades in the
+  dark forest.
+- The enemies of 22 more events play by the AI the game has for them, among them the Giant Cy-Bug in Hero's Duty,
+  Yokai in Big Hero 6, Captain Hook, Zurg and Syndrome. The AI level setting no longer changes the enemies of these
+  events.
+- Three enemies had abilities they never used, and now use them: Mother Gothel calls a Royal Guard, Gabby Gabby sends
+  her Dummies to attack and strikes herself once they have fallen, and the Arendelle Memory Guard taunts.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.26.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.27.
 
 ## Arcane Play: download and play
 
