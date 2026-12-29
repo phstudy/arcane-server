@@ -142,6 +142,7 @@
    "mutators": [
     5956074107081954
    ],
+   "battle_environment": "env_medieval_area_02/env_medieval_area_02",
    "tiers": [
     {
      "restriction": 7979148580485517,

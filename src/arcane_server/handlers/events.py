@@ -70,7 +70,7 @@ from arcane_server.inventory import consume_item, item_count
 from arcane_server.pending_battles import PendingBattles
 from arcane_server.event_rosters import EVENT_ROSTERS  # noqa: F401  (re-exported: content_enemies, tests)
 from arcane_server.event_rosters import EVENT_AIS, Roster, content_group_id, event_mutators, event_roster
-from arcane_server.script_minions import HERO_VARIANTS
+from arcane_server.script_minions import HERO_VARIANTS, pair_order
 from arcane_server.handlers import clubs
 from arcane_server.proto import serverproto_pb2 as pb
 from arcane_server.rpc import RpcError, Session, rpc
@@ -1553,11 +1553,12 @@ def event_bootstrap(gd: Gamedata, player: pb.Player, plan: EnemyPlan, ruleset: i
     the boss cinematic on the last one when a boss fights in it). `mutators`: the event's (event_rosters.event_mutators),
     after the base PvE one, as in the catalog's event battles. The plan's allies join the player's squad
     (battle_bootstrap.ally_unit, at the enemies' stats, as the catalog's ally events have them)."""
+    waves = [[w[i] for i in pair_order([s.content_id for s in w])] for w in plan.waves]
     bs = bb.pve_bootstrap(
         gd, battle_id=seed, ruleset=ruleset or 1, enemy_ai=plan.ai, enemies=list(plan.specs),
         enemy_level=plan.level, enemy_rarity=plan.rarity, enemy_gear_tier=plan.gear_tier,
         enemy_ability_level=plan.ability_level, squad=units, leader_definition_id=leader, spells=spells,
-        player_level=int(player.level), waves=[list(w) for w in plan.waves], mutators=mutators,
+        player_level=int(player.level), waves=waves, mutators=mutators,
         allies=[bb.ally_unit(gd, a, plan.level, plan.rarity, plan.gear_tier, plan.ability_level) for a in plan.allies])
     if scale := dict(plan.health_scale):
         for p in bs.players:

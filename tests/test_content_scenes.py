@@ -6,23 +6,29 @@ inside a right bundle (env_river_styx holds env_river_sticks) leaves the battle 
 from __future__ import annotations
 
 
+import json
 import struct
 
 import pytest
 
 from arcane_server.config import load_settings
-from arcane_server.event_rosters import content_event_docs
+from arcane_server.event_rosters import CONTENT_EVENTS_DIR, content_event_docs
 
 UnityPy = pytest.importorskip("UnityPy")
 KEYS = ("battle_environment", "boss_cinematic", "intro_cinematic")
 
 
+def _specs() -> list[dict]:
+    """The events of every content/events file, and the scenes catalog.json gives its own events."""
+    scenes = json.loads((CONTENT_EVENTS_DIR / "catalog.json").read_text(encoding="utf-8"))["scenes"]
+    return [spec for _, doc in content_event_docs() for spec in doc["events"]] + [{"tiers": [], **s} for s in scenes]
+
+
 def _refs() -> set[str]:
     out = set()
-    for _, doc in content_event_docs():
-        for spec in doc["events"]:
-            out |= {spec[k] for k in KEYS if spec.get(k)}
-            out |= {t[k] for t in spec["tiers"] for k in KEYS if t.get(k)}
+    for spec in _specs():
+        out |= {spec[k] for k in KEYS if spec.get(k)}
+        out |= {t[k] for t in spec["tiers"] for k in KEYS if t.get(k)}
     return out
 
 
@@ -40,12 +46,11 @@ def test_scene_asset_is_in_its_bundle(ref):
 
 def _scenes_with_an_intro() -> list[tuple[str, str]]:
     out = set()
-    for _, doc in content_event_docs():
-        for spec in doc["events"]:
-            for t in (spec, *spec["tiers"]):
-                scene = t.get("battle_environment") or spec.get("battle_environment")
-                if scene and t.get("intro_cinematic"):
-                    out.add((scene, t["intro_cinematic"]))
+    for spec in _specs():
+        for t in (spec, *spec["tiers"]):
+            scene = t.get("battle_environment") or spec.get("battle_environment")
+            if scene and t.get("intro_cinematic"):
+                out.add((scene, t["intro_cinematic"]))
     return sorted(out)
 
 

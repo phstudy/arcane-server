@@ -84,6 +84,7 @@
     ],
     "eventGroupId": "6725109604398782"
    },
+   "battle_environment": "env_ravens_point/env_ravens_point",
    "tiers": [
     {
      "restriction": 1539210564350054,
@@ -443,6 +444,7 @@
     ],
     "eventGroupId": "6725109604398782"
    },
+   "battle_environment": "env_ravens_point/env_ravens_point",
    "tiers": [
     {
      "restriction": 742549763940298,
@@ -810,6 +812,7 @@
     ],
     "eventGroupId": "6725109604398782"
    },
+   "battle_environment": "env_ravens_point/env_ravens_point",
    "tiers": [
     {
      "restriction": 4174103623125475,

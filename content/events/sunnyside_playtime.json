@@ -41,19 +41,25 @@
  "hero_variants": [
   {
    "id": 4879121793058316,
-   "hero": 6799823887600150
+   "hero": 6799823887600150,
+   "spawn_index": 2
   },
   {
    "id": 7758152886600296,
-   "hero": 11
+   "hero": 11,
+   "subtitle_key": "BUZZLIGHTYEAREVENT_SUBTITLE",
+   "spawn_index": 5
   },
   {
    "id": 4184982506958081,
-   "hero": 151
+   "hero": 151,
+   "spawn_index": 2
   },
   {
    "id": 5641074283249989,
-   "hero": 8079831875819121
+   "hero": 8079831875819121,
+   "subtitle_key": "BOPEEPEVENT_SUBTITLE",
+   "spawn_index": 5
   }
  ],
  "spell_summons": {
@@ -118,6 +124,8 @@
    "mutators": [
     5965104465955084
    ],
+   "battle_environment": "env_day_care/env_day_care",
+   "boss_cinematic": "cin_boss_buzz_jessie/boss_buzz_jessie",
    "tiers": [
     {
      "restriction": 7789243053014862,
@@ -475,6 +483,8 @@
    "mutators": [
     4303283099840721
    ],
+   "battle_environment": "env_day_care/env_day_care",
+   "boss_cinematic": "cin_boss_buzz_jessie/boss_buzz_jessie",
    "tiers": [
     {
      "restriction": 2876637935711874,

@@ -59,6 +59,7 @@
    "mutators": [
     8520302083132622
    ],
+   "battle_environment": "env_downtown_area_03/env_downtown_area_03",
    "tiers": [
     {
      "restriction": 2520538165465132,

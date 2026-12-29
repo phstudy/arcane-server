@@ -106,6 +106,7 @@
    "mutators": [
     4787571016418412
    ],
+   "battle_environment": "env_antique_shop_area_02/env_antique_shop_area_02",
    "tiers": [
     {
      "restriction": 2941950868799115,
@@ -518,6 +519,7 @@
    "mutators": [
     5048815395879912
    ],
+   "battle_environment": "env_antique_shop_area_02/env_antique_shop_area_02",
    "tiers": [
     {
      "restriction": 3116516045582610,
@@ -940,6 +942,8 @@
    "mutators": [
     900905713729528
    ],
+   "battle_environment": "env_antique_shop_area_01/env_antique_shop_area_01",
+   "boss_cinematic": "cin_boss_gabby_antique_shop/boss_gabby_antique_shop",
    "tiers": [
     {
      "restriction": 2317991017665747,

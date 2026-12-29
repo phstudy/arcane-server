@@ -115,6 +115,7 @@
    "mutators": [
     8463367197359625
    ],
+   "battle_environment": "env_scars_lair_area_02/env_scars_lair_area_02",
    "tiers": [
     {
      "restriction": 1924597047035865,
@@ -294,6 +295,7 @@
    "mutators": [
     8655131533489664
    ],
+   "battle_environment": "env_scars_lair_area_01/env_scars_lair_area_01",
    "tiers": [
     {
      "restriction": 246372474885118,
@@ -499,6 +501,8 @@
    "mutators": [
     8489846710719105
    ],
+   "battle_environment": "env_scars_lair_area_03/env_scars_lair_area_03",
+   "boss_cinematic": "cin_boss_scar_scars_lair/boss_scar_scars_lair",
    "tiers": [
     {
      "restriction": 3708770736169657,

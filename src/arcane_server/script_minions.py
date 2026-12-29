@@ -39,6 +39,7 @@ its hero's gamedata summon unless this names another.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 
@@ -246,12 +247,20 @@ MINIONS = (
                  "icons_units_syndrome_security/portrait_syndromesecurity", 4.0),  # Supers Collide (jJ)
 )
 BY_ID = {m.definition_id: m for m in MINIONS}
+# Spawn points of the enemy side: the middle of the front row, and the back row one the boss intros of two look at. They
+# are the first and the fifth the engine gives out (5, 9, 1, 6, 2, ... in the order of the squad, see `pair_order`).
+PAIR_FRONT, PAIR_BEHIND = 5, 2
+
 
 @dataclass(frozen=True)
 class HeroVariant:
     hero: int  # the playable hero (gamedata unit) whose kit the variant class runs
     skin: int = 0  # one of the hero's gamedata skins (skinItemId) the variant wears
     name_key: str = ""  # its own name (else the hero's)
+    # Two villains in one battle: the boss intro shows the first by name, with a second line that names the other
+    # ("and ..."), then looks at the other one's place in the back row.
+    subtitle_key: str = ""  # that second line: on the first one
+    spawn_index: int = 0  # the enemy side's spawn point (PAIR_FRONT / PAIR_BEHIND; 0: the engine's order)
 
 
 # Towers of Endurance hero variants (from the tower previews): the variant classes use the hero's ability ids; Horned
@@ -280,8 +289,9 @@ HERO_VARIANTS: dict[int, HeroVariant] = {vid: HeroVariant(h) for vid, h in _TOWE
     1861638347042510: HeroVariant(HADES, 161988159679003, client_key("arena_hades_name")),  # the arena Hades skin
     9003565924362054: HeroVariant(39, 4822342859084907, client_key("arena_mickey_name")),  # the arena Mickey skin
     # Event bosses (handlers/events.EVENT_ROSTERS): the classes the events' mutators look for
-    4234654631076577: HeroVariant(8079429168333959),  # Emperor Zurg (Intergalactic Rune Rumble)
-    5217059940040723: HeroVariant(11),  # Buzz Lightyear (Intergalactic Rune Rumble)
+    4234654631076577: HeroVariant(8079429168333959, spawn_index=PAIR_BEHIND),  # Emperor Zurg (Intergalactic Rune Rumble)
+    5217059940040723: HeroVariant(11, 519289310372597, "BUZZ_LIGHTYEAR_INTERGALACTIC_UNIT_NAME",  # Buzz Lightyear (Intergalactic Rune Rumble)
+                                  "BUZZLIGHTYEARINTERGALACTICSORC_SUBTITLE", PAIR_FRONT),
     640417862299850: HeroVariant(SYNDROME),  # Supervillain Scuffle: its 8 mutators, aura Event_202004_Incredibles_C
     8063684444320327: HeroVariant(SYNDROME),  # Heroic Showdown: aura Event_Onboarding_Elastigirl_A
     3043900226130490: HeroVariant(5584717432624453),  # Scar (aura EVENT_202002_LIONKING_C: Scar's Lair, Final Showdown)
@@ -337,7 +347,8 @@ def slot_kind(definition_id: int, slot: int, s: raid_kits.ScriptSlot) -> str:
 
 def _load_content_events() -> None:
     """Rebuilt events (content/events/<name>.json) bring their own units: "script_minions" ([{"id", "asset",
-    "name_key", "icon", "range"?}]), "hero_variants" ([{"id", "hero", "skin"?, "name_key"?}]), "summons"
+    "name_key", "icon", "range"?}]), "hero_variants" ([{"id", "hero", "skin"?, "name_key"?, "subtitle_key"?,
+    "spawn_index"?}]), "summons"
     ({unit id: {ability slot: script minion id}}) and "spell_summons" ({unit id: {ability slot: spell id}}, see
     SPELL_SUMMONS)."""
     from arcane_server.event_rosters import content_event_docs
@@ -354,7 +365,8 @@ def _load_content_events() -> None:
             vid = int(v["id"])
             if vid in BY_ID or vid in HERO_VARIANTS:
                 raise RuntimeError(f"content/events/{name}: unit {vid} is already defined")
-            HERO_VARIANTS[vid] = HeroVariant(int(v["hero"]), int(v.get("skin", 0)), v.get("name_key", ""))
+            HERO_VARIANTS[vid] = HeroVariant(int(v["hero"]), int(v.get("skin", 0)), v.get("name_key", ""),
+                                             v.get("subtitle_key", ""), int(v.get("spawn_index", 0)))
         for uid, slots in (doc.get("summons") or {}).items():
             if int(uid) in SUMMONS:
                 raise RuntimeError(f"content/events/{name}: summons of {uid} are already defined")
@@ -565,6 +577,18 @@ def _summon(gd: Gamedata, definition_id: int, slot: int) -> B.Unit | None:
     return bb.as_summon(built[0], bb.RAID_SUMMON_STATS) if built is not None else None
 
 
+def pair_order(ids: Sequence[int]) -> list[int]:
+    """The indexes of a wave's units with two villains who have places of their own (`HeroVariant.spawn_index`) where
+    the engine sends them anyway: the front one first, the other fifth (or last). An overridden place is not kept free,
+    so any other order puts a minion on top of one of them. Every other wave keeps its order."""
+    at = {HERO_VARIANTS[u].spawn_index: i for i, u in enumerate(ids) if u in HERO_VARIANTS}
+    if not {PAIR_FRONT, PAIR_BEHIND} <= set(at):
+        return list(range(len(ids)))
+    front, behind = at[PAIR_FRONT], at[PAIR_BEHIND]
+    rest = [i for i in range(len(ids)) if i not in (front, behind)]
+    return [front, *rest[:3], behind, *rest[3:]]
+
+
 def hero_variant(gd: Gamedata, definition_id: int, level: int, rarity: int, gear_tier: int, ability_level: int = 0,
                  gear_progress: float = 0.0) -> B.Unit:
     """A hero variant: its hero's gamedata unit with the variant's id, categories, skin and name, abilities on the
@@ -586,6 +610,8 @@ def hero_variant(gd: Gamedata, definition_id: int, level: int, rarity: int, gear
         u.skin_item_id = v.skin
         u.asset_id = skin.get("battlePrefab") or u.asset_id
         u.icon = skin.get("unitIcon") or u.icon
+    u.subtitle_key, u.is_primary_cinematics_unit = v.subtitle_key, bool(v.subtitle_key)
+    u.override_spawn_index = v.spawn_index
     # a boss leads no squad: the hero's leader ability stays out, and its slot empty
     lead = {int(a.get("id", 0)) for a in gd.by_id("unit")[v.hero].get("abilities") or [] if a.get("abilityType") == "LEADER"}
     keep = [a for a in u.abilities if a.id not in lead]

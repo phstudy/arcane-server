@@ -15492,6 +15492,100 @@
    "label": "DONALD DUCK VS HADES",
    "event": 5209236775002059,
    "battle_environment": "env_haunted_forest/env_haunted_forest"
+  },
+  {
+   "label": "INTERGALACTIC RUNE RUMBLE",
+   "event": 4014865103971579,
+   "battle_environment": "env_downtown_area_03/env_downtown_area_03",
+   "boss_cinematic": "cin_boss_buzz_zurg/boss_buzz_zurg"
+  },
+  {
+   "label": "HEROIC SHOWDOWN",
+   "event": 1876905024679515,
+   "battle_environment": "env_downtown_area_02/env_downtown_area_02"
+  },
+  {
+   "label": "SECURITY BREACH",
+   "event": 4179587105432432,
+   "battle_environment": "env_syndromes_lair/env_syndromes_lair",
+   "intro_cinematic": "cin_intro_cinematic_syndromes_lair/intro_cinematic_syndromes_lair"
+  },
+  {
+   "label": "FLIGHT OR FIGHT",
+   "event": 312475709934296,
+   "battle_environment": "env_syndromes_lair/env_syndromes_lair",
+   "intro_cinematic": "cin_intro_cinematic_syndromes_lair/intro_cinematic_syndromes_lair"
+  },
+  {
+   "label": "SUPERVILLAIN SCUFFLE",
+   "event": 1156881387706621,
+   "battle_environment": "env_syndromes_lair/env_syndromes_lair",
+   "boss_cinematic": "cin_boss_syndrome_syndromes_lair/boss_syndrome_syndromes_lair",
+   "intro_cinematic": "cin_intro_cinematic_syndromes_lair/intro_cinematic_syndromes_lair"
+  },
+  {
+   "label": "TREASURE ROOM",
+   "event": 2888864911071481,
+   "battle_environment": "env_aladdin_arena_02/env_aladdin_arena_02",
+   "boss_cinematic": "cin_boss_aladdin_arena_02/boss_aladdin_arena_02"
+  },
+  {
+   "label": "THE DIAMOND IN THE ROUGH",
+   "event": 1180288022434680,
+   "battle_environment": "env_aladdin_arena_02/env_aladdin_arena_02",
+   "boss_cinematic": "cin_boss_aladdin_arena_02/boss_aladdin_arena_02"
+  },
+  {
+   "label": "THE GUARDIAN LAIR",
+   "event": 5690402817139380,
+   "battle_environment": "env_aladdin_arena_03/env_aladdin_arena_03",
+   "boss_cinematic": "cin_boss_aladdin_arena_03/boss_aladdin_arena_03"
+  },
+  {
+   "label": "LAMP CHAMBER",
+   "event": 824459308071843,
+   "battle_environment": "env_aladdin_arena_04/env_aladdin_arena_04",
+   "boss_cinematic": "cin_boss_aladdin_arena_04/boss_aladdin_arena_04"
+  },
+  {
+   "label": "RAFT RUMBLE",
+   "event": 6509295448613065,
+   "battle_environment": "env_kakamora_raft/env_kakamora_raft"
+  },
+  {
+   "label": "KAKAMORA CHIEF",
+   "event": 7092802954430213,
+   "battle_environment": "env_kakamora_raft/env_kakamora_raft"
+  },
+  {
+   "label": "INTO THE UNKNOWN",
+   "event": 4816291935296672,
+   "battle_environment": "env_ahtohallan_room/env_ahtohallan_room"
+  },
+  {
+   "label": "PRESTIGE: INTO THE UNKNOWN",
+   "event": 2120263135446269,
+   "battle_environment": "env_ahtohallan_room/env_ahtohallan_room"
+  },
+  {
+   "label": "SPECTRAL STANDOFF",
+   "event": 1292335089535788,
+   "battle_environment": "env_medieval_area_09/env_medieval_area_09"
+  },
+  {
+   "label": "THE QUEEN'S CLASH",
+   "event": 6211230930835237,
+   "battle_environment": "env_viliantines_arena/env_viliantines_arena"
+  },
+  {
+   "label": "SALLY'S POTENT POTIONS",
+   "event": 3235322655256470,
+   "battle_environment": "env_haunted_forest/env_haunted_forest"
+  },
+  {
+   "label": "COASTAL CONFLICT",
+   "event": 2176798730995631,
+   "battle_environment": "env_island_area_01/env_island_area_01"
   }
  ]
 }
