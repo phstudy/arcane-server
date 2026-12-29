@@ -1,16 +1,23 @@
-## What's new in 0.16.27
+## What's new in 0.16.28
 
-- The backgrounds of The Sensational Six: Part 1 follow videos of the original: Daisy Duck vs Jafar is fought in the
-  treasure cave, Goofy vs Scar in Scar's canyon, where he leaps down from a ledge, and Donald Duck vs Hades in the
-  dark forest.
-- The enemies of 22 more events play by the AI the game has for them, among them the Giant Cy-Bug in Hero's Duty,
-  Yokai in Big Hero 6, Captain Hook, Zurg and Syndrome. The AI level setting no longer changes the enemies of these
-  events.
-- Three enemies had abilities they never used, and now use them: Mother Gothel calls a Royal Guard, Gabby Gabby sends
-  her Dummies to attack and strikes herself once they have fallen, and the Arendelle Memory Guard taunts.
+- The backgrounds of 34 events follow videos of the original, and villains with an intro of their own now play it:
+  - Syndrome's lair: Security Breach, Flight or Fight and Supervillain Scuffle.
+  - The Cave of Wonders: Treasure Room, The Diamond in the Rough, The Guardian Lair and Lamp Chamber.
+  - The raft: Raft Rumble and Kakamora Chief. Ahtohallan: Into the Unknown and its Prestige.
+  - Scar's lair: The Boneyard, The Vile Cavern and The Final Showdown.
+  - The antique shop: No Strings Attached, Playtime's Over and Let's Be Friends. The day care: Playdate Peril and
+    Sunnyside Skirmish. Raven's Point: the three Onward events.
+  - The city: Heroic Showdown (the rooftop with the crashed helicopter), Intergalactic Rune Rumble, Microbot Mania,
+    Gizmo's Tech Training and the three Rescue Rangers events.
+  - Others: Mother Knows Best, Spectral Standoff, Coastal Conflict, The Queen's Clash and Sally's Potent Potions.
+- Heroic Showdown: one of the guards in every stage throws a smoke grenade, as in videos of the original. His first
+  move hides every other enemy in Stealth, and only he stays in sight.
+- Events with two villains (Intergalactic Rune Rumble, Playdate Peril and Sunnyside Skirmish) place them as in the
+  original, and the intro presents both, one after the other. The Buzz of Intergalactic Rune Rumble has his Intergalactic
+  name and suit.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.27.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.28.
 
 ## Arcane Play: download and play
 
