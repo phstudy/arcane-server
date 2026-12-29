@@ -1,14 +1,18 @@
-## What's new in 0.16.25
+## What's new in 0.16.26
 
-- PvP Arena and other battles against the computer's squad: with the battle speed at 1.5x or more, your character no
-  longer uses its basic attack by itself before you can choose. The screen fell behind the battle, so your turn appeared
-  when its time was almost up. Your turns are now shown on time. A character under a status that takes control of it
-  still acts by itself, as before.
-- The battle server works much less while you are choosing (at the AI levels that think ahead), which is easier on a
-  phone.
+- The Sensational Six: the enemies of each stage now follow videos of the original game.
+  - Daisy Duck vs Jafar: Jafar with cobras and Menacing Cave Guardians, five to eight enemies. This one is harder than
+    before.
+  - Goofy vs Scar: Scar with Bone Skull Hyenas and two kinds of Hyena, five or six enemies, and more when Scar calls them.
+  - Donald Duck vs Hades: Hades with two Steel Clan Robots, and two Imps on Hades' first turn (they were never
+    summoned before).
+  - Jafar, Scar and Hades use their abilities in the fixed order the game has for them, at every AI level.
+  - Sensational Scuffle: the two grey beasts next to Pete are Robot Dogs (they were Menacing Cave Guardians).
+  - Prestige: Sensational Scuffle: opens with Pete and nine others: Lonesome Ghosts, Robot Dogs, Weasels and Imps.
+  - Stages without a video use the line-up of the nearest one that has a video.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.25.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.26.
 
 ## Arcane Play: download and play
 
