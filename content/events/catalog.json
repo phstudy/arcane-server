@@ -15454,5 +15454,24 @@
     }
    ]
   }
+ ],
+ "scenes": [
+  {
+   "label": "DAISY DUCK VS JAFAR",
+   "event": 1284646027873280,
+   "battle_environment": "env_aladdin_arena_02/env_aladdin_arena_02",
+   "boss_cinematic": "cin_boss_aladdin_arena_02/boss_aladdin_arena_02"
+  },
+  {
+   "label": "GOOFY VS SCAR",
+   "event": 5294044306083562,
+   "battle_environment": "env_scars_lair_area_03/env_scars_lair_area_03",
+   "boss_cinematic": "cin_boss_scar_scars_lair/boss_scar_scars_lair"
+  },
+  {
+   "label": "DONALD DUCK VS HADES",
+   "event": 5209236775002059,
+   "battle_environment": "env_haunted_forest/env_haunted_forest"
+  }
  ]
 }

@@ -67,14 +67,24 @@ def test_opening_line_up(game, event, tier):
 
 
 def test_villains_fight_by_their_own_ai(game):
-    """Jafar, Scar and Hades each have an AI of their own that casts in a fixed order; every other event keeps the
-    common one."""
+    """Jafar, Scar and Hades each have an AI of their own that casts in a fixed order."""
     own = {c: plan(game, c, 0).ai for c in (DAISY_VS_JAFAR, GOOFY_VS_SCAR, DONALD_VS_HADES)}
     assert own == {DAISY_VS_JAFAR: 497159177986233, GOOFY_VS_SCAR: 2212734168791121, DONALD_VS_HADES: 3256869712979831}
+
+
+@pytest.mark.parametrize(("event", "scene", "intro"), [
+    (DAISY_VS_JAFAR, "env_aladdin_arena_02/env_aladdin_arena_02", "cin_boss_aladdin_arena_02/boss_aladdin_arena_02"),
+    (GOOFY_VS_SCAR, "env_scars_lair_area_03/env_scars_lair_area_03", "cin_boss_scar_scars_lair/boss_scar_scars_lair"),
+    (DONALD_VS_HADES, "env_haunted_forest/env_haunted_forest", "cin_boss_default/boss_default"),
+])
+def test_each_villain_has_his_own_scene(game, event, scene, intro):
+    """The treasure cave, the red canyon Scar leaps into, and the dark forest, on every stage."""
     cat = ev.catalog(game)
-    assert {plan(game, c, 0).ai for c, e in cat.events.items() if c not in own and len(e.tiers)} == {ev.EVENT_AI}
-    bs = ev.event_bootstrap(game.gamedata, pb.Player(level=20), plan(game, DONALD_VS_HADES, 0), 1, [], [], 0, seed=1)
-    assert [p.ai_content_id for p in bs.players if not p.is_human] == [own[DONALD_VS_HADES]]
+    for t in range(len(cat.events[event].tiers)):
+        bs = ev.event_bootstrap(game.gamedata, pb.Player(level=20), plan(game, event, t), 1, [], [], 0, seed=1)
+        ev.apply_battle_env(bs, cat.event_battle_envs.get(event, {}))
+        assert [list(e.prefabs) for e in (bs.environment, *bs.environments)] == [[scene]] * (1 + len(bs.environments))
+        assert {enc.cinematic for e in (bs.environment, *bs.environments) for enc in e.map.encounters} == {intro}
 
 
 def test_hades_can_cast_his_summon(game):

@@ -868,6 +868,14 @@ def _build_catalog(gd: Gamedata, bundles: set[str], loc: dict[str, str]) -> Cata
         if g.content_id in groups:
             raise RuntimeError(f"{content_data.EVENT_CATALOG}: group {g.content_id} is listed twice")
         groups[g.content_id] = g
+    # where the catalogue's own events are fought: [{"event", then any of _BATTLE_ENV_KEYS}]
+    for scene in cdoc.get("scenes", ()):
+        cid, env = int(scene["event"]), {k: scene[k] for k in _BATTLE_ENV_KEYS if scene.get(k)}
+        if cid not in events or cid in cat.event_battle_envs or not env:
+            raise RuntimeError(f"{content_data.EVENT_CATALOG}: scene of {cid}: not an event of this file, or listed twice")
+        if problem := chk.assets(*env.values()):
+            raise RuntimeError(f"{content_data.EVENT_CATALOG}: event {cid} battle scene: {problem}")
+        cat.event_battle_envs[cid] = env
     for name in content_data.TOWERS:
         tdoc = content_data.doc(f"towers/{name}.json")
         te = content_data.parse(tdoc["tower_event"], pb.TowerEvent)
