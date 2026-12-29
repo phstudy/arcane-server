@@ -318,9 +318,21 @@ SUMMONS = {
     3021632039659421: {3: 1494696548715032},  # Guardian Lair Jafar: a field Vicious Cobra's stats
 }
 
-# Extra ability slots of a hero variant that its AI casts on a turn (event_rosters.EVENT_AIS), not a passive the class
-# triggers itself: sent as a passive, the ability is never cast and the AI waits for it.
-CAST_SLOTS = frozenset({(5559371775396751, 4)})  # event Hades: his imps
+# Abilities on a slot of their own that the unit's AI casts on a turn (most of them named in an AI written for it,
+# event_rosters.EVENT_AIS). By their slot alone they read as passives (raid_kits.ability_slots); sent as one they are
+# never cast, while the AI's turn order waits for them.
+CAST_SLOTS: dict[tuple[int, int], str] = {
+    (5559371775396751, 4): "special",  # event Hades: his imps
+    (866581377337313, 4): "special",  # event Mother Gothel: a Royal Guard
+    (6845400675393552, 0): "basic",  # Gabby Gabby: her Dummies attack her target
+    (6845400675393552, 1): "special",  # and her own strike, once they fell
+    (3065395847079534, 3): "special",  # Arendelle Memory Guard: taunts
+}
+
+
+def slot_kind(definition_id: int, slot: int, s: raid_kits.ScriptSlot) -> str:
+    """"basic", "special" or "passive": how the bootstrap sends this ability."""
+    return CAST_SLOTS.get((definition_id, slot), s.kind)
 
 
 def _load_content_events() -> None:
@@ -416,14 +428,15 @@ def _build(gd: Gamedata, m: ScriptMinion) -> tuple[B.Unit, float] | None:
     stem = _ability_stem(m)
     n_special = 0
     for slot, s in slots.items():
-        kind = KIND[s.kind]
+        kind = KIND[slot_kind(m.definition_id, slot, s)]
         a = u.abilities.add(id=slot, level=1, shape=1, geo_id=GEO, ability_type=kind, sort_order=slot, icon=NPC_ICON,
                             activated=kind != PASSIVE, target_enemy=kind != PASSIVE, target_self=kind == PASSIVE)
         if kind == BASIC:
             a.name_key = f"{stem}_ABILBASIC_NAME"
         elif kind == SPECIAL:
             like = specials[min(n_special, len(specials) - 1)] if specials else None
-            letter = "AB"[raid_kits.dialect(src).slot_names[1:3].index(s.var)]  # first special -> A, second -> B
+            names = raid_kits.dialect(src).slot_names[1:3]  # first special -> A, second -> B
+            letter = "ABC"[names.index(s.var) if s.var in names else n_special]
             a.name_key = f"{stem}_ABILSPECIAL{letter}_NAME"
             a.mana_cost = like.mana_cost if like else 3
             a.initial_mana = like.initial_mana if like else 0
@@ -583,7 +596,7 @@ def hero_variant(gd: Gamedata, definition_id: int, level: int, rarity: int, gear
     top = max((a.level for a in u.abilities), default=1)
     for slot, s in slots.items():
         if slot not in have and s.kind == "passive":
-            cast = (definition_id, slot) in CAST_SLOTS
+            cast = slot_kind(definition_id, slot, s) == "special"
             have[slot] = u.abilities.add(id=slot, level=top, shape=1, geo_id=GEO, activated=cast,
                                          ability_type=SPECIAL if cast else PASSIVE, sort_order=slot, icon=NPC_ICON)
             if s.cls:

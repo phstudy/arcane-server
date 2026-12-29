@@ -123,13 +123,36 @@ EVENT_ROSTERS: dict[int, Roster] = {
 }
 
 
-# Event -> the AI its enemies play, where the battle script has one written for that event's villain: it casts his
-# abilities in a fixed order (videos show the summons as his first turn); his team picks as with the common AI. The
+# Event -> the AI its enemies play, where the battle script has one written for units of that event: a villain casts
+# his abilities in a fixed order (videos show the summons as his first turn), a minion holds one back while it would
+# do nothing (a hyena's taunt while another taunts); the others pick as with the common AI. The
 # AI levels (smart_ai.PVE_ENEMY_AIS) do not replace these.
 EVENT_AIS: dict[int, int] = {
     1284646027873280: 497159177986233,  # Daisy Duck vs Jafar: special B, special A, basic
     5294044306083562: 2212734168791121,  # Goofy vs Scar: special B (his hyenas), special A, basic
     5209236775002059: 3256869712979831,  # Donald Duck vs Hades: ability 4 (his imps), basic, special B, special A
+    2021021100000002: 7336168162234921,  # Mother Knows Best: B, A, A, basic, ability 4 (a Royal Guard)
+    5612093870412211: 7771044350078785,  # Hero's Duty: the Giant Cy-Bug's B, A, basic, A, basic
+    5612093870412212: 7771044350078785,  # and its Prestige
+    5612093870412291: 562585766604388,  # Big Hero 6: Yokai's A, B, basic
+    5612093870412292: 562585766604388,  # and its Prestige
+    5612093870412251: 2108678840274280,  # EVE: Yokai's A, B, basic
+    3869304641759927: 5883119438351639,  # WALL-E: Yokai and Captain Gantu
+    2021070800000003: 8453152194049318,  # Wendy: Smee's B, B, A
+    2021070800000004: 8453152194049318,  # Peter Pan: Captain Hook's B, A, basic; Smee
+    5690402817139380: 5250797744828458,  # The Guardian Lair: when the Genie uses special A
+    4014865103971579: 8770158726395519,  # Intergalactic Rune Rumble: Zurg
+    1156881387706621: 7132390805377490,  # Supervillain Scuffle: Syndrome
+    1876905024679515: 2749939442343084,  # Heroic Showdown: Syndrome's guards
+    7131609029447898: 8705202359155147,  # Let's Be Friends: the Dummies and Gabby Gabby
+    4440754481351241: 2584679090064962,  # No Strings Attached: the Dummies
+    7670222639716126: 1426806838734975,  # Playtime's Over: the Dummies
+    5612093870412201: 6438840214935627,  # Sensational Scuffle: the Imps
+    5612093870412202: 6438840214935627,  # and its Prestige
+    5612093870412203: 6438840214935627,  # Platinum Battle: the Imps
+    2941832011120001: 4039896061126302,  # The Boneyard: the Bone Skull Hyenas and the hyenas
+    7183181787773297: 532500568276700,  # The Vile Cavern: the hyenas
+    4114142567709716: 532500568276700,  # The Final Showdown: the hyenas
 }
 
 

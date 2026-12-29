@@ -76,6 +76,7 @@ class Dialect:
     harmful: str  # ... the kind that tenacity resists
     helpful: str  # ... the helpful kind
     team_of: str  # `<team_of>(n,t)`: the units next to a unit in its own team's formation (and the unit itself if t)
+    row_of: str  # `<x>.<row_of>(v)`: every unit in v's row (front or back) of its team
     basic_orders: tuple[str, ...]  # `<order>(context,n)`: a unit uses its basic attack on n (its slot 0 cast at n)
 
 
@@ -131,6 +132,8 @@ def dialect(src: str) -> Dialect:
     helpful = next(k for k in kind_values if k != harmful)
     team_of = _most(rf"prototype\.({i})=function\(n,t\)\{{var i=\[\];return\(t=void 0===t\?!1:t\)&&i\.push\(n\)",
                     src, "the formation neighbours")
+    row_of = _most(rf"prototype\.({i})=function\(n,t\)\{{void 0===t&&\(t=!0\);var i=\[\];return this\.{i}\("
+                   rf"function\(t\)\{{t\.{i}\(n\)&&i\.push\(t\)\}}\),i\}}", src, "the row of a unit")
     orders = tuple(sorted({m for m, _ in re.findall(
         rf"prototype\.({i})=function\(t,n\)\{{var [^{{}}]*?\(({i})=this\.{re.escape(own)}\(0\)\)[^{{}}]*?"
         rf"this\.{re.escape(battle)}\.{i}\(this\.{i},\2,n,", src)}))
@@ -138,7 +141,7 @@ def dialect(src: str) -> Dialect:
         raise ValueError("battle script: cannot find the basic attack orders")
     return Dialect(factory, extend, parser_of, slot_data, ability_parser, parse, names, passive,
                    max(proj, key=lambda n: bases[n]), switch, own, *tpl, by_slot, target, targets, damage, heal,
-                   apply_effect, effect_kind, kinds, harmful, helpful, team_of, orders)
+                   apply_effect, effect_kind, kinds, harmful, helpful, team_of, row_of, orders)
 
 
 def _num(s: str) -> int:
@@ -501,6 +504,9 @@ def target_uses(src: str, ability_class: str) -> frozenset[str]:
                     out.add("damage")
                 if re.search(rf"\.(?:{heal})\({_ID}[,)]", seg_team):
                     out.add("helpful")
+            # a charge along the target's row: it gathers the row's units, and another method strikes each it passes
+            if re.search(rf"\.{re.escape(d.row_of)}\({v}\)", seg) and re.search(rf"\.(?:{dmg})\({_ID}[,)]", body):
+                out.add("damage")
             if re.search(rf"\.(?:{heal})\({v}[,)]", seg):
                 out.add("helpful")
             if re.search(rf"\.(?:{dmg})\({v}[,)]", seg) or re.search(rf"\.(?:{orders})\([\w$.]+,{v}\)", seg):

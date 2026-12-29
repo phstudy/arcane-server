@@ -1099,7 +1099,7 @@ def test_battle_script_names_are_found_in_the_target_clients_script():
                                   projectile_base="Y", slot_switch="V5", slot_ability="Nt",
                                   template_of="Xt", battle="vt", templates="Yt", unit_data="zt", template_id="Zt",
                                   slot_abilities="y3", target="On", targets="Ln", damage=("rn", "un"), heal=("Mn", "kn"), apply_effect="ri",
-                                  effect_kind="Qu", kinds="Q", harmful="Ju", helpful="Wu", team_of="Wn",
+                                  effect_kind="Qu", kinds="Q", harmful="Ju", helpful="Wu", team_of="Wn", row_of="Sl",
                                   basic_orders=("B2", "H2", "U2", "y2"))
 
 
