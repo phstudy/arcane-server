@@ -246,6 +246,10 @@ JAFAR_TIERS = (
 # ability of the battle script: Ability.battle_granted_id -> the class that escapes with that chance.
 ESCAPE_ABILITIES = {100: 3199653842256127, 80: 2344290104519944, 60: 4690220209548957, 40: 7192972942164038,
                     20: 6687971608604396}
+# Prince Eric's finisher in Ursula's raid (ABILITY_RAID_PRINCEERIC, "Avast!"), another battle-granted ability: the script
+# plays the battle's event cinematic and defeats Big Ursula. The battle's rule PRINCE_ERIC_RULE keeps it dark until she
+# is at 5% of her health or less.
+PRINCE_ERIC, ERIC_FINISHER, PRINCE_ERIC_RULE = 3940153952957, 1282780612110422, 4437725675583164
 ABILITY_GEO = 44  # Ability.geo_id of every known raid unit's ability
 # Server-played members' daily ticket income: this share of the personal daily limit, varying per member. Active
 # members aimed at the daily limit (1000 energy a day: the free energy plus three refreshes); from 70% up (ours) the
@@ -1805,6 +1809,9 @@ def build_battle(game: Game, c: Ctx, battle_index: int, units: list[B.Unit], spe
         u.unit_slot_type = bb.LEADER_SLOT if leader and u.definition_id == leader else 0
         if escape:
             add_escape(u, escape)
+        if u.definition_id == PRINCE_ERIC and PRINCE_ERIC_RULE in bs.mutators:
+            add_battle_ability(u, ERIC_FINISHER, "ABILITY_RAID_PRINCEERIC_NAME", "ABILITY_RAID_PRINCEERIC_DESC",
+                               "icons_units_shared/raid_prince_eric_ability", target_enemy=True)
     del human.squads[:]
     human.squads.add(encounter="0").units.extend(units)
     del human.spells[:]
@@ -1867,11 +1874,18 @@ def _keep_environments(bs: B, kept: list[str]) -> None:
 
 def add_escape(u: B.Unit, percent: int) -> None:
     """The Escape ability every character gets in a Realm of Infinite Desires battle (RAID_JAFAR_RD_TK_03_SHARED_
-    GRANTEDABILITY): a battle-granted ability (the script escapes with `percent` chance), in the next free slot."""
-    u.abilities.add(name_key="ABILITY_ESCAPE_NAME", desc_key=f"ABILITY_ESCAPE_{percent}PCT_DESC",
-                    icon="icons_units_shared/raid_flee", activated=True, level=1, shape=1, target_self=True,
+    GRANTEDABILITY): the script escapes with `percent` chance."""
+    add_battle_ability(u, ESCAPE_ABILITIES[percent], "ABILITY_ESCAPE_NAME", f"ABILITY_ESCAPE_{percent}PCT_DESC",
+                       "icons_units_shared/raid_flee", target_self=True)
+
+
+def add_battle_ability(u: B.Unit, granted_id: int, name_key: str, desc_key: str, icon: str, *,
+                       target_self: bool = False, target_enemy: bool = False) -> None:
+    """A battle-granted ability of the battle script (Ability.battle_granted_id), in the unit's next free slot."""
+    u.abilities.add(name_key=name_key, desc_key=desc_key, icon=icon, activated=True, level=1, shape=1,
+                    target_self=target_self, target_enemy=target_enemy,
                     geo_id=ABILITY_GEO, id=max((a.id for a in u.abilities), default=-1) + 1,
-                    ability_type=bb.ABILITY_TYPE["SPECIAL"], battle_granted_id=ESCAPE_ABILITIES[percent],
+                    ability_type=bb.ABILITY_TYPE["SPECIAL"], battle_granted_id=granted_id,
                     sort_order=max((a.sort_order for a in u.abilities), default=0) + 1)
 
 

@@ -911,6 +911,43 @@ async def test_battle_end_carries_a_milestone_status(member, server):
     assert raids.RAIDS[raids.URSULA].milestone_xp == cap.milestone_status.milestone_point_item_id
 
 
+@pytest.mark.parametrize("raid, tier, finisher", [(raids.URSULA, 0, True), (raids.URSULA, 5, True),
+                                                   (raids.TITANS, 0, False), (raids.JAFAR, 0, False)])
+async def test_prince_eric_brings_his_finisher_to_ursulas_raid(member, server, raid, tier, finisher):
+    """ABILITY_RAID_PRINCEERIC (Avast!): Prince Eric, and nobody else, has it in every battle against Ursula; the
+    battle's rule (PRINCE_ERIC_RULE) keeps it dark until Big Ursula is nearly beaten."""
+    game = _game(server)
+    p = game.player(USER_ID)
+    eric = next((u for u in p.unit_inventory if u.definition_id == raids.PRINCE_ERIC), None)
+    if eric is None:
+        eric = p.unit_inventory.add()
+        eric.CopyFrom(p.unit_inventory[0])
+        eric.definition_id = raids.PRINCE_ERIC
+    eric.rarity, eric.gear_tier = 7, 9
+    game.save(USER_ID)
+    others = [u for u in _train_squad(member, game, rarity=7, gear_tier=9) if u != raids.PRINCE_ERIC][:4]
+    _fund(game, CLUB_ID, raid, tier)
+    st = raids.load_state(game, CLUB_ID, raid)
+    st["unlocked"] = 6
+    raids.save_state(game, CLUB_ID, raid, st)
+    s = await _start(member, raid, tier)
+    start = await member.call("raid_battle_start", pb.RaidBattleStartRequest(
+        raid=pb.RaidIdentifier(raid_id=raid, tier_index=tier), units=[raids.PRINCE_ERIC, *others],
+        attempt_id=s.attempt_id), pb.RaidBattleStartResponse)
+    bs, _ = _enemies(start)
+    human = next(p for p in bs.players if p.is_human)
+    have = {u.definition_id: [a for a in u.abilities if a.battle_granted_id == raids.ERIC_FINISHER]
+            for u in human.squads[0].units}
+    assert {d for d, a in have.items() if a} == ({raids.PRINCE_ERIC} if finisher else set())
+    if finisher:
+        [a] = have[raids.PRINCE_ERIC]
+        assert (a.name_key, a.desc_key, a.icon) == ("ABILITY_RAID_PRINCEERIC_NAME", "ABILITY_RAID_PRINCEERIC_DESC",
+                                                    "icons_units_shared/raid_prince_eric_ability")
+        ids = [x.id for u in human.squads[0].units if u.definition_id == raids.PRINCE_ERIC for x in u.abilities]
+        assert len(set(ids)) == len(ids)
+        assert raids.PRINCE_ERIC_RULE in bs.mutators and len(bs.event_cinematics) == 1
+
+
 async def test_jafar_heroic_has_no_escape_and_unlocks_after_tier_5(member, server):
     game = _game(server)
     _train_squad(member, game, rarity=7, gear_tier=9)
