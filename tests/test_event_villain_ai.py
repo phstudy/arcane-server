@@ -108,3 +108,25 @@ def test_gabby_gabby_acts(game):
 def test_the_memory_guard_can_taunt(game):
     u = script_minions.templates(game.gamedata)[MEMORY_GUARD]
     assert Counter(a.ability_type for a in u.abilities if a.activated) == {1: 1, 3: 3}
+
+
+# --- Heroic Showdown: one guard hides the others -------------------------------------------------------------------
+
+HEROIC_SHOWDOWN, SYNDROME, CY_BUG = 1876905024679515, 8063684444320327, 3026417329322044
+RIFLE_GUARD, SMOKE_GUARD = 3053795370654951, 108161813674962  # same looks; the second throws a smoke grenade
+
+
+@pytest.mark.parametrize(("tier", "rifles", "bugs"), [(0, 1, 2), (1, 3, 4), (2, 3, 4), (3, 3, 4), (4, 3, 5)])
+def test_heroic_showdown_has_one_smoke_guard(game, tier, rifles, bugs):
+    """In every stage of the original one guard's first move puts all the others in Stealth, himself left out. The
+    event's Syndrome looks for that guard as the battle opens, and its AI has him wait while Syndrome is hidden."""
+    cat = ev.catalog(game)
+    e = cat.events[HEROIC_SHOWDOWN]
+    p = ev.event_enemy_plan(game.gamedata, cat, e, e.tiers[tier])
+    assert [Counter(s.content_id for s in w) for w in p.waves] == [
+        {SYNDROME: 1, SMOKE_GUARD: 1, RIFLE_GUARD: rifles, CY_BUG: bugs}]
+
+
+def test_the_smoke_guard_can_throw_his_grenade(game):
+    u = script_minions.templates(game.gamedata)[SMOKE_GUARD]
+    assert [(a.id, a.ability_type) for a in u.abilities if a.activated][:2] == [(0, 1), (1, 3)]

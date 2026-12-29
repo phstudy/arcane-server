@@ -67,8 +67,9 @@ EVENT_ROSTERS: dict[int, Roster] = {
     # both copy a Mind Worker on their team and spawn more (the tier text: Mind Workers join)
     4014865103971579: Roster((4234654631076577, 5217059940040723), (MIND_WORKER,)),
     # Heroic Showdown: the tier text names an empowered Syndrome: his event class (its mutator, aura
-    # Event_Onboarding_Elastigirl_A, empowers him and his team); his minions: his Security (guess)
-    1876905024679515: Roster((8063684444320327,), (3053795370654951,)),
+    # Event_Onboarding_Elastigirl_A, empowers him and his team); two kinds of his Security: the
+    # second, which he and the AI look for, hides the others with a smoke grenade
+    1876905024679515: Roster((8063684444320327,), (3053795370654951, 108161813674962)),
     # Supers Collide: Supervillain Scuffle: the tier text empowers Syndrome and his Security (aura
     # Event_202004_Incredibles_C: 8 mutators, all on his class); the Security class with an evade-at-low-health
     # passive slot, also Security Breach's
