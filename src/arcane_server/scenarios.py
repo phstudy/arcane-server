@@ -121,13 +121,13 @@ def _tiers(raid_id: int) -> int:
     return raids.RAIDS[raid_id].tiers
 
 
-def _expedition_params() -> dict[str, Param]:
+def _expedition_params(floor: int = 1) -> dict[str, Param]:
     from arcane_server.handlers import expeditions
 
     return {"difficulty": Param(f"1-based expedition tier, 1..{len(expeditions.TIERS)}; default 1",
                                 _parse_int(1, len(expeditions.TIERS)), lambda _p: 1),
-            "floor": Param(f"1-based floor, 1..{expeditions.NUM_FLOORS}; default 1",
-                           _parse_int(1, expeditions.NUM_FLOORS), lambda _p: 1)}
+            "floor": Param(f"1-based floor, 1..{expeditions.NUM_FLOORS}; default {floor}",
+                           _parse_int(1, expeditions.NUM_FLOORS), lambda _p: floor)}
 
 
 # --- the scenarios --------------------------------------------------------------------------------------------------
@@ -637,8 +637,10 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in (
         "Home > Club adventures > Club Expedition > ENTER FLOOR n: the treasure room on the board (tap it to open); a "
         "battle room's squad select lists the spent units with their cooldown",
         _expedition_treasure_room,
-        {**_expedition_params(), "spent": Param("how many of the account's strongest units were used in the "
-                                                "expedition today; default 0", _parse_int(0, 500), lambda _p: 0)}),
+        # floor 3: the first that has a treasure room on every tier
+        {**_expedition_params(floor=3),
+         "spent": Param("how many of the account's strongest units were used in the expedition today; default 0",
+                        _parse_int(0, 500), lambda _p: 0)}),
     Scenario(
         "expedition-members",
         "the club's expedition of this season at the tier, the floors before cleared, started `hours` ago and played "

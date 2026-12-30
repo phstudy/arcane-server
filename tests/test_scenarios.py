@@ -68,11 +68,11 @@ async def _treasure_room_lands(c: GameClient, game) -> None:
     # the 3 strongest units are spent today, until the expedition's day ends
     strongest = sorted(game.player(c.public_id).unit_inventory, key=lambda u: (-u.power_rating, u.definition_id))[:3]
     assert list(s.unit_status.consumed_units) == [u.definition_id for u in strongest] and s.unit_status.refresh_time
-    layout = (await c.call("get_floor_layout", pb.ExpeditionFloorLayoutRequest(level=0),
+    layout = (await c.call("get_floor_layout", pb.ExpeditionFloorLayoutRequest(level=2),
                            pb.ExpeditionFloorLayoutResponse)).layout
     (index,) = layout.chest_rooms_with_pending_rewards
     room = next(r for r in layout.rooms if r.index == index)
-    res = await c.call("claim_chest_room", pb.ExpeditionClaimChestRoomRequest(x=room.x, y=room.y, floor=0,
+    res = await c.call("claim_chest_room", pb.ExpeditionClaimChestRoomRequest(x=room.x, y=room.y, floor=2,
                                                                               room_index=index),
                        pb.ExpeditionClaimChestRoomResponse)
     assert res.reward.source == pb.EXPEDITION and res.reward.title_key == "EXPEDITION_CHEST_REWARD"
@@ -385,7 +385,7 @@ async def test_raid_in_progress_members_hit_the_flagged_titan(aiohttp_client, se
     (" raid-reward: raid=jafar , tier=1 ", {"raid": raids.JAFAR, "tier": 1, "chests": 1}),
     ("raid-in-progress:raid=titans", {"raid": raids.TITANS, "tier": 1, "health": 100, "defeated": 0, "squad": 0,
                                       "members_hit": 0, "target": 0}),
-    ("expedition-treasure-room", {"difficulty": 1, "floor": 1, "spent": 0}),
+    ("expedition-treasure-room", {"difficulty": 1, "floor": 3, "spent": 0}),
     ("unit-star-up:unit=12", {"unit": 12}),
     ("campaign-squad:units=Horned_King+mickey_mouse", {"units": ("horned_king", "mickey_mouse"), "gear": 1,
                                                        "spells": ()}),

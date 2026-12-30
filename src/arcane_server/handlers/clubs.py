@@ -1026,6 +1026,12 @@ def server_played_members(game: Game, club_id: str) -> list[str]:
     return [m.public_id for m in club_members(game, club_id) if _is_ai(game, m.public_id)]
 
 
+def playing_members(game: Game, club_id: str) -> int:
+    """How many of the club's members play its club modes: people, and the members the server plays."""
+    ids = [m.public_id for m in club_members(game, club_id)]
+    return sum(not _is_ai(game, i) for i in ids) + len(server_played_members(game, club_id))
+
+
 def club_view(session: Session) -> ClubContext:
     """The caller's club after simulating the other members, with its roster filled in."""
     ctx = require_club(session)

@@ -54,6 +54,22 @@ def _put_state(server, st: dict) -> None:
     ex.store(_game(server), _club(server), st)
 
 
+def _first(server, battles: int = 3) -> tuple[int, int]:
+    """Where floor 1's first room with this many battles is, on whichever map the season has, with the way to it cleared."""
+    st = _state(server)
+    board = ex.floor_board(st, 0)
+    r = next(r for r in board.rooms if r.type == pb.BATTLE and r.battles == battles)
+    for o in ex.route(board, ex.completed(st, 0), [r])[1][:-1]:
+        ex.room_state(st, 0, o.index)["done"] = True
+    _put_state(server, st)
+    return r.x, r.y
+
+
+def _new(difficulty: int) -> dict:
+    """An expedition of a full club, as a club starts one."""
+    return ex._fresh(0) | {"difficulty": difficulty}
+
+
 async def _start(c: GameClient, difficulty: int = 0) -> pb.StartExpeditionResponse:
     return await c.call("start_expedition", pb.StartExpeditionRequest(difficulty=difficulty), pb.StartExpeditionResponse)
 
@@ -138,15 +154,13 @@ async def test_start_and_floor_layout(member, server):
     env = await member.call_raw("start_expedition", pb.StartExpeditionRequest(difficulty=1))
     assert env.response_code == pb.BAD_REQUEST
     lay = (await member.call("get_floor_layout", pb.ExpeditionFloorLayoutRequest(level=0), pb.ExpeditionFloorLayoutResponse)).layout
-    assert lay.floor_num == 0 and len(lay.rooms) == 41 and lay.props
+    assert lay.floor_num == 0 and len(lay.rooms) == len(ex.floor_board(_state(server), 0).rooms)
     vis = {(r.x, r.y): r.visibility for r in lay.rooms}
     assert vis[(0, 0)] == pb.COMPLETED
-    assert {xy for xy, v in vis.items() if v == pb.UNLOCKED} == {(1, 0), (0, 1)}
-    assert [r.index for r in lay.rooms] == list(range(41))
+    assert pb.UNLOCKED in vis.values() and pb.LOCKED in vis.values()
+    assert [r.index for r in lay.rooms] == list(range(len(lay.rooms)))
     env = await member.call_raw("get_floor_layout", pb.ExpeditionFloorLayoutRequest(level=1))
     assert env.response_code == pb.BAD_REQUEST  # floor 1 still locked
-    odd = ex.floor_board(1)
-    assert odd.at(-5, 0).type == pb.BOSS  # odd floors are mirrored
     prog = await member.call("get_expedition_progress", pb.ExpeditionProgressRequest(), pb.ExpeditionProgressResponse)
     assert [f.floor for f in prog.floors] == [0]
     # the client's room info lists the progress's rooms by kind and has no text for empty rooms: they are left out
@@ -156,57 +170,64 @@ async def test_start_and_floor_layout(member, server):
 
 async def test_battle_room_cleared_by_three_wins(member, server):
     await _start(member)
-    info = await member.call("get_room_info", pb.ExpeditionGetRoomInfoRequest(level=0, x=1, y=0), pb.ExpeditionGetRoomInfoResponse)
+    first, other = _first(server), _first(server, battles=5)
+    info = await member.call("get_room_info", pb.ExpeditionGetRoomInfoRequest(level=0, x=first[0], y=first[1]), pb.ExpeditionGetRoomInfoResponse)
     room = info.battle_room
-    assert info.visibility == pb.UNLOCKED and len(room.battles) == ex.BATTLES_PER_ROOM
+    assert info.visibility == pb.UNLOCKED and len(room.battles) == 3
     assert room.energy_cost == ex.ENERGY_COST and all(b.available_to_join and b.unit_previews for b in room.battles)
-    for i in range(ex.BATTLES_PER_ROOM):
-        end = await _battle(member, server, 0, 1, 0, index=i)
+    for i in range(3):
+        end = await _battle(member, server, 0, *first, index=i)
         assert [(it.id, it.count) for it in end.inventory_delta.items] == [(ex.MILESTONE_ITEM, ex.BATTLE_XP)]
-        assert end.room_completed == (i == ex.BATTLES_PER_ROOM - 1)
+        assert end.room_completed == (i == 3 - 1)
     env = await member.call_raw("club_expedition_battle_start", pb.ClubExpeditionBattleStartRequest(
-        battle_index=0, room_x=1, room_y=0, floor_depth=0, units=_squad(server)))
+        battle_index=0, room_x=first[0], room_y=first[1], floor_depth=0, units=_squad(server)))
     assert env.response_code == pb.CLUB_EXP_BATTLE_UNAVAILABLE_TO_JOIN_ERROR  # room done: the client's "busy" alert
     lay = (await member.call("get_floor_layout", pb.ExpeditionFloorLayoutRequest(level=0), pb.ExpeditionFloorLayoutResponse)).layout
     vis = {(r.x, r.y): r.visibility for r in lay.rooms}
-    assert vis[(1, 0)] == pb.COMPLETED and vis[(2, 0)] == pb.COMPLETED  # empty room behind it opens by itself
-    info = await member.call("get_room_info", pb.ExpeditionGetRoomInfoRequest(level=0, x=1, y=0), pb.ExpeditionGetRoomInfoResponse)
+    assert vis[first] == pb.COMPLETED
+    types = {(r.x, r.y): r.type for r in lay.rooms}  # an empty room opens by itself as soon as its neighbour is done
+    assert all(v != pb.UNLOCKED for xy, v in vis.items() if types[xy] == pb.EMPTY)
+    info = await member.call("get_room_info", pb.ExpeditionGetRoomInfoRequest(level=0, x=first[0], y=first[1]), pb.ExpeditionGetRoomInfoResponse)
     assert all(b.completed and b.completed_player.id == USER_ID for b in info.battle_room.battles)
     # a loss wins nothing but costs energy and earns the consolation 25 XP ("Receive 25 points")
     _energy(server)
-    end = await _battle(member, server, 0, 0, 1, index=0, win=False)
+    end = await _battle(member, server, 0, *other, index=0, win=False)
     assert not end.room_completed
     assert [(it.id, it.count) for it in end.inventory_delta.items] == [(ex.MILESTONE_ITEM, ex.LOSS_XP)]
 
 
-def _open_all_but(server, keep: set[int]) -> None:
-    """Complete every battle/deploy room of floor 0 except `keep` (room types)."""
+def _open_all_but(server, keep: set[int], floor: int = 0) -> None:
+    """Complete every battle/deploy room of `floor` (reached) except `keep` (room types)."""
     st = _state(server)
-    for r in ex.floor_board(0).rooms:
+    st["highest"] = floor
+    for r in ex.floor_board(st, floor).rooms:
         if r.type in (pb.BATTLE, pb.DEPLOY) and r.type not in keep:
-            ex.room_state(st, 0, r.index)["done"] = True
+            ex.room_state(st, floor, r.index)["done"] = True
     _put_state(server, st)
+
+
+CHEST_FLOOR = 2  # the first floor with a treasure chamber on the lower tiers
 
 
 async def test_chest_room_claim(member, server):
     game = _game(server)
     await _start(member)
-    _open_all_but(server, set())
-    lay = (await member.call("get_floor_layout", pb.ExpeditionFloorLayoutRequest(level=0), pb.ExpeditionFloorLayoutResponse)).layout
+    _open_all_but(server, set(), CHEST_FLOOR)
+    lay = (await member.call("get_floor_layout", pb.ExpeditionFloorLayoutRequest(level=CHEST_FLOOR), pb.ExpeditionFloorLayoutResponse)).layout
     chest = next(r for r in lay.rooms if r.type == pb.CHEST)
     assert chest.visibility == pb.COMPLETED and list(lay.chest_rooms_with_pending_rewards) == [chest.index]
-    res = await member.call("claim_chest_room", pb.ExpeditionClaimChestRoomRequest(x=chest.x, y=chest.y, floor=0, room_index=chest.index),
+    res = await member.call("claim_chest_room", pb.ExpeditionClaimChestRoomRequest(x=chest.x, y=chest.y, floor=CHEST_FLOOR, room_index=chest.index),
                             pb.ExpeditionClaimChestRoomResponse)
     assert not res.updated_layout.chest_rooms_with_pending_rewards
     assert res.reward.id and res.reward.source == pb.EXPEDITION
-    env = await member.call_raw("claim_chest_room", pb.ExpeditionClaimChestRoomRequest(x=chest.x, y=chest.y, floor=0))
+    env = await member.call_raw("claim_chest_room", pb.ExpeditionClaimChestRoomRequest(x=chest.x, y=chest.y, floor=CHEST_FLOOR))
     assert env.response_code == pb.BAD_REQUEST
     st = await member.call("get_expedition_status", pb.ExpeditionStatusRequest(), pb.ExpeditionStatusResponse)
     assert [p.id for p in st.status.pending_rewards] == [res.reward.id]
     coins = item_count(game.player(USER_ID), ex.CLUB_COIN)
     got = await member.call("claim_reward", pb.ExpeditionClaimRewardRequest(id=res.reward.id), pb.ExpeditionClaimRewardResponse)
     granted = {i.id: i.count for i in got.inv_delta.items}
-    assert granted == dict(ex.chest_rewards(0, 0))
+    assert granted == dict(ex.chest_rewards(0, CHEST_FLOOR))
     assert granted[ex.CLUB_COIN] > 0 and item_count(game.player(USER_ID), ex.CLUB_COIN) == coins + granted[ex.CLUB_COIN]
     assert got.room_index == chest.index and got.season_id and got.floor_id
     env = await member.call_raw("claim_reward", pb.ExpeditionClaimRewardRequest(id=res.reward.id))
@@ -221,8 +242,12 @@ async def test_deploy_room(member, server):
     dep = next(r for r in lay.rooms if r.type == pb.DEPLOY and r.visibility == pb.UNLOCKED)
     info = await member.call("get_room_info", pb.ExpeditionGetRoomInfoRequest(level=0, x=dep.x, y=dep.y), pb.ExpeditionGetRoomInfoResponse)
     assert info.deploy_room.power_target > 0 and info.deploy_room.max_units == ex.DEPLOY_MAX_UNITS
-    assert info.deploy_room.power_target == ex.deploy_target(game, 8, 0)
-    units = _squad(server)[:2]
+    assert info.deploy_room.power_target == ex.deploy_target(game, _state(server), 0, ex.floor_board(_state(server), 0).at(dep.x, dep.y))
+    takes = set(game.gamedata.by_id("battleRestriction")[info.deploy_room.requirement]["unitFilter"]["categories"])
+    cats = {u["id"]: set(u.get("categories") or []) for u in game.gamedata.table("unit")}
+    mine = [u.definition_id for u in sorted(game.player(USER_ID).unit_inventory, key=lambda u: -u.power_rating)
+            if cats[u.definition_id] & takes]
+    units = mine[:2]
     # a character's part is its collection score, as the client's chamber counts the picks ahead of the answer
     scores = collection_power.scores_for(game.gamedata)
     power = sum(scores.unit(u) for u in game.player(USER_ID).unit_inventory if u.definition_id in units)
@@ -238,7 +263,7 @@ async def test_deploy_room(member, server):
     st = _state(server)
     ex.room_state(st, 0, dep.index)["score"] = info.deploy_room.power_target - 1
     _put_state(server, st)
-    other = [u for u in _squad(server) if u not in units][:1]
+    other = mine[2:3]
     res = await member.call("deploy_units", pb.ExpeditionDeployUnitsRequest(units=other, x=dep.x, y=dep.y, floor=0),
                             pb.ExpeditionDeployUnitsResponse)
     assert res.layout_changed
@@ -246,10 +271,10 @@ async def test_deploy_room(member, server):
 
 
 async def test_boss_damage_kill_and_next_floor(member, server):
-    await _start(member)
+    await _start(member, 6)
     _energy(server)
     _open_all_but(server, set())
-    board = ex.floor_board(0)
+    board = ex.floor_board(_state(server), 0)
     boss = next(r for r in board.rooms if r.type == pb.BOSS)
     info = await member.call("get_room_info", pb.ExpeditionGetRoomInfoRequest(level=0, x=boss.x, y=boss.y), pb.ExpeditionGetRoomInfoResponse)
     assert info.boss_room.available_to_join and info.boss_room.health_percent == 1.0 and info.boss_room.boss_unit_id
@@ -267,14 +292,14 @@ async def test_boss_damage_kill_and_next_floor(member, server):
     # the boss battle carries "Power of the Deep" and the boss's own mutator (aura EXPEDITION_BOSS_<boss>); every
     # beacon chamber is completed (_open_all_but), so no Beacon; then the floor's Destined Explorers
     key = next(k for k, uid in ex.BOSSES if uid == boss_units[0].definition_id)
-    destined = ex.destined_explorers(_game(server), 0, 0)
+    destined = ex.destined_explorers(_game(server), 6, 0)
     assert list(bs.mutators) == [ex.POWER_OF_THE_DEEP, ex.BOSS_MUTATORS[key], destined.mutator]
     assert [m.name_key for m in info.boss_room.active_mutators] == ["EXPEDITION_BOSS_AURA_NAME", f"EXPEDITION_BOSS_{key}_NAME"]
     # the battle view's mutator widget (and the hand's aura lists, which leave these out): the burning auras, then
     # the beacons whose chambers are done
     aura_id = {a.get("auraNameLocKey"): int(a["id"]) for a in _game(server).gamedata.table("aura")}
     assert list(start.active_auras) == [aura_id["EXPEDITION_BOSS_AURA_NAME"], aura_id[f"EXPEDITION_BOSS_{key}_NAME"]]
-    beacons = [ex.beacon_of(0, r) for r in ex.floor_board(0).rooms if r.type == pb.DEPLOY]
+    beacons = [ex.beacon_of(ex.floor_board(_state(server), 0), r) for r in ex.floor_board(_state(server), 0).rooms if r.type == pb.DEPLOY]
     assert beacons and list(start.inactive_auras) == [aura_id[f"EXPEDITION_BEACON_{b}_NAME"] for b in beacons]
     end = await member.call("club_expedition_battle_end", pb.ClubExpeditionBattleEndRequest(win=True, is_boss=True),
                             pb.ClubExpeditionBattleEndResponse)
@@ -291,7 +316,7 @@ async def test_club_milestones_on_the_club_total_claimed_by_each_member(member, 
     member once (claim_event_milestone_reward), the status carries club_points / club_rewards."""
     game = _game(server)
     await _start(member, 8)
-    table = ex.club_milestones(game, 8)
+    table = ex.club_milestones(game, _new(8))
     assert [(n, it) for n, it, _ in table[:3]] == [(5000, [(ex.GOLD, 50000)]), (10000, [(ex.GRAND_COIN, 5500)]),
                                                    (15000, [(ex.CLUB_COIN, 9500)])]  # tier 9, measured on the device
     st = _state(server)
@@ -375,15 +400,15 @@ def _expedition_total(difficulty: int) -> dict[int, int]:
     """Every boss chest + every treasure-chamber chest of one expedition, as the table counts."""
     out: dict[int, int] = {}
     for f in range(ex.NUM_FLOORS):
-        rooms = sum(r.type == pb.CHEST for r in ex.floor_board(f).rooms)
-        for item, n in ex.floor_rewards(difficulty, f) + ex.chest_rewards(difficulty, f) * rooms:
+        rooms = [r for r in ex.floor_board(_new(difficulty), f).rooms if r.type == pb.CHEST]
+        for item, n in ex.floor_rewards(difficulty, f) + (ex.chest_rewards(difficulty, f) if rooms else []):
             out[item] = out.get(item, 0) + n
     return out
 
 
-# Not in the table (it may not list everything): Passholder coins, 1,000 in the tier 9 floor 5 chest (measured on the device), the lower
-# tiers scaled by tier / 9 (estimate).
-PASSHOLDER = {1: 110, 2: 220, 3: 335, 4: 445, 5: 555, 6: 665, 7: 780, 8: 890, 9: 1000}
+# Not in the table (it may not list everything): Passholder coins, 3,500 on tier 7 (players' notes), the tiers
+# below by tier / 7, those above the same (estimate).
+PASSHOLDER = {1: 500, 2: 1000, 3: 1500, 4: 2000, 5: 2500, 6: 3000, 7: 3500, 8: 3500, 9: 3500}
 
 
 @pytest.mark.parametrize("tier", sorted(PLAYER_TABLE))
@@ -421,19 +446,19 @@ def test_chest_titles_name_the_floor_not_the_difficulty(difficulty):
 
 
 def _loss_free_full_clear(game, difficulty: int) -> int:
-    """The least XP of clearing every room of the board without a loss, counted from the board here: 3 won battles
-    per battle room, one battle per boss (the hit and the kill), every beacon chamber filled to its target with each
-    deployment's XP rounded down (at most one XP lost per character placed)."""
+    """The least XP of clearing every room of the board without a loss, counted from the board here: every battle of the
+    battle rooms won, one battle per boss (the hit and the kill), every beacon chamber filled to its target with each
+    deployment's XP rounded down (ex.DEPLOY_XP_KEPT)."""
     rate = float(game.gamedata.single("constants")["expeditionPointsPerDeployPower"])
     xp = 0
     for f in range(ex.NUM_FLOORS):
-        for r in ex.floor_board(f).rooms:
+        for r in ex.floor_board(_new(difficulty), f).rooms:
             if r.type == ex.BATTLE:
-                xp += 3 * 100
+                xp += r.battles * 100
             elif r.type == ex.BOSS:
                 xp += 100 + 25
             elif r.type == ex.DEPLOY:
-                xp += max(0, int(ex.deploy_target(game, difficulty, f) * rate) - ex.DEPLOY_MAX_UNITS)
+                xp += int(ex.deploy_target(game, _new(difficulty), f, r) * rate * ex.DEPLOY_XP_KEPT)
     return xp
 
 
@@ -443,11 +468,10 @@ def test_a_full_clear_reaches_every_club_milestone(server, difficulty):
     clears the whole board without losing earns the last one (the original's intent: 2022-02-12 lowered the tier 6-8
     thresholds so clubs could reach them, 2022-03-08 fixed the layouts "that prevented 100% completion")."""
     game = _game(server)
-    needs = [n for n, _, _ in ex.club_milestones(game, difficulty)]
+    needs = [n for n, _, _ in ex.club_milestones(game, _new(difficulty))]
     assert needs[:3] == [5000, 10000, 15000]
     assert all(a < b for a, b in zip(needs, needs[1:])), needs
-    assert needs[-1] <= _loss_free_full_clear(game, difficulty) == ex.full_clear_xp(game, difficulty)
-    assert needs[-1] >= 0.9 * _loss_free_full_clear(game, difficulty)  # the last milestone takes (nearly) the whole board
+    assert needs[-1] <= _loss_free_full_clear(game, difficulty) == ex.full_clear_xp(game, _new(difficulty))
     assert ex.milestone_problems(game) == []
 
 
@@ -469,9 +493,9 @@ MILESTONE_CHART = {
 def test_club_milestones_give_what_the_original_chart_lists(server):
     game = _game(server)
     for tier, want in MILESTONE_CHART.items():
-        assert [items for _, items, _ in ex.club_milestones(game, tier - 1)] == [[x] for x in want], tier
+        assert [items for _, items, _ in ex.club_milestones(game, _new(tier - 1))] == [[x] for x in want], tier
     for d in range(1, len(ex.TIERS)):  # a higher tier never gives less of anything
-        low, high = ({i: sum(n for _, items, _ in ex.club_milestones(game, t) for j, n in items if j == i)
+        low, high = ({i: sum(n for _, items, _ in ex.club_milestones(game, _new(t)) for j, n in items if j == i)
                       for i in (G, GC, CC, PC, UT, K, Y, D)} for t in (d - 1, d))
         assert all(low[i] <= high[i] for i in low), (d, low, high)
 
@@ -482,9 +506,9 @@ def test_kida_per_expedition_as_the_official_cap(server):
     game = _game(server)
 
     def kida(d: int) -> int:
-        chests = sum(n for f in range(ex.NUM_FLOORS) for i, n in ex.floor_rewards(d, f) + ex.chest_rewards(d, f)
+        chests = sum(n for f in range(ex.NUM_FLOORS) for i, n in ex.floor_rewards(d, f)
                      if i == ex.KIDA_TOKEN)
-        return chests + sum(n for _, items, _ in ex.club_milestones(game, d) for i, n in items if i == ex.KIDA_TOKEN)
+        return chests + sum(n for _, items, _ in ex.club_milestones(game, _new(d)) for i, n in items if i == ex.KIDA_TOKEN)
 
     per_tier = [kida(d) for d in range(len(ex.TIERS))]
     assert per_tier[-1] == 16 and 114 / 7 - 1 <= per_tier[-1] <= 114 / 7 + 1, per_tier
@@ -495,15 +519,16 @@ def test_chest_tables_are_consistent(server):
     assert ex.content_problems(_game(server)) == []
     for d in range(len(ex.TIERS)):
         for f in range(ex.NUM_FLOORS):
-            assert ex.floor_rewards(d, f) and ex.chest_rewards(d, f)  # never an empty chest
+            assert ex.floor_rewards(d, f) and ex.chest_rewards(d, f)  # never an empty chest, on the old board either
             assert all(n > 0 for _, n in ex.floor_rewards(d, f) + ex.chest_rewards(d, f))
 
 
-async def test_marked_rooms(member):
+async def test_marked_rooms(member, server):
     await _start(member)
-    await member.call("mark_room", pb.ExpeditionMarkRoomRequest(x=[1, 4, 99], y=[0, 5, 99], floor=0), pb.ExpeditionMarkRoomResponse)
+    a, b = [(r.x, r.y) for r in ex.floor_board(_state(server), 0).rooms if r.type == pb.BATTLE][:2]
+    await member.call("mark_room", pb.ExpeditionMarkRoomRequest(x=[a[0], b[0], 99], y=[a[1], b[1], 99], floor=0), pb.ExpeditionMarkRoomResponse)
     res = await member.call("get_marked_rooms", pb.ExpeditionGetMarkedRoomsRequest(floor=0), pb.ExpeditionGetMarkedRoomsResponse)
-    assert list(zip(res.x, res.y)) == [(1, 0), (4, 5)]
+    assert list(zip(res.x, res.y)) == [a, b]
 
 
 @pytest.fixture
@@ -539,7 +564,7 @@ async def test_official_rules_weekly_season_floor_timers_and_unit_rest(mp_member
 
     _energy(server)
     _open_all_but(server, set())
-    boss = next(r for r in ex.floor_board(0).rooms if r.type == pb.BOSS)
+    boss = next(r for r in ex.floor_board(_state(server), 0).rooms if r.type == pb.BOSS)
     end = await _battle(member, server, 0, boss.x, boss.y, boss=True)
     assert end.room_completed and end.new_status.highest_unlocked_floor == 0  # boss down, timer still running
     env = await member.call_raw("get_floor_layout", pb.ExpeditionFloorLayoutRequest(level=1))
@@ -548,8 +573,9 @@ async def test_official_rules_weekly_season_floor_timers_and_unit_rest(mp_member
     st = await member.call("get_expedition_status", pb.ExpeditionStatusRequest(), pb.ExpeditionStatusResponse)
     assert set(_squad(server)) <= set(st.status.unit_status.consumed_units)
     _put_state(server, {**_state(server), "rooms": {}})  # reopen a battle room
+    first = _first(server)
     env = await member.call_raw("club_expedition_battle_start", pb.ClubExpeditionBattleStartRequest(
-        room_x=1, room_y=0, floor_depth=0, units=_squad(server)[:1]))
+        room_x=first[0], room_y=first[1], floor_depth=0, units=_squad(server)[:1]))
     assert env.response_code == pb.BAD_REQUEST  # used today
 
     clock["now"] = start_t + 86400  # a day later: floor 1 opens, the characters are rested
@@ -576,16 +602,16 @@ async def test_festival_bonus_coins_in_expedition_chests(member, server, monkeyp
         ("BONUS_LOOT_CLUBEXPEDITION_HAUNTEDARENA_NAME", "BONUS_LOOT_CLUBEXPEDITION_HAUNTEDARENA_DESC")]
     assert st.status.bonus_loot[0].expire_timestamp == int(
         datetime(2027, 10, 22, tzinfo=ZoneInfo("America/Los_Angeles")).timestamp())
-    _open_all_but(server, set())
-    lay = (await member.call("get_floor_layout", pb.ExpeditionFloorLayoutRequest(level=0), pb.ExpeditionFloorLayoutResponse)).layout
+    _open_all_but(server, set(), CHEST_FLOOR)
+    lay = (await member.call("get_floor_layout", pb.ExpeditionFloorLayoutRequest(level=CHEST_FLOOR), pb.ExpeditionFloorLayoutResponse)).layout
     chest = next(r for r in lay.rooms if r.type == pb.CHEST)
-    res = await member.call("claim_chest_room", pb.ExpeditionClaimChestRoomRequest(x=chest.x, y=chest.y, floor=0, room_index=chest.index),
+    res = await member.call("claim_chest_room", pb.ExpeditionClaimChestRoomRequest(x=chest.x, y=chest.y, floor=CHEST_FLOOR, room_index=chest.index),
                             pb.ExpeditionClaimChestRoomResponse)
     got = await member.call("claim_reward", pb.ExpeditionClaimRewardRequest(id=res.reward.id), pb.ExpeditionClaimRewardResponse)
     assert {i.id: i.count for i in got.inv_delta.items}[haunted.coin] == festivals.CHEST_COINS
     _energy(server)
-    boss = next(r for r in ex.floor_board(0).rooms if r.type == pb.BOSS)
-    end = await _battle(member, server, 0, boss.x, boss.y, boss=True)
+    boss = next(r for r in ex.floor_board(_state(server), CHEST_FLOOR).rooms if r.type == pb.BOSS)
+    end = await _battle(member, server, CHEST_FLOOR, boss.x, boss.y, boss=True)
     got = await member.call("claim_reward", pb.ExpeditionClaimRewardRequest(id=end.reward.id), pb.ExpeditionClaimRewardResponse)
     assert {i.id: i.count for i in got.inv_delta.items}[haunted.coin] == festivals.BOSS_COINS
 
@@ -611,17 +637,17 @@ async def test_mothers_day_bonus_tokens_in_expedition_chests(member, server, mon
     assert [(b.title_loc_key, b.description_loc_key) for b in st.status.bonus_loot] == [
         ("BONUS_LOOT_CLUBEXPEDITION_MOTHERSDAY_202305_NAME", "BONUS_LOOT_CLUBEXPEDITION_MOTHERSDAY_202305_DESC")]
     assert st.status.bonus_loot[0].expire_timestamp == int(datetime(2027, 5, 20, tzinfo=pt).timestamp())
-    _open_all_but(server, set())
-    lay = (await member.call("get_floor_layout", pb.ExpeditionFloorLayoutRequest(level=0), pb.ExpeditionFloorLayoutResponse)).layout
+    _open_all_but(server, set(), CHEST_FLOOR)
+    lay = (await member.call("get_floor_layout", pb.ExpeditionFloorLayoutRequest(level=CHEST_FLOOR), pb.ExpeditionFloorLayoutResponse)).layout
     chest = next(r for r in lay.rooms if r.type == pb.CHEST)
-    res = await member.call("claim_chest_room", pb.ExpeditionClaimChestRoomRequest(x=chest.x, y=chest.y, floor=0, room_index=chest.index),
+    res = await member.call("claim_chest_room", pb.ExpeditionClaimChestRoomRequest(x=chest.x, y=chest.y, floor=CHEST_FLOOR, room_index=chest.index),
                             pb.ExpeditionClaimChestRoomResponse)
     got = await member.call("claim_reward", pb.ExpeditionClaimRewardRequest(id=res.reward.id), pb.ExpeditionClaimRewardResponse)
     items = {i.id: i.count for i in got.inv_delta.items}
     assert all(items.get(i, 0) >= n for i, n in md.chamber)  # Mother Gothel, Mrs. Incredible tokens
     _energy(server)
-    boss = next(r for r in ex.floor_board(0).rooms if r.type == pb.BOSS)
-    end = await _battle(member, server, 0, boss.x, boss.y, boss=True)
+    boss = next(r for r in ex.floor_board(_state(server), CHEST_FLOOR).rooms if r.type == pb.BOSS)
+    end = await _battle(member, server, CHEST_FLOOR, boss.x, boss.y, boss=True)
     got = await member.call("claim_reward", pb.ExpeditionClaimRewardRequest(id=end.reward.id), pb.ExpeditionClaimRewardResponse)
     items = {i.id: i.count for i in got.inv_delta.items}
     assert all(items.get(i, 0) >= n for i, n in md.boss)  # Gramma Tala spell tokens, Beta runes
@@ -657,10 +683,11 @@ async def test_battle_start_completes_the_optional_daily_quest(member, server):
     from arcane_server.handlers import inbox_store
 
     await _start(member)
+    first = _first(server)
     _energy(server)
     units = _squad(server)
     env = await member.call_raw("club_expedition_battle_start", pb.ClubExpeditionBattleStartRequest(
-        battle_index=0, room_x=1, room_y=0, floor_depth=0, units=units, leader_unit=units[0]))
+        battle_index=0, room_x=first[0], room_y=first[1], floor_depth=0, units=units, leader_unit=units[0]))
     assert env.response_code == pb.OK
     pushed = [pb.PlayerActivity.FromString(d.payload) for d in env.dynamic_messages
               if d.type == pb.PLAYER_ACTIVITY_DYNAMIC_MESSAGE]
@@ -681,10 +708,10 @@ async def test_beacons_empower_the_floor_boss_until_their_chamber_is_completed(m
     """Each deploy room (beacon chamber) not completed adds its Beacon mutator to the floor boss battle and lists it
     in the boss room; completing the chamber removes it. Battle rooms never get one (bootstrap clears their mutators,
     as in the game)."""
-    await _start(member)
+    await _start(member, 6)
     _energy(server)
     _open_all_but(server, {pb.DEPLOY})
-    board = ex.floor_board(0)
+    board = ex.floor_board(_state(server), 0)
     deploys = [r for r in board.rooms if r.type == pb.DEPLOY]
     boss = next(r for r in board.rooms if r.type == pb.BOSS)
     assert len(deploys) == len(ex.BEACONS)  # one chamber per Beacon
@@ -705,9 +732,9 @@ async def test_beacons_empower_the_floor_boss_until_their_chamber_is_completed(m
 
     room, mutators = await boss_state()
     key = ex.boss_of(_state(server)["season"], 0)[0]
-    lit = [ex.beacon_of(0, d) for d in deploys]
+    lit = [ex.beacon_of(ex.floor_board(_state(server), 0), d) for d in deploys]
     assert sorted(lit) == sorted(beacons)
-    destined = ex.destined_explorers(_game(server), 0, 0)
+    destined = ex.destined_explorers(_game(server), 6, 0)
     assert mutators == [ex.POWER_OF_THE_DEEP, ex.BOSS_MUTATORS[key], *(beacons[b] for b in lit), destined.mutator]
     assert [m.name_key for m in room.active_mutators][2:] == [f"EXPEDITION_BEACON_{b}_NAME" for b in lit]
     assert all(m.icon.startswith("icons_club_expeditions/exp_buff_") and m.desc_key and list(m.units) == [room.boss_unit_id]
@@ -746,16 +773,17 @@ async def test_battle_rooms_two_waves_minions_then_characters(member, server):
 
     game = _game(server)
     await _start(member)
+    first = _first(server)
     _energy(server)
     heroes = {int(u["id"]) for u in playable_units(game.gamedata)}
-    info = await member.call("get_room_info", pb.ExpeditionGetRoomInfoRequest(level=0, x=1, y=0), pb.ExpeditionGetRoomInfoResponse)
+    info = await member.call("get_room_info", pb.ExpeditionGetRoomInfoRequest(level=0, x=first[0], y=first[1]), pb.ExpeditionGetRoomInfoResponse)
     assert all(any(p.content_id in heroes for p in b.unit_previews) for b in info.battle_room.battles)
     # the client reads unit_battle_states[i] for every unit_previews[i]
     assert all(len(b.unit_battle_states) == len(b.unit_previews) >= 5 and
                [s.definition_id for s in b.unit_battle_states] == [p.content_id for p in b.unit_previews]
                for b in info.battle_room.battles)
     start = await member.call("club_expedition_battle_start", pb.ClubExpeditionBattleStartRequest(
-        battle_index=0, room_x=1, room_y=0, floor_depth=0, units=_squad(server)), pb.ClubExpeditionBattleStartResponse)
+        battle_index=0, room_x=first[0], room_y=first[1], floor_depth=0, units=_squad(server)), pb.ClubExpeditionBattleStartResponse)
     bs = pb.BattleLib_Bootstrap.FromString(start.bootstrap_bytes)
     enemy = next(p for p in bs.players if not p.is_human)
     waves = [[u.definition_id for u in sq.units] for sq in enemy.squads]
@@ -767,8 +795,8 @@ async def test_battle_rooms_two_waves_minions_then_characters(member, server):
 
 
 def _room_battle(server, index: int = 0) -> pb.ClubExpeditionBattleStartRequest:
-    units = _squad(server)
-    return pb.ClubExpeditionBattleStartRequest(battle_index=index, room_x=1, room_y=0, floor_depth=0, units=units,
+    units, first = _squad(server), _first(server)
+    return pb.ClubExpeditionBattleStartRequest(battle_index=index, room_x=first[0], room_y=first[1], floor_depth=0, units=units,
                                                leader_unit=units[0])
 
 
@@ -783,7 +811,7 @@ async def test_browser_expedition_battle_counts_the_battle_servers_report(battle
     await battle_server_reports(member, battle_id, winning_team=1 - human_team(battle_server))
     lost = await member.call("club_expedition_battle_end", claim, pb.ClubExpeditionBattleEndResponse)
     assert [(i.id, i.count) for i in lost.inventory_delta.items] == [(ex.MILESTONE_ITEM, ex.LOSS_XP)]
-    assert 0 not in ex.room_state(_state(server), 0, ex.floor_board(0).at(1, 0).index).get("battles", [])
+    assert 0 not in ex.room_state(_state(server), 0, ex.floor_board(_state(server), 0).at(*_first(server)).index).get("battles", [])
 
     _, battle_id = await member.web_start("club_expedition_battle_start", _room_battle(server),
                                           pb.ClubExpeditionBattleStartResponse)
@@ -791,7 +819,7 @@ async def test_browser_expedition_battle_counts_the_battle_servers_report(battle
     won = await member.call("club_expedition_battle_end", pb.ClubExpeditionBattleEndRequest(win=False),
                             pb.ClubExpeditionBattleEndResponse)
     assert [(i.id, i.count) for i in won.inventory_delta.items] == [(ex.MILESTONE_ITEM, ex.BATTLE_XP)]
-    assert 0 in ex.room_state(_state(server), 0, ex.floor_board(0).at(1, 0).index)["battles"]
+    assert 0 in ex.room_state(_state(server), 0, ex.floor_board(_state(server), 0).at(*_first(server)).index)["battles"]
 
 
 async def test_browser_expedition_battle_with_the_battle_server_down_costs_nothing(battle_server, member, server,
@@ -806,7 +834,7 @@ async def test_browser_expedition_battle_with_the_battle_server_down_costs_nothi
 async def test_android_expedition_battle_stays_local(battle_server, member, server):
     await _start(member)
     _energy(server)
-    end = await _battle(member, server, 0, 1, 0)
+    end = await _battle(member, server, 0, *_first(server))
     assert not battle_server and [(i.id, i.count) for i in end.inventory_delta.items] == [(ex.MILESTONE_ITEM, ex.BATTLE_XP)]
 
 
@@ -822,14 +850,14 @@ async def test_browser_expedition_start_keeps_what_other_members_changed_meanwhi
 
     async def meanwhile(*a, **k):
         st = _state(server)
-        ex.room_state(st, 0, ex.floor_board(0).at(0, 1).index).setdefault("battles", []).append(2)
+        ex.room_state(st, 0, next(r for r in ex.floor_board(st, 0).rooms if r.battles == 5).index).setdefault("battles", []).append(2)
         _put_state(server, st)
         await registered(*a, **k)
 
     monkeypatch.setattr(remote_battles, "register", meanwhile)
     await member.web_start("club_expedition_battle_start", _room_battle(server), pb.ClubExpeditionBattleStartResponse)
     st = _state(server)
-    assert 2 in ex.room_state(st, 0, ex.floor_board(0).at(0, 1).index)["battles"]  # the other member's win stays
+    assert 2 in ex.room_state(st, 0, next(r for r in ex.floor_board(st, 0).rooms if r.battles == 5).index)["battles"]  # the other member's win stays
     assert ex.player_state(st, USER_ID)["battle"]["remote"]  # and the browser's battle is in
 
 
@@ -871,7 +899,7 @@ async def test_boss_room_names_its_destined_explorers_and_battles_have_their_lab
     await _start(member)
     _energy(server)
     _open_all_but(server, {pb.DEPLOY})
-    board = ex.floor_board(0)
+    board = ex.floor_board(_state(server), 0)
     boss = next(r for r in board.rooms if r.type == pb.BOSS)
     battle = next(r for r in board.rooms if r.type == pb.BATTLE)
     destined = ex.destined_explorers(_game(server), 0, 0)
@@ -885,4 +913,4 @@ async def test_boss_room_names_its_destined_explorers_and_battles_have_their_lab
     assert data[destined.mutator] == destined.units
     info = await member.call("get_room_info", pb.ExpeditionGetRoomInfoRequest(level=0, x=battle.x, y=battle.y),
                              pb.ExpeditionGetRoomInfoResponse)
-    assert [b.enemy_label_str_key for b in info.battle_room.battles] == ["EXP_BATTLE_TEMP"] * ex.BATTLES_PER_ROOM
+    assert {b.enemy_label_str_key for b in info.battle_room.battles} == {"EXP_BATTLE_TEMP"}

@@ -5,15 +5,17 @@ treasure chest, boss, empty). Expedition content was server-only and is not in g
 expeditionEnergy, expeditionStartEnergyCount, expeditionDamageBattleActivityTrackerId,
 expeditionPointsPerDeployPower, the energy's energyConstants), so it is rebuilt here from what we have:
 
-- Board: the one known floor layout (server content, content/expeditions/floor_layout.json: 41 rooms + props),
-  mirrored on odd floors. Floors and difficulties are 0-based (the client unlocks entrance i when
-  i <= highest_unlocked_floor and sends the difficulty's list index).
+- Boards: tiers 4-9 have maps of their own, several per floor, one a season (content/expeditions/floor_maps.json:
+  players' maps of the original; _map_board); tiers 1-3 use tier 4's. A battle room or beacon chamber may take only some
+  categories (room_rule). An expedition started before the maps keeps the board it had (floor_layout.json, mirrored on
+  odd floors). Floors and difficulties are 0-based (the client unlocks entrance i when i <= highest_unlocked_floor and
+  sends the difficulty's list index).
 - Visibility (measured on the device on every room of the layout): the entrance (0,0) is completed; a room next to a
   completed room is UNLOCKED, others LOCKED; empty and treasure rooms complete themselves as soon as they unlock. A
   treasure room then holds a chest for each member (`chest_rooms_with_pending_rewards`) until claim_chest_room.
 - Battles: as measured on the device (game_mode 15, enemy AI, minions, battle_values,
   environment; -8 expedition energy per battle, +100 Club Expedition XP per win). A battle room has
-  `BATTLES_PER_ROOM` battles; it completes when all are won. The boss room's health persists between attempts
+  3, 5 or 10 battles; it completes when all are won. The boss room's health persists between attempts
   (damage = the expeditionDamageBattleActivityTrackerId activity value); defeating the boss completes the floor:
   a floor chest (PendingRaidReward) and the next floor unlocks.
 - Deploy rooms: units deployed add their collection scores (what the client's chamber counts ahead of the answer)
@@ -44,13 +46,15 @@ import hashlib
 import json
 import math
 import random
+import re
 import sqlite3
 import uuid
 from dataclasses import dataclass
 from functools import cache
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from arcane_server import battle_bootstrap as bb
+from arcane_server import battle_restrictions
 from arcane_server import collection_power, content_data, clock, energy, remote_pve
 from arcane_server.clock import day_end, day_start
 from arcane_server.handlers import clubs, festivals
@@ -68,15 +72,20 @@ DAY = 86400
 SEASON_S = 14 * DAY  # single-player default (config.Toggles.expedition_season_s; gamedata clubDungeonDurationS: 7 days)
 DEFAULT_ORIGIN = 1549677600  # constants.clubDungeonStartTimestamp (expeditions replaced the club dungeon)
 NUM_FLOORS = 5
-BATTLES_PER_ROOM = 3
+OLD_ROOM_BATTLES = 3  # battles of a battle room of the old board, and at most of a small club's
+SMALL_CLUB = 10  # members who play (server-played ones included); fewer get OLD_ROOM_BATTLES at most (ours)
 ENERGY_COST = 8  # club_expedition_battle_start: inventory_delta expedition energy -8 (measured on the device)
 BATTLE_XP = 100  # club_expedition_battle_end: +100 Club Expedition XP per won battle (measured on the device)
 # Tier 9, measured on the device: a battle room lost / forfeited gives 25 points; the victory screen of a boss kill shows 125 XP
 # in all = the damage-dealt BATTLE_XP + the kill's
 LOSS_XP = 25
 BOSS_KILL_XP = 25
-DEPLOY_MAX_UNITS = 10
-DEPLOY_TARGET_UNITS = 6  # target = this many characters at the floor's enemy strength (estimate)
+DEPLOY_MAX_UNITS = 10  # characters a member may place in one chamber a day (EXPEDITION_DEPLOY_ROOM_NO_MORE_UNITS: "today")
+DEPLOY_XP_KEPT = 0.93
+DEPLOY_TARGET_UNITS = 6  # a small club's target = this many characters at the floor's enemy strength (ours)
+# The other clubs' targets: the players' tier 7 notes have 93,500 for the categories a squad needs five of and 74,500 for
+# Aladdin's four, so this much a character; the other tiers in proportion to their enemies' strength (estimate).
+BEACON_SCORE, BEACON_SCORE_TIER, BEACON_STEP = 18_700, 7, 500
 GAME_MODE_EXPEDITION = 15
 GOLD, TRAINING, GEMS = 13, 26, 31
 MILESTONE_ITEM = 6911782870902533  # MILESTONE_CLUB_EXPEDITION_REWARD_POINT
@@ -108,11 +117,12 @@ BOSS_MUTATORS = {"JAFAR": 8110984863946374, "QUEENOFHEARTS": 4493620729725895, "
 # to it (CLUB_EXPEDITION_DEPLOY_ROOM_GIVES_BONUS, EXPEDITION_INFO). So every deploy room of the floor that is not
 # completed adds one Light of the Beacon mutator to that floor's boss battle, club-wide, until it is completed; battle
 # rooms get none (the battle room bootstrap of the server content has no mutators). The client counts the same rooms for
-# the boss's beacon orbs (DEPLOY rooms whose visibility is not COMPLETED). The script has four Beacon mutators (aura
-# EXPEDITION_BEACON_<key>, boss only); which chamber lights which one is not known: the floor's deploy rooms take them
-# in room order (estimate; the known floor has exactly four).
-BEACONS = (("OFFENSE", 3863583983314361), ("SPEED", 2415168790346849), ("TENACITY", 2737958661039794),
-           ("DAMAGEREDUCTION", 3858666571712655))
+# four Beacon mutators (aura EXPEDITION_BEACON_<key>, boss only). Some of the floors' maps note which chamber lights
+# which one: four chambers one of each, tier 6's two the first two. On the others the chambers take them in room order
+# (estimate).
+BEACONS = (("OFFENSE", 3863583983314361), ("DAMAGEREDUCTION", 3858666571712655), ("SPEED", 2415168790346849),
+           ("TENACITY", 2737958661039794))
+BEACON_CODES = {"of": "OFFENSE", "de": "DAMAGEREDUCTION", "sp": "SPEED", "te": "TENACITY"}  # in floor_maps.json
 
 # Destined Explorers (the client's expedition info, EXPEDITION_INFO): per tier, the franchise whose characters are
 # the floor's Destined Explorers, floor by floor (none on a floor the info does not list). Each names the gamedata
@@ -178,6 +188,7 @@ MILESTONE_ART = {GOLD: "store_coins_2x_m/coins_2x_m", GRAND_COIN: "store_2x_curr
 CLUB_MILESTONES_KNOWN = (5000, 10_000, 15_000)
 CLUB_MILESTONE_LAST = 0.95
 CLUB_MILESTONE_STEP = 500
+CLUB_MILESTONE_PACE = 5000  # the known ones are this far apart; the later ones never further (estimate)
 # Server-played members (Toggles.server_played_club_members) play the board themselves (estimates): each looks in
 # every AI_VISIT_S (seeded per member and season, the first visit AI_FIRST_VISIT_S after the start) and spends the
 # expedition energy the gamedata gives them (start count, regeneration, cap) at ENERGY_COST a battle, after filling the
@@ -219,12 +230,30 @@ def energy_item(game: Game) -> int:
     return int(_const(game, "expeditionEnergy", DEFAULT_ENERGY_ITEM))
 
 
+# What a room of a floor map asks for, by the map's code: its characters' categories (any of them).
+NEEDS: dict[str, tuple[str, ...]] = {
+    "ANY": (), "ADV": ("ADVENTURER",), "ALA": ("ALADDIN",), "DTH": ("DOWNTOWN_HERO",), "DTV": ("DOWNTOWN_VILLAIN",),
+    "FRO": ("FROZEN",), "GAR": ("GARGOYLES",), "INC": ("THE_INCREDIBLES",), "KIN": ("KINGDOM",), "OCE": ("OCEANIC",),
+    "ONG": ("ONWARD", "GARGOYLES"), "ONW": ("ONWARD",), "PET": ("PETER_PAN",), "TAN": ("TANGLED",), "WIL": ("WILDS",),
+}
+WIDER_NEED = {"GAR": "ONG", "ONW": "ONG"}  # asked for instead where the category has no rule of its own
+ROOM_RULE = re.compile(r"CLUB_EXPEDITION_ROOM_REQUIREMENT_DESC_(\w+?)(?:_TIER_(\d))?")
+# How many characters of its category a battle room asks for, where the gamedata has several rules for a tier: up to tier
+# 6 what the players' maps note (3, these 5), above it the most (their tier 7 notes: 5 of the Kingdom, 4 of Aladdin).
+ASKED, ASKED_MORE, MOST_FROM_TIER = 3, frozenset({"ADVENTURER", "OCEANIC"}), 7
+FIRST_MAPPED_TIER = 4  # the lowest tier the players mapped; the tiers below use its maps (estimate)
+ROCKS = ("node_rock_A", "node_rock_B", "node_rock_C", "node_rock_D", "node_rock_F")
+
+
 @dataclass(frozen=True)
 class Room:
     index: int
     x: int
     y: int
     type: int
+    battles: int = 0  # a battle room's battles
+    need: str = "ANY"  # NEEDS key: whom a battle room or beacon chamber takes
+    beacon: str = ""  # BEACONS key of a beacon chamber, "" where the map does not note it
 
 
 @dataclass(frozen=True)
@@ -236,19 +265,76 @@ class Floor:
         return next((r for r in self.rooms if (r.x, r.y) == (x, y)), None)
 
 
+class Plan(NamedTuple):
+    """Which boards an expedition is played on: fixed when the club starts it."""
+
+    season: int  # picks each floor's map
+    small: bool  # a club of fewer than SMALL_CLUB
+    difficulty: int  # the tier, 0-based
+
+
+def plan_of(st: dict[str, Any]) -> Plan | None:
+    """The state's Plan; None = the old board, for an expedition started before the floors had maps."""
+    return Plan(int(st["season"]), bool(st.get("small")), int(st["difficulty"])) if st.get("maps") else None
+
+
+def floor_board(st: dict[str, Any], floor: int) -> Floor:
+    return plan_board(plan_of(st), floor)
+
+
+def plan_board(plan: Plan | None, floor: int) -> Floor:
+    if plan is None:
+        return _old_board(floor)
+    maps = floor_maps(plan.difficulty)[floor]
+    return _map_board(max(plan.difficulty, FIRST_MAPPED_TIER - 1), floor, plan.season % len(maps), plan.small)
+
+
+def floor_maps(difficulty: int) -> list[list[list[str]]]:
+    """A tier's maps, per floor."""
+    return content_data.doc("expeditions/floor_maps.json")["tiers"][str(max(difficulty + 1, FIRST_MAPPED_TIER))]
+
+
+@cache
+def _map_board(difficulty: int, floor: int, version: int, small: bool) -> Floor:
+    """A floor map (content expeditions/floor_maps.json, one string per row, one word per cell): START, "_" an empty
+    room, <need><battles> a battle room, *<need> a beacon chamber (with -<BEACON_CODES> where its
+    Beacon is noted), CHEST, BOSS, "o" a rock, "." nothing. The entrance is
+    (0, 0), rows run from the far side (highest y) to the near one; rooms are indexed in (x, y) order."""
+    grid = [row.split() for row in floor_maps(difficulty)[floor][version]]
+    [(sx, sy)] = [(x, y) for y, row in enumerate(grid) for x, cell in enumerate(row) if cell == "START"]
+    kinds = {"START": EMPTY, "_": EMPTY, "CHEST": CHEST, "BOSS": BOSS}
+    cells, props = [], []
+    for y, row in enumerate(grid):
+        for x, cell in enumerate(row):
+            at = (x - sx, sy - y)
+            if cell == ".":
+                continue
+            if cell == "o":
+                rock = _rng("rock", difficulty, floor, version, *at).choice(ROCKS)
+                props.append(pb.ExpeditionProp(x=at[0], y=at[1], prefab=f"expeditions_board/{rock}", size_x=1, size_y=1))
+            elif cell in kinds:
+                cells.append((*at, kinds[cell], 0, "ANY"))
+            elif cell[0] == "*":
+                need, _, beacon = cell[1:].partition("-")
+                cells.append((*at, DEPLOY, 0, need, BEACON_CODES[beacon] if beacon else ""))
+            else:
+                n = int(cell[3:])
+                cells.append((*at, BATTLE, min(n, OLD_ROOM_BATTLES) if small else n, cell[:3]))
+    return Floor(tuple(Room(i, *c) for i, c in enumerate(sorted(cells))), tuple(props))
+
+
 @cache
 def _template() -> pb.ExpeditionFloorLayout:
     return content_data.message("expeditions/floor_layout.json", "layout", pb.ExpeditionFloorLayout)
 
 
 @cache
-def floor_board(floor: int) -> Floor:
-    """The board of a floor: the known layout, mirrored left/right on odd floors; rooms indexed in (x, y)
-    order."""
+def _old_board(floor: int) -> Floor:
+    """The board every floor had before the maps: one layout, mirrored left/right on odd floors."""
     t = _template()
     mirror = floor % 2 == 1
     cells = sorted(((-r.x if mirror else r.x), r.y, r.type) for r in t.rooms)
-    rooms = tuple(Room(i, x, y, typ) for i, (x, y, typ) in enumerate(cells))
+    rooms = tuple(Room(i, x, y, typ, OLD_ROOM_BATTLES if typ == BATTLE else 0) for i, (x, y, typ) in enumerate(cells))
     props = []
     for p in t.props:
         q = pb.ExpeditionProp()
@@ -257,6 +343,79 @@ def floor_board(floor: int) -> Floor:
             q.x = -(p.x + max(p.size_x, 1) - 1)
         props.append(q)
     return Floor(rooms, tuple(props))
+
+
+@cache
+def _room_rules(gd: Gamedata) -> tuple[dict[tuple[int, frozenset[str]], int], dict[frozenset[str], int]]:
+    """The gamedata battle restrictions of expedition rooms: ({(tier 1..9, categories): battle room rule}, {categories:
+    beacon chamber rule}). A battle rule asks for a number of characters of the categories (none: stars and gear only);
+    of several, by ASKED. A beacon rule only names the categories a character must be in."""
+    names = {int(c["id"]): c["nameKey"].removeprefix("UNIT_CATEGORY_") for c in gd.table("unitCategory")}
+    battle: dict[tuple[int, frozenset[str]], tuple[int, int]] = {}
+    beacon: dict[frozenset[str], int] = {}
+    for r in gd.table("battleRestriction"):
+        m = ROOM_RULE.fullmatch(r.get("descriptionKey") or "")
+        if m is None:
+            continue
+        filters = battle_restrictions.required_filters(r)
+        if m[2] is None:
+            cats = frozenset(names[int(c)] for c in (r.get("unitFilter") or {}).get("categories") or ())
+            beacon[cats] = min(int(r["id"]), beacon.get(cats, int(r["id"])))
+            continue
+        cats = frozenset(names[int(c)] for _, f in filters for c in f["categories"])
+        if not cats and m[1] != "DEFAULT":
+            continue  # a row that names a category only in its text
+        tier, n = int(m[2]), sum(n for n, _ in filters)
+        fit = -n if tier >= MOST_FROM_TIER else abs(n - (5 if cats <= ASKED_MORE else ASKED))
+        battle[tier, cats] = min((fit, int(r["id"])), battle.get((tier, cats), (fit, int(r["id"]))))
+    return {k: rule for k, (_, rule) in battle.items()}, beacon
+
+
+def battle_rule(gd: Gamedata, difficulty: int, need: str) -> int:
+    """The battle restriction of a battle room that asks for `need` (NEEDS), 0 on a tier without such a rule."""
+    rules, _ = _room_rules(gd)
+    rule = rules.get((difficulty + 1, frozenset(NEEDS[need])), 0)
+    return battle_rule(gd, difficulty, WIDER_NEED[need]) if not rule and need in WIDER_NEED else rule
+
+
+def beacon_rule(gd: Gamedata, need: str) -> int:
+    """The battle restriction whose categories a beacon chamber's characters must be in, 0 for a chamber that takes
+    everybody."""
+    return _room_rules(gd)[1].get(frozenset(NEEDS[need]), 0) if NEEDS[need] else 0
+
+
+def room_rule(gd: Gamedata, difficulty: int, r: Room) -> int:
+    """The battle restriction of a battle room or beacon chamber (0: everybody may come)."""
+    if r.type == DEPLOY:
+        return beacon_rule(gd, r.need)
+    return battle_rule(gd, difficulty, r.need) if r.type == BATTLE else 0
+
+
+def room_title(rule: int, r: Room) -> str:
+    """The battle room popup's banner: the category it asks for, else NO RESTRICTIONS."""
+    return f"UNIT_CATEGORY_{NEEDS[r.need][0]}" if rule and NEEDS[r.need] else "EXPEDITION_NO_REQUIREMENT_ROOMS"
+
+
+def plan_problems(game: Game) -> list[str]:
+    """Startup check: every tier has maps for every floor, each with one boss room and a treasure chamber exactly where
+    the tier's chests have one, and somebody can meet every rule their rooms use."""
+    gd, problems = game.gamedata, []
+    for d in range(len(TIERS)):
+        maps = floor_maps(d)
+        if len(maps) != NUM_FLOORS or not all(maps):
+            problems.append(f"floor_maps.json: tier {d + 1} does not have maps for {NUM_FLOORS} floors")
+            continue
+        rules = set()
+        for f, versions in enumerate(maps):
+            for v in range(len(versions)):
+                rooms = _map_board(max(d, FIRST_MAPPED_TIER - 1), f, v, False).rooms
+                rules |= {room_rule(gd, d, r) for r in rooms if r.type == BATTLE}
+                for name, kind, want in (("boss room", BOSS, 1), ("treasure chamber", CHEST, int(bool(_chest_table(d)[1][f])))):
+                    if (n := sum(r.type == kind for r in rooms)) != want:
+                        problems.append(f"tier {d + 1} floor {f + 1} map {v + 1}: {n} {name}s, not {want}")
+        problems += [f"tier {d + 1}: battle room rule {rule}: {why}" for rule in sorted(rules)
+                     if (why := battle_restrictions.unsatisfiable(gd, rule))]
+    return problems
 
 
 @cache
@@ -330,12 +489,20 @@ def _ref_score(game: Game, difficulty: int, floor: int) -> int:
     return collection_power.scores_for(game.gamedata).unit(_ref_unit(difficulty, floor))
 
 
-def deploy_target(game: Game, difficulty: int, floor: int) -> int:
-    return _deploy_target(game.gamedata, difficulty, floor)
+def deploy_target(game: Game, st: dict[str, Any], floor: int, r: Room) -> int:
+    return _deploy_target(game.gamedata, int(st["difficulty"]), floor, plan_of(st), r)
 
 
-def _deploy_target(gd: Gamedata, difficulty: int, floor: int) -> int:
-    return max(1, collection_power.scores_for(gd).unit(_ref_unit(difficulty, floor)) * DEPLOY_TARGET_UNITS)
+def _deploy_target(gd: Gamedata, difficulty: int, floor: int, plan: Plan | None, r: Room) -> int:
+    """The collection score that puts out beacon chamber `r`: BEACON_SCORE for every character a squad of its category
+    needs, in the tier's proportion; DEPLOY_TARGET_UNITS characters for a small club (and on the old board)."""
+    score = collection_power.scores_for(gd).unit
+    if plan is None or plan.small:
+        return max(1, score(_ref_unit(difficulty, floor)) * DEPLOY_TARGET_UNITS)
+    rule = gd.by_id("battleRestriction").get(battle_rule(gd, difficulty, r.need))
+    asked = sum(n for n, _ in battle_restrictions.required_filters(rule)) if rule else 0
+    target = BEACON_SCORE * (asked or AI_SQUAD) * score(_ref_unit(difficulty, floor)) / score(_ref_unit(BEACON_SCORE_TIER - 1, floor))
+    return int(target) // BEACON_STEP * BEACON_STEP
 
 
 def deploy_score(game: Game, units: list[pb.Unit]) -> int:
@@ -378,47 +545,54 @@ EXPECTED_TOTALS: tuple[dict[int, int], ...] = (
 )
 LISTED_ITEMS = frozenset({GOLD, CLUB_COIN, TRIGGER_TOKEN, DIE_TOKEN, BUCKET_TOKEN, MILO_TOKEN, KIDA_TOKEN, GAMMA_RUNE,
                          DELTA_RUNE, GRAND_COIN, ULTIMATE_TOKEN})
-# Not in the table, per tier 1..9: Passholder coins (tier 9's floor 5 boss chest: 1,000, measured on the device; the
-# lower tiers scaled by tier / 9 as before, estimate).
-NOT_LISTED: dict[int, tuple[int, ...]] = {PASSHOLDER_COIN: (110, 220, 335, 445, 555, 665, 780, 890, 1_000)}
+# Not in the table, per tier 1..9: Passholder coins (tier 9's floor 5 boss chest: 1,000, measured on the device; players'
+# notes of tier 7's chests: 3,500 in all; the tiers below by tier / 7, those above the same, estimate).
+NOT_LISTED: dict[int, tuple[int, ...]] = {PASSHOLDER_COIN: (500, 1_000, 1_500, 2_000, 2_500, 3_000, 3_500, 3_500, 3_500)}
 CHEST_TOTALS: tuple[dict[int, int], ...] = tuple(
     {**listed, **{item: per_tier[t] for item, per_tier in NOT_LISTED.items()}} for t, listed in enumerate(EXPECTED_TOTALS))
-# How a tier's total is split over the chests: (boss chest of floors 1-5, treasure chest of floors 1-5), the split at
-# tier 9; every tier splits its totals in these proportions (CHEST_STEP granularity). Tier 9 boss chests of floors 1
-# and 5 as measured on the device: floor 1 25,000 gold, 2,000 club coins, 1 Kida token (96/100);
-# floor 5 80,000 gold, 2,500 club coins, 1,000 Passholder coins, 10 Gamma and 5 Delta runes and 2
-# Kida tokens (that player had Kida maxed: the chest converted 2 Kida -> 20 Token Shop tokens);
-# floor 3's chest converted 1 token -> 10 too. So 1 Kida a floor and 2 on floor 5 = the table's 6.
-# Floors 2-4 in between. Neither boss chest had Milo tokens, so Milo's are in the treasure chambers (additional
-# rewards), with the spell tokens, the Grand / Ultimate Chest coins and the rest of the gold, club coins and runes.
-# Where no chest was measured, the split is ours (estimate); the totals are the table's.
-CHEST_SPLIT: dict[int, tuple[tuple[int, ...], tuple[int, ...]]] = {
-    GOLD: ((25_000, 38_500, 52_500, 66_500, 80_000), (11_000, 16_500, 22_500, 28_500, 34_500)),
-    CLUB_COIN: ((2_000, 2_125, 2_250, 2_375, 2_500), (775, 825, 875, 925, 975)),
-    MILO_TOKEN: ((0, 0, 0, 0, 0), (2, 2, 3, 3, 3)),
-    KIDA_TOKEN: ((1, 1, 1, 1, 2), (0, 0, 0, 0, 0)),
-    PASSHOLDER_COIN: ((0, 0, 0, 0, 1_000), (0, 0, 0, 0, 0)),
-    GAMMA_RUNE: ((0, 0, 0, 0, 10), (2, 2, 2, 2, 2)),
-    DELTA_RUNE: ((0, 0, 0, 0, 5), (1, 1, 1, 1, 1)),
-    TRIGGER_TOKEN: ((0, 0, 0, 0, 0), (1, 1, 1, 1, 1)),
-    DIE_TOKEN: ((0, 0, 0, 0, 0), (2, 2, 2, 2, 2)),
-    BUCKET_TOKEN: ((0, 0, 0, 0, 0), (2, 2, 2, 2, 2)),
-    GRAND_COIN: ((0, 0, 0, 0, 0), (1_100, 1_100, 1_100, 1_100, 1_100)),
-    ULTIMATE_TOKEN: ((0, 0, 0, 0, 0), (20, 20, 20, 20, 20)),
+# How a tier's total is split over the chests: (boss chest of floors 1-5, treasure chamber of floors 1-5), in these
+# proportions (CHEST_STEP granularity). Tiers 1-7: tier 7's chests as players noted them; what their notes leave out
+# (floor 3's treasure chamber, part of floor 5's) is what the totals leave. Tiers 8-9: tier 9's boss chests of floors 1
+# and 5 as measured, the rest as on tier 7 (estimate).
+_LAST = ((0, 0, 0, 0, 0), (0, 0, 0, 0, 1))  # all of it in the last treasure chamber
+_LOW: dict[int, tuple[tuple[int, ...], tuple[int, ...]]] = {
+    GOLD: ((12_500, 15_000, 17_500, 20_000, 25_000), (0, 0, 15_000, 15_000, 15_000)),
+    CLUB_COIN: ((950, 1_050, 1_750, 1_250, 1_500), (0, 0, 1_000, 1_000, 1_000)),
+    MILO_TOKEN: ((0, 0, 0, 0, 0), (0, 0, 3, 3, 4)),
+    KIDA_TOKEN: ((0, 0, 0, 1, 1), (0, 0, 0, 0, 0)),
+    PASSHOLDER_COIN: ((0, 0, 0, 1_000, 1_000), (0, 0, 0, 500, 1_000)),
+    GAMMA_RUNE: ((0, 0, 0, 3, 5), (0, 0, 0, 0, 4)),
+    TRIGGER_TOKEN: ((0, 0, 0, 0, 0), (0, 0, 1, 1, 1)),
+    DIE_TOKEN: ((0, 0, 0, 0, 0), (0, 0, 5, 5, 5)),
+    BUCKET_TOKEN: ((0, 0, 0, 0, 0), (0, 0, 5, 5, 5)),
+    GRAND_COIN: _LAST, ULTIMATE_TOKEN: _LAST,
 }
+_HIGH: dict[int, tuple[tuple[int, ...], tuple[int, ...]]] = {
+    GOLD: ((25_000, 38_500, 52_500, 66_500, 80_000), (0, 28_000, 28_000, 28_500, 28_500)),
+    CLUB_COIN: ((2_000, 2_125, 2_250, 2_375, 2_500), (0, 1_075, 1_100, 1_100, 1_100)),
+    MILO_TOKEN: ((0, 0, 0, 0, 0), (0, 3, 3, 3, 4)),
+    KIDA_TOKEN: ((1, 1, 1, 1, 2), (0, 0, 0, 0, 0)),
+    PASSHOLDER_COIN: _LOW[PASSHOLDER_COIN],
+    GAMMA_RUNE: ((0, 0, 0, 0, 10), (0, 2, 2, 3, 3)),
+    DELTA_RUNE: ((0, 0, 0, 0, 5), (0, 1, 1, 1, 2)),
+    DIE_TOKEN: ((0, 0, 0, 0, 0), (0, 2, 2, 3, 3)),
+    BUCKET_TOKEN: ((0, 0, 0, 0, 0), (0, 2, 2, 3, 3)),
+    GRAND_COIN: _LAST, ULTIMATE_TOKEN: _LAST,
+}
+CHEST_SPLIT = (_LOW,) * 7 + (_HIGH,) * 2  # per tier 1..9
 CHEST_STEP = {GOLD: 500, CLUB_COIN: 25}  # the table's amounts are multiples of these; other items count by one
 
 
 @cache
 def _chest_table(difficulty: int) -> tuple[tuple[tuple[tuple[int, int], ...], ...], ...]:
     """(boss chest per floor, treasure-chamber chest per floor) of a tier: each item's total split in CHEST_SPLIT's
-    proportions by largest remainder (ties to the deeper chest), so the chests add up to CHEST_TOTALS exactly (every
-    floor has one treasure chamber: the known board, mirrored)."""
-    totals = CHEST_TOTALS[min(max(difficulty, 0), len(CHEST_TOTALS) - 1)]
+    proportions by largest remainder (ties to the deeper chest), so the chests add up to CHEST_TOTALS exactly. A floor
+    without a treasure chamber has an empty one."""
+    difficulty = min(max(difficulty, 0), len(CHEST_TOTALS) - 1)
     chests: list[list[tuple[int, int]]] = [[] for _ in range(2 * NUM_FLOORS)]
-    for item, total in totals.items():
+    for item, total in CHEST_TOTALS[difficulty].items():
         step = CHEST_STEP.get(item, 1)
-        weights = [w for part in CHEST_SPLIT[item] for w in part]
+        weights = [w for part in CHEST_SPLIT[difficulty][item] for w in part]
         shares = [w * (total // step) / sum(weights) for w in weights]
         units = [int(x) for x in shares]
         for i in sorted(range(len(shares)), key=lambda i: (units[i] - shares[i], -i))[:total // step - sum(units)]:
@@ -432,19 +606,21 @@ def _chest_table(difficulty: int) -> tuple[tuple[tuple[tuple[int, int], ...], ..
 def content_problems(game: Game) -> list[str]:
     """Startup check: the chest tables cover every tier, resolve in gamedata and split exactly; every tier's club
     milestones rise and a loss-free full clear reaches them all (milestone_problems)."""
-    return chest_problems(game) + milestone_problems(game)
+    return plan_problems(game) + chest_problems(game) + milestone_problems(game)
 
 
 def milestone_problems(game: Game) -> list[str]:
     """Every tier's club milestone thresholds rise strictly, and the last is within the tier's loss-free full clear
-    (full_clear_xp): a club that clears the board earns every milestone."""
+    (full_clear_xp), on every plan: a club that clears the board earns every milestone."""
     problems = []
     for d in range(len(TIERS)):
-        needs, full = [need for need, _, _ in club_milestones(game, d)], full_clear_xp(game, d)
-        if any(a >= b for a, b in zip(needs, needs[1:])):
-            problems.append(f"tier {d + 1}: club milestone thresholds {needs} do not rise")
-        if needs[-1] > full:
-            problems.append(f"tier {d + 1}: the last club milestone needs {needs[-1]} XP, a full clear earns {full}")
+        seasons = range(max(map(len, floor_maps(d))))
+        for plan in (None, *(Plan(season, small, d) for season in seasons for small in (False, True))):
+            needs, full = _milestone_needs(game.gamedata, d, plan), _full_clear_xp(game.gamedata, d, plan)
+            if any(a >= b for a, b in zip(needs, needs[1:])):
+                problems.append(f"tier {d + 1}, {plan}: club milestone thresholds {needs} do not rise")
+            if needs[-1] > full:
+                problems.append(f"tier {d + 1}, {plan}: the last club milestone needs {needs[-1]} XP, a full clear earns {full}")
     return problems
 
 
@@ -456,14 +632,11 @@ def chest_problems(game: Game) -> list[str]:
     problems += [f"NOT_LISTED item {i} does not cover every tier" for i, v in NOT_LISTED.items() if len(v) != len(TIERS)]
     problems += [f"tier {t}: item {i} is not in LISTED_ITEMS" for t, totals in enumerate(EXPECTED_TOTALS, 1)
                  for i in totals if i not in LISTED_ITEMS]
-    for f in range(NUM_FLOORS):
-        if sum(r.type == CHEST for r in floor_board(f).rooms) != 1:
-            problems.append(f"floor {f + 1} does not have exactly one treasure chamber")
     for t, totals in enumerate(CHEST_TOTALS, 1):
         for item, total in totals.items():
             if item not in items_:
                 problems.append(f"tier {t}: unknown chest item {item}")
-            if item not in CHEST_SPLIT or not any(w for part in CHEST_SPLIT[item] for w in part):
+            if not any(w for part in CHEST_SPLIT[t - 1].get(item, ()) for w in part):
                 problems.append(f"tier {t}: no CHEST_SPLIT for item {item}")
             elif total % CHEST_STEP.get(item, 1):
                 problems.append(f"tier {t}: item {item} total {total} is not a multiple of {CHEST_STEP.get(item, 1)}")
@@ -472,7 +645,8 @@ def chest_problems(game: Game) -> list[str]:
 
 def chest_rewards(difficulty: int, floor: int) -> list[tuple[int, int]]:
     """A treasure chamber's chest (see CHEST_TOTALS / CHEST_SPLIT)."""
-    return list(_chest_table(difficulty)[1][floor])
+    chests = _chest_table(difficulty)[1]
+    return list(chests[floor] or next(filter(None, chests)))  # the old board had one on every floor
 
 
 def floor_rewards(difficulty: int, floor: int) -> list[tuple[int, int]]:
@@ -544,7 +718,7 @@ def _conn(game: Game) -> sqlite3.Connection:
 
 
 def _fresh(season: int) -> dict[str, Any]:
-    return {"season": season, "started": False, "difficulty": 0, "highest": 0, "rooms": {}, "marked": {},
+    return {"season": season, "started": False, "maps": True, "difficulty": 0, "highest": 0, "rooms": {}, "marked": {},
             "players": {}}
 
 
@@ -562,7 +736,7 @@ def store(game: Game, club_id: str, st: dict[str, Any]) -> None:
 def player_state(st: dict[str, Any], pid: str) -> dict[str, Any]:
     ps = st["players"].setdefault(pid, {})
     for k, v in (("xp", 0), ("milestones", []), ("chests", []), ("pending", []),
-                 ("units_day", 0), ("units", []), ("damage", {})):
+                 ("units_day", 0), ("units", []), ("placed", {}), ("damage", {})):
         ps.setdefault(k, v)
     return ps
 
@@ -592,7 +766,7 @@ def _adjacent(r: Room, done: set[tuple[int, int]]) -> bool:
 
 def completed(st: dict[str, Any], floor: int) -> set[tuple[int, int]]:
     """Completed cells: the entrance, explicitly completed rooms, and empty/treasure rooms reached from them."""
-    board = floor_board(floor)
+    board = floor_board(st, floor)
     done = {ENTRANCE}
     for r in board.rooms:
         if _room_state_ro(st, floor, r.index).get("done"):
@@ -607,7 +781,7 @@ def completed(st: dict[str, Any], floor: int) -> set[tuple[int, int]]:
     return done
 
 
-def route(floor: int, done: set[tuple[int, int]], goals: list[Room],
+def route(on: Floor, done: set[tuple[int, int]], goals: list[Room],
           blocked: frozenset[int] = frozenset()) -> tuple[Room, list[Room]] | None:
     """The cheapest way from the completed cells to the nearest of `goals`: (that goal, the rooms on the way not
     completed yet, the goal last). A battle, beacon or boss room costs one, an empty or treasure room nothing (it
@@ -615,7 +789,7 @@ def route(floor: int, done: set[tuple[int, int]], goals: list[Room],
     `blocked` room indexes. None when no goal can be reached (completed goals do not count)."""
     import heapq
 
-    cells = {(r.x, r.y): r for r in floor_board(floor).rooms}
+    cells = {(r.x, r.y): r for r in on.rooms}
     ends = {(g.x, g.y) for g in goals} - done
     best: dict[tuple[int, int], tuple[int, int]] = {c: (0, 0) for c in done}
     prev: dict[tuple[int, int], tuple[int, int]] = {}
@@ -649,16 +823,18 @@ def visibility(r: Room, done: set[tuple[int, int]]) -> int:
     return pb.UNLOCKED if _adjacent(r, done) else pb.LOCKED
 
 
-def beacon_of(floor: int, r: Room) -> str:
-    """The Beacon a deploy room lights: the floor's deploy rooms take BEACONS in room order (estimate)."""
-    deploys = [d.index for d in floor_board(floor).rooms if d.type == DEPLOY]
+def beacon_of(on: Floor, r: Room) -> str:
+    """The Beacon a deploy room lights: the map's, else the floor's deploy rooms take BEACONS in room order (estimate)."""
+    if r.beacon:
+        return r.beacon
+    deploys = [d.index for d in on.rooms if d.type == DEPLOY]
     return BEACONS[deploys.index(r.index) % len(BEACONS)][0]
 
 
 def active_beacons(st: dict[str, Any], floor: int) -> list[str]:
     """The Beacons burning on a floor: one per deploy room not completed yet (locked ones too, as the client counts)."""
     done = completed(st, floor)
-    return [beacon_of(floor, r) for r in floor_board(floor).rooms if r.type == DEPLOY and (r.x, r.y) not in done]
+    return [beacon_of(floor_board(st, floor), r) for r in floor_board(st, floor).rooms if r.type == DEPLOY and (r.x, r.y) not in done]
 
 
 def boss_mutators(st: dict[str, Any], floor: int) -> list[int]:
@@ -685,8 +861,8 @@ def spent_beacon_auras(game: Game, st: dict[str, Any], floor: int) -> list[int]:
     shown dimmed in the same widget (estimate: the client's widget takes active then inactive auras; which beacons
     the original listed as inactive is not known)."""
     done = completed(st, floor)
-    return [int(_aura(game, f"EXPEDITION_BEACON_{beacon_of(floor, r)}")["id"])
-            for r in floor_board(floor).rooms if r.type == DEPLOY and (r.x, r.y) in done]
+    return [int(_aura(game, f"EXPEDITION_BEACON_{beacon_of(floor_board(st, floor), r)}")["id"])
+            for r in floor_board(st, floor).rooms if r.type == DEPLOY and (r.x, r.y) in done]
 
 
 def _aura(game: Game, key: str) -> dict[str, Any]:
@@ -725,7 +901,7 @@ def destined_explorers(game: Game, difficulty: int, floor: int) -> Destined | No
 
 
 def floor_progress(st: dict[str, Any], floor: int) -> float:
-    board = floor_board(floor)
+    board = floor_board(st, floor)
     done = completed(st, floor)
     return sum(1 for r in board.rooms if (r.x, r.y) in done) / max(1, len(board.rooms))
 
@@ -777,38 +953,56 @@ def _ai_open(st: dict[str, Any], floor: int, r: Room, done: set[tuple[int, int]]
     return r.type != BOSS or float(_room_state_ro(st, floor, r.index).get("health", 1.0)) > AI_BOSS_FLOOR + 1e-9
 
 
-def _nearest_step(st: dict[str, Any], floor: int, goals: list[Room], blocked: frozenset[int]) -> Room | None:
+def _nearest_step(st: dict[str, Any], floor: int, goals: list[Room],
+                  blocked: frozenset[tuple[int, int]]) -> Room | None:
     """The room to work on now toward the nearest of `goals` the members still work on (route)."""
     done = completed(st, floor)
-    way = route(floor, done, [g for g in goals if _ai_open(st, floor, g, done)], blocked)
+    way = route(floor_board(st, floor), done, [g for g in goals if _ai_open(st, floor, g, done)],
+                frozenset(i for f, i in blocked if f == floor))
     return way[1][0] if way else None
 
 
-def ai_target(game: Game, st: dict[str, Any], now: int, blocked: frozenset[int] = frozenset()) -> tuple[int, Room] | None:
+def ai_target(game: Game, st: dict[str, Any], now: int, blocked: frozenset[tuple[int, int]] = frozenset()) -> tuple[int, Room] | None:
     """Where the server-played members fight next: toward the club's marked rooms (the nearest one; the newest floor
     first; a completed, unreachable or finished room counts as no mark), else on the newest floor along the cheapest
     way to its boss (down to AI_BOSS_FLOOR), then its beacon chambers, then its other battle rooms; once the newest
     floor has nothing left for them, the floors below it the same way, newest first, so the club finishes the board
-    without marks. `blocked`: rooms this member cannot take now (a beacon chamber it has no characters left for).
+    without marks. `blocked`: (floor, room index) this member cannot take now (it has no characters left that the room takes).
     (floor, room) or None."""
     top = unlocked_floor(game, st, now)
     for f in range(top, -1, -1):
-        board = floor_board(f)
+        board = floor_board(st, f)
         marks = [r for x, y in st["marked"].get(str(f), []) if (r := board.at(int(x), int(y))) is not None]
         if (step := _nearest_step(st, f, marks, blocked)) is not None:
             return f, step
     for f in range(top, -1, -1):
-        rooms = floor_board(f).rooms
+        rooms = floor_board(st, f).rooms
         for kinds in ((BOSS,), (DEPLOY,), (BATTLE,)):
             if (step := _nearest_step(st, f, [r for r in rooms if r.type in kinds], blocked)) is not None:
                 return f, step
     return None
 
 
+def _new_day(ps: dict[str, Any], now: int) -> None:
+    """The characters a member used today (`units`) and how many it placed in each beacon chamber (`placed`), empty again
+    once the day is over."""
+    if ps["units_day"] != day_start(now):
+        ps["units_day"], ps["units"], ps["placed"] = day_start(now), [], {}
+
+
+def _placed(ps: dict[str, Any], floor: int, r: Room, now: int) -> int:
+    return int(ps.get("placed", {}).get(f"{floor}:{r.index}", 0)) if ps["units_day"] == day_start(now) else 0
+
+
+def _place(ps: dict[str, Any], rs: dict[str, Any], floor: int, r: Room, units: list[int], power: int, now: int) -> None:
+    ps.setdefault("placed", {})[f"{floor}:{r.index}"] = _placed(ps, floor, r, now) + len(units)
+    ps["units"].extend(units)
+    rs["score"] = int(rs.get("score", 0)) + power
+
+
 def _ai_free_units(ps: dict[str, Any], player: pb.Player, t: int) -> list[pb.Unit]:
     """The member's characters not used in the expedition today, strongest first."""
-    if ps["units_day"] != day_start(t):
-        ps["units_day"], ps["units"] = day_start(t), []
+    _new_day(ps, t)
     used = set(ps["units"])
     return sorted((u for u in player.unit_inventory if u.definition_id not in used),
                   key=lambda u: (-u.power_rating, u.definition_id))
@@ -816,42 +1010,35 @@ def _ai_free_units(ps: dict[str, Any], player: pb.Player, t: int) -> list[pb.Uni
 
 def _ai_deploy(game: Game, st: dict[str, Any], floor: int, r: Room, ps: dict[str, Any], player: pb.Player,
                t: int) -> bool:
-    """Assign the member's strongest unused characters to beacon chamber `r`, never so many weak ones that the
-    chamber's DEPLOY_MAX_UNITS places could no longer reach its target (each place left still holds one character of
-    the floor's enemy strength). False if it assigned nobody."""
+    """Assign the member's strongest unused characters that beacon chamber `r` takes, up to DEPLOY_MAX_UNITS a day, until
+    its target is reached. False if it assigned nobody."""
     difficulty = int(st["difficulty"])
-    target, ref = deploy_target(game, difficulty, floor), _ref_score(game, difficulty, floor)
-    rs = room_state(st, floor, r.index)
-    score, places = int(rs.get("score", 0)), DEPLOY_MAX_UNITS - int(rs.get("deployed", 0))
-    scores = collection_power.scores_for(game.gamedata)
-    picked: list[tuple[int, int]] = []
+    target, rs = deploy_target(game, st, floor, r), room_state(st, floor, r.index)
+    scores, rule = collection_power.scores_for(game.gamedata), room_rule(game.gamedata, difficulty, r)
+    picked: list[int] = []
+    power, places = 0, DEPLOY_MAX_UNITS - _placed(ps, floor, r, t)
     for u in _ai_free_units(ps, player, t):
-        if score >= target or places <= 0:
+        if int(rs.get("score", 0)) + power >= target or len(picked) >= places:
             break
-        s = scores.unit(u)
-        if target - score - s > (places - 1) * ref:
-            break  # the rest are weaker still
-        picked.append((u.definition_id, s))
-        score, places = score + s, places - 1
+        if not rule or battle_restrictions.restriction_problem(game.gamedata, rule, [u]) is None:
+            picked.append(u.definition_id)
+            power += scores.unit(u)
     if not picked:
         return False
-    power = sum(s for _, s in picked)
-    rs["score"], rs["deployed"] = score, int(rs.get("deployed", 0)) + len(picked)
-    ps["units"].extend(u for u, _ in picked)
+    _place(ps, rs, floor, r, picked, power, t)
     ps["xp"] += int(power * float(_const(game, "expeditionPointsPerDeployPower", 0.0125)))
-    if score >= target:
+    if rs["score"] >= target:
         rs["done"] = True
     return True
 
 
-def _ai_battle(game: Game, st: dict[str, Any], floor: int, r: Room, pid: str, ps: dict[str, Any], player: pb.Player,
-               t: int, rng: random.Random) -> None:
-    """One battle of the member in room `r`: its strongest AI_SQUAD unused characters against the floor's enemies.
-    A battle room battle is won with a logistic chance on the strength ratio (BATTLE_XP, else LOSS_XP); a boss loses
-    AI_BOSS_SHARE x ratio of its health, never below AI_BOSS_FLOOR (BATTLE_XP, the damage on the boss leaderboard)."""
+def _ai_battle(game: Game, st: dict[str, Any], floor: int, r: Room, pid: str, ps: dict[str, Any], squad: list[pb.Unit],
+               rng: random.Random) -> None:
+    """One battle of the member in room `r` with `squad` against the floor's enemies. A battle room battle is won with a
+    logistic chance on the strength ratio (BATTLE_XP, else LOSS_XP); a boss loses AI_BOSS_SHARE x ratio of its health,
+    never below AI_BOSS_FLOOR (BATTLE_XP, the damage on the boss leaderboard)."""
     difficulty = int(st["difficulty"])
     scores = collection_power.scores_for(game.gamedata)
-    squad = _ai_free_units(ps, player, t)[:AI_SQUAD]
     ratio = sum(scores.unit(u) for u in squad) / max(1, _ref_score(game, difficulty, floor) * AI_SQUAD)
     if game.settings.toggles.expedition_battle_unit_cooldown:
         ps["units"].extend(u.definition_id for u in squad)
@@ -868,12 +1055,12 @@ def _ai_battle(game: Game, st: dict[str, Any], floor: int, r: Room, pid: str, ps
         ps["xp"] += BATTLE_XP
         return
     won = rs.setdefault("battles", [])
-    battle = next(b for b in range(BATTLES_PER_ROOM) if b not in won)
+    battle = next(b for b in range(r.battles) if b not in won)
     if rng.random() < 1 / (1 + math.exp(-AI_WIN_SLOPE * (ratio - 1))):
         won.append(battle)
         rs.setdefault("by", {})[str(battle)] = pid
         ps["xp"] += BATTLE_XP
-        if len(won) >= BATTLES_PER_ROOM:
+        if len(won) >= r.battles:
             rs["done"] = True
     else:
         ps["xp"] += LOSS_XP
@@ -884,22 +1071,30 @@ def _ai_visit(game: Game, club_id: str, st: dict[str, Any], pid: str, t: int) ->
     player = clubs.member_player(game, pid)
     if player is None or not player.unit_inventory:
         return
-    ps = player_state(st, pid)
+    ps, gd, difficulty = player_state(st, pid), game.gamedata, int(st["difficulty"])
     have, regen_from = _ai_energy(game, player, ps, st, t)
-    blocked: frozenset[int] = frozenset()
-    for k in range(AI_MAX_ACTIONS):
-        target = ai_target(game, st, t, blocked)
-        if target is None:
-            break
+    blocked: frozenset[tuple[int, int]] = frozenset()
+    done = 0
+    while done < AI_MAX_ACTIONS and (target := ai_target(game, st, t, blocked)) is not None:
         floor, r = target
         if r.type == DEPLOY:
-            if not _ai_deploy(game, st, floor, r, ps, player, t):
-                blocked |= {r.index}
+            if _ai_deploy(game, st, floor, r, ps, player, t):
+                done += 1
+            else:
+                blocked |= {(floor, r.index)}
             continue
-        if have < ENERGY_COST or not _ai_free_units(ps, player, t):
+        free = _ai_free_units(ps, player, t)
+        if have < ENERGY_COST or not free:
             break  # no energy, or every character used today: no squad to fight with (a player's is refused too)
+        rule = room_rule(gd, difficulty, r)
+        squad = battle_restrictions.pick_squad(gd, rule, free) if rule else free[:AI_SQUAD]
+        if squad is None:  # nor for any other room with this rule
+            blocked |= {(f, o.index) for f in range(NUM_FLOORS) for o in floor_board(st, f).rooms
+                        if o.type == BATTLE and room_rule(gd, difficulty, o) == rule}
+            continue
         have -= ENERGY_COST
-        _ai_battle(game, st, floor, r, pid, ps, player, t, _rng("exp-ai-battle", club_id, st["season"], pid, t, k))
+        _ai_battle(game, st, floor, r, pid, ps, squad, _rng("exp-ai-battle", club_id, st["season"], pid, t, done))
+        done += 1
     ps["ai_energy"] = [have, regen_from]
 
 
@@ -940,24 +1135,23 @@ def definition(game: Game, now: int, st: dict[str, Any] | None = None) -> pb.Exp
     return d
 
 
-def full_clear_xp(game: Game, difficulty: int) -> int:
-    """The least Club Expedition XP a club earns by clearing every room of the board at `difficulty` without losing a
-    battle: every battle room's battles (BATTLE_XP each), each floor boss in one battle (BATTLE_XP + BOSS_KILL_XP) and
-    every beacon chamber filled to its target (expeditionPointsPerDeployPower per point of deploy score; each
-    deployment's XP is rounded down, so up to one XP per character placed, DEPLOY_MAX_UNITS, is lost)."""
-    return _full_clear_xp(game.gamedata, difficulty)
+def full_clear_xp(game: Game, st: dict[str, Any]) -> int:
+    """The least Club Expedition XP a club earns by clearing every room of its board without losing a battle: every
+    battle room's battles (BATTLE_XP each), each floor boss in one battle (BATTLE_XP + BOSS_KILL_XP) and every beacon
+    chamber filled to its target (expeditionPointsPerDeployPower per point of deploy score; each deployment's XP is
+    rounded down: DEPLOY_XP_KEPT is what is left of it at least)."""
+    return _full_clear_xp(game.gamedata, int(st["difficulty"]), plan_of(st))
 
 
 @cache
-def _full_clear_xp(gd: Gamedata, difficulty: int) -> int:
+def _full_clear_xp(gd: Gamedata, difficulty: int, plan: Plan | None) -> int:
     rate = float(gd.single("constants").get("expeditionPointsPerDeployPower") or 0.0125)
     xp = 0
     for f in range(NUM_FLOORS):
-        rooms = floor_board(f).rooms
-        target = _deploy_target(gd, difficulty, f)
-        xp += sum(r.type == BATTLE for r in rooms) * BATTLES_PER_ROOM * BATTLE_XP
+        rooms = plan_board(plan, f).rooms
+        xp += sum(r.battles for r in rooms) * BATTLE_XP
         xp += sum(r.type == BOSS for r in rooms) * (BATTLE_XP + BOSS_KILL_XP)
-        xp += sum(r.type == DEPLOY for r in rooms) * max(0, int(target * rate) - DEPLOY_MAX_UNITS)
+        xp += sum(int(_deploy_target(gd, difficulty, f, plan, r) * rate * DEPLOY_XP_KEPT) for r in rooms if r.type == DEPLOY)
     return xp
 
 
@@ -970,14 +1164,20 @@ def club_milestone_items(difficulty: int) -> tuple[tuple[int, int], ...]:
                  for item, n in CLUB_MILESTONES[CHART_TIER])
 
 
-def club_milestones(game: Game, difficulty: int) -> list[tuple[int, list[tuple[int, int]], str]]:
-    """The club milestones of a tier: (club XP needed, items, background image)."""
-    rewards = club_milestone_items(difficulty)
-    known, last = CLUB_MILESTONES_KNOWN, CLUB_MILESTONE_LAST * full_clear_xp(game, difficulty)
-    later = len(rewards) - len(known)
-    needs = known + tuple(int(known[-1] + (last - known[-1]) * i / later) // CLUB_MILESTONE_STEP * CLUB_MILESTONE_STEP
-                          for i in range(1, later + 1))
-    return [(need, [item], MILESTONE_ART[item[0]]) for need, item in zip(needs, rewards, strict=True)]
+def _milestone_needs(gd: Gamedata, difficulty: int, plan: Plan | None) -> list[int]:
+    """The club XP each club milestone of a tier needs (CLUB_MILESTONES_KNOWN and the constants after it)."""
+    known, later = CLUB_MILESTONES_KNOWN, len(club_milestone_items(difficulty)) - len(CLUB_MILESTONES_KNOWN)
+    last = min(CLUB_MILESTONE_LAST * _full_clear_xp(gd, difficulty, plan), known[-1] + CLUB_MILESTONE_PACE * later)
+    return [*known, *(int(known[-1] + (last - known[-1]) * i / later) // CLUB_MILESTONE_STEP * CLUB_MILESTONE_STEP
+                      for i in range(1, later + 1))]
+
+
+def club_milestones(game: Game, st: dict[str, Any]) -> list[tuple[int, list[tuple[int, int]], str]]:
+    """The club milestones of an expedition: (club XP needed, items, background image)."""
+    difficulty = int(st["difficulty"])
+    needs = _milestone_needs(game.gamedata, difficulty, plan_of(st))
+    return [(need, [item], MILESTONE_ART[item[0]])
+            for need, item in zip(needs, club_milestone_items(difficulty), strict=True)]
 
 
 def milestone_table(game: Game, now: int, st: dict[str, Any] | None, ps: dict[str, Any] | None,
@@ -987,7 +1187,7 @@ def milestone_table(game: Game, now: int, st: dict[str, Any] | None, ps: dict[st
                                      description="MILESTONE_CLUB_EXPEDITION_REWARD_DESC", id=milestone_table_id(season),
                                      expiration_timestamp=end)
     claimed = set(ps["milestones"]) if ps else set()
-    for i, (need, items, image) in enumerate(club_milestones(game, int(st["difficulty"]) if st else 0)):
+    for i, (need, items, image) in enumerate(club_milestones(game, st or _fresh(season))):
         r = t.club_rewards.add(id=i, required_value=need, claimed=i in claimed, background_image=image)
         for item, n in items:
             r.items.add(item_id=item, count_min=n, count_max=n, guaranteed=True)
@@ -1039,13 +1239,13 @@ def status(game: Game, st: dict[str, Any], pid: str, now: int, club_id: str = ""
     ms = s.milestone_reward_status
     ms.reward_table_id, ms.milestone_point_item_id, ms.expiration_timestamp = milestone_table_id(season), MILESTONE_ITEM, end
     ms.stamped_public_club_id, ms.club_points = club_id, points
-    for i, (need, _, _) in enumerate(club_milestones(game, int(st["difficulty"]))):
+    for i, (need, _, _) in enumerate(club_milestones(game, st)):
         ms.club_rewards.add(id=i, required_value=need, claimed=i in ps["milestones"])
     return s
 
 
 def layout(st: dict[str, Any], pid: str, floor: int) -> pb.ExpeditionFloorLayout:
-    board = floor_board(floor)
+    board = floor_board(st, floor)
     done = completed(st, floor)
     out = pb.ExpeditionFloorLayout(floor_num=floor)
     for r in board.rooms:
@@ -1057,7 +1257,7 @@ def layout(st: dict[str, Any], pid: str, floor: int) -> pb.ExpeditionFloorLayout
 
 def _unclaimed_chests(st: dict[str, Any], pid: str, floor: int, done: set[tuple[int, int]]) -> list[int]:
     claimed = set(player_state(st, pid)["chests"])
-    return [r.index for r in floor_board(floor).rooms
+    return [r.index for r in floor_board(st, floor).rooms
             if r.type == CHEST and (r.x, r.y) in done and f"{floor}:{r.index}" not in claimed]
 
 
@@ -1074,7 +1274,7 @@ def _hero_preview(game: Game, uid: int, level: int, rarity: int, gear: int) -> p
                                name_key=u.get("nameKey", ""), categories=u.get("categories", []), unit_health=int(hp))
 
 
-def room_info(game: Game, st: dict[str, Any], floor: int, r: Room, now: int) -> pb.ExpeditionGetRoomInfoResponse:
+def room_info(game: Game, st: dict[str, Any], pid: str, floor: int, r: Room, now: int) -> pb.ExpeditionGetRoomInfoResponse:
     season = int(st["season"])
     difficulty = int(st["difficulty"])
     done = completed(st, floor)
@@ -1085,11 +1285,12 @@ def room_info(game: Game, st: dict[str, Any], floor: int, r: Room, now: int) -> 
     if r.type == BATTLE:
         room = res.battle_room
         room.x, room.y, room.index = r.x, r.y, r.index
-        room.battle_room_str_key = "EXPEDITION_NO_REQUIREMENT_ROOMS"
+        room.battle_restriction = room_rule(game.gamedata, difficulty, r)
+        room.battle_room_str_key = room_title(room.battle_restriction, r)
         room.energy_cost, room.energy_item = ENERGY_COST, energy_item(game)
         minions = {u.definition_id: u for u in _minions()}
         won = rs.get("battles", [])
-        for b in range(BATTLES_PER_ROOM):
+        for b in range(r.battles):
             eb = room.battles.add(available_to_join=available and b not in won, completed=b in won,
                                   enemy_label_str_key=EXP_BATTLE_LABEL)
             # one preview per enemy with its battle state at the same index: the client reads both lists side by side
@@ -1107,13 +1308,14 @@ def room_info(game: Game, st: dict[str, Any], floor: int, r: Room, now: int) -> 
     elif r.type == DEPLOY:
         room = res.deploy_room
         room.x, room.y, room.index = r.x, r.y, r.index
-        room.power_target = deploy_target(game, difficulty, floor)
+        room.power_target = deploy_target(game, st, floor, r)
         room.score = int(rs.get("score", 0))
+        room.requirement = room_rule(game.gamedata, difficulty, r)
         room.description_key = "CLUB_EXPEDITION_DEPLOY_ROOM_NAME"
         room.image_path = DEPLOY_IMAGE
         room.max_units = DEPLOY_MAX_UNITS
-        room.num_previously_deployed_units = int(rs.get("deployed", 0))
-        room.mutator_description_key = _aura(game, f"EXPEDITION_BEACON_{beacon_of(floor, r)}")["auraDescriptionLocKey"]
+        room.num_previously_deployed_units = _placed(player_state(st, pid), floor, r, now)
+        room.mutator_description_key = _aura(game, f"EXPEDITION_BEACON_{beacon_of(floor_board(st, floor), r)}")["auraDescriptionLocKey"]
     elif r.type == CHEST:
         res.chest_room.x, res.chest_room.y, res.chest_room.index = r.x, r.y, r.index
     elif r.type == BOSS:
@@ -1188,7 +1390,7 @@ def _floor(c: Ctx, floor: int) -> Floor:
         raise RpcError(pb.NOT_FOUND, f"no floor {floor}")
     if floor > unlocked_floor(c.game, c.st, c.now):
         raise RpcError(pb.BAD_REQUEST, f"floor {floor} is locked")
-    return floor_board(floor)
+    return floor_board(c.st, floor)
 
 
 def _room(c: Ctx, floor: int, x: int, y: int) -> Room:
@@ -1213,10 +1415,11 @@ def _add_pending(ps: dict[str, Any], kind: str, floor: int, index: int, items: l
     return p
 
 
-def _begin(game: Game, st: dict[str, Any], player: pb.Player, difficulty: int, now: int) -> int:
+def _begin(game: Game, club_id: str, st: dict[str, Any], player: pb.Player, difficulty: int, now: int) -> int:
     """The club starts this season's expedition at `difficulty`: a fresh board, the starting expedition energy for
     `player` (returned: how much was granted)."""
-    st.update(started=True, started_at=now, difficulty=difficulty, highest=0, rooms={}, marked={})
+    st.update(started=True, started_at=now, difficulty=difficulty, highest=0, rooms={}, marked={}, maps=True,
+              small=clubs.playing_members(game, club_id) < SMALL_CLUB)
     item = energy_item(game)
     return energy.grant(game.gamedata, player, item, int(_const(game, "expeditionStartEnergyCount", 24)), now)
 
@@ -1225,7 +1428,7 @@ def _clear_floor(st: dict[str, Any], floor: int) -> Room:
     """Every battle / beacon room of `floor` and its boss done (the boss's health 0); the next floor reached.
     Returns the boss room."""
     boss = None
-    for r in floor_board(floor).rooms:
+    for r in floor_board(st, floor).rooms:
         if r.type in (BATTLE, DEPLOY, BOSS):
             room_state(st, floor, r.index)["done"] = True
         if r.type == BOSS:
@@ -1242,7 +1445,7 @@ def _scenario_season(game: Game, club_id: str, player: pb.Player, difficulty: in
     cleared."""
     st = load(game, club_id, season_of(game, now)[0])
     if not st["started"] or int(st["difficulty"]) != difficulty:
-        _begin(game, st, player, difficulty, now)
+        _begin(game, club_id, st, player, difficulty, now)
     for f in range(floor):
         _clear_floor(st, f)
     return st
@@ -1283,14 +1486,15 @@ def scenario_treasure_room(game: Game, club_id: str, player: pb.Player, difficul
     st = _scenario_season(game, club_id, player, difficulty, floor, now)
     ps = player_state(st, player.id)
     strongest = sorted(player.unit_inventory, key=lambda u: (-u.power_rating, u.definition_id))[:spent]
-    ps["units_day"], ps["units"] = day_start(now), [u.definition_id for u in strongest]
+    _new_day(ps, now)
+    ps["units"] = [u.definition_id for u in strongest]
     claimed = set(player_state(st, player.id)["chests"])
     done = completed(st, floor)
-    chests = [r for r in floor_board(floor).rooms if r.type == CHEST and f"{floor}:{r.index}" not in claimed]
+    chests = [r for r in floor_board(st, floor).rooms if r.type == CHEST and f"{floor}:{r.index}" not in claimed]
     reached = [r for r in chests if (r.x, r.y) in done]
-    way = None if reached else route(floor, done, chests)
+    way = None if reached else route(floor_board(st, floor), done, chests)
     if not reached and way is None:
-        raise ValueError(f"floor {floor} has no treasure room left to open")
+        raise ValueError(f"floor {floor + 1} has no treasure room left to open")
     if way is None:
         target = reached[0]
     else:
@@ -1347,7 +1551,7 @@ async def start_expedition(session: Session, req: pb.StartExpeditionRequest) -> 
     if member is None or member.role not in (pb.LEADER_ROLE, pb.CO_LEADER_ROLE):
         raise RpcError(pb.UNAUTHORIZED, "only the club leader or a co-leader can start an expedition")
     player = session.player
-    granted = _begin(c.game, c.st, player, int(req.difficulty), c.now)
+    granted = _begin(c.game, c.club_id, c.st, player, int(req.difficulty), c.now)
     res = pb.StartExpeditionResponse()
     if granted:
         res.start_energy.items.add(id=energy_item(c.game), count=granted)
@@ -1367,9 +1571,10 @@ async def get_expedition_progress(session: Session, req: pb.ExpeditionProgressRe
         fp = res.floors.add(floor=f)
         # the client's room info groups these by room kind and has no text for empty rooms (inferred: the original
         # server listed only the rooms that count, battle, beacon, chest and boss)
-        for r in floor_board(f).rooms:
+        for r in floor_board(c.st, f).rooms:
             if r.type != pb.EMPTY:
-                fp.rooms.add(room_type=r.type, requirement=0, visibility=visibility(r, done))
+                fp.rooms.add(room_type=r.type, visibility=visibility(r, done),
+                             requirement=room_rule(c.game.gamedata, int(c.st["difficulty"]), r))
     return res
 
 
@@ -1401,7 +1606,7 @@ async def get_room_info(session: Session, req: pb.ExpeditionGetRoomInfoRequest) 
     assert c is not None
     _require_started(c)
     r = _room(c, int(req.level), req.x, req.y)
-    return room_info(c.game, c.st, int(req.level), r, c.now)
+    return room_info(c.game, c.st, session.player.id, int(req.level), r, c.now)
 
 
 @rpc("mark_room", pb.ExpeditionMarkRoomRequest)
@@ -1481,28 +1686,27 @@ async def deploy_units(session: Session, req: pb.ExpeditionDeployUnitsRequest) -
     if visibility(r, completed(c.st, req.floor)) != pb.UNLOCKED:
         raise RpcError(pb.BAD_REQUEST, "this deploy room is not open")
     rs = room_state(c.st, req.floor, r.index)
-    today = day_start(c.now)
-    if c.ps["units_day"] != today:
-        c.ps["units_day"], c.ps["units"] = today, []
+    _new_day(c.ps, c.now)
     units = list(dict.fromkeys(req.units))
     owned = {u.definition_id: u for u in player.unit_inventory}
     if not units or any(u not in owned for u in units):
         raise RpcError(pb.BAD_REQUEST, "deploy needs units the player owns")
     if any(u in c.ps["units"] for u in units):
         raise RpcError(pb.BAD_REQUEST, "a unit was already deployed today")
-    if int(rs.get("deployed", 0)) + len(units) > DEPLOY_MAX_UNITS:
-        raise RpcError(pb.BAD_REQUEST, "too many units for this room")
+    if rule := room_rule(c.game.gamedata, int(c.st["difficulty"]), r):
+        if problem := battle_restrictions.restriction_problem(c.game.gamedata, rule, [owned[u] for u in units]):
+            raise RpcError(pb.BAD_REQUEST, f"beacon chamber: {problem}")
+    if _placed(c.ps, req.floor, r, c.now) + len(units) > DEPLOY_MAX_UNITS:
+        raise RpcError(pb.BAD_REQUEST, "too many units for this room today")
     power = deploy_score(c.game, [owned[u] for u in units])
-    rs["score"] = int(rs.get("score", 0)) + power
-    rs["deployed"] = int(rs.get("deployed", 0)) + len(units)
-    c.ps["units"].extend(units)
+    _place(c.ps, rs, req.floor, r, units, power, c.now)
     changed = False
-    if rs["score"] >= deploy_target(c.game, int(c.st["difficulty"]), req.floor):
+    if rs["score"] >= deploy_target(c.game, c.st, req.floor, r):
         rs["done"] = changed = True
     delta = Delta()
     _add_xp(c, player, int(power * float(_const(c.game, "expeditionPointsPerDeployPower", 0.0125))), delta)
     res = pb.ExpeditionDeployUnitsResponse(updated_score=rs["score"], layout_changed=changed,
-                                           inventory_delta=delta.to_proto(), num_deployed_units=rs["deployed"])
+                                           inventory_delta=delta.to_proto(), num_deployed_units=_placed(c.ps, req.floor, r, c.now))
     if changed:
         res.updated_layout.CopyFrom(layout(c.st, player.id, req.floor))
     _save(session, c)
@@ -1574,9 +1778,7 @@ def _spend_units(c: Ctx, units: list[int]) -> None:
     (config.Toggles.expedition_battle_unit_cooldown off)."""
     if not c.game.settings.toggles.expedition_battle_unit_cooldown:
         return
-    today = day_start(c.now)
-    if c.ps["units_day"] != today:
-        c.ps["units_day"], c.ps["units"] = today, []
+    _new_day(c.ps, c.now)
     if any(u in c.ps["units"] for u in units):
         raise RpcError(pb.BAD_REQUEST, "a unit was already used in the expedition today")
     c.ps["units"].extend(units)
@@ -1659,7 +1861,7 @@ def _start_ctx(session: Session, req: pb.ClubExpeditionBattleStartRequest) -> tu
     if visibility(r, completed(c.st, floor)) != pb.UNLOCKED:
         raise RpcError(pb.CLUB_EXP_BATTLE_UNAVAILABLE_TO_JOIN_ERROR, "this room is not open")
     battle = 0 if r.type == BOSS else int(req.battle_index)
-    if r.type == BATTLE and (battle >= BATTLES_PER_ROOM or battle in _room_state_ro(c.st, floor, r.index).get("battles", [])):
+    if r.type == BATTLE and (battle >= r.battles or battle in _room_state_ro(c.st, floor, r.index).get("battles", [])):
         raise RpcError(pb.CLUB_EXP_BATTLE_UNAVAILABLE_TO_JOIN_ERROR, "this battle is already won")
     _spend_units(c, list(req.units))
     return c, floor, r, battle
@@ -1672,6 +1874,10 @@ async def club_expedition_battle_start(
     c, floor, r, battle = _start_ctx(session, req)
     player = session.player
     units, spells = _squad(c.game, player, req)
+    owned = {u.definition_id: u for u in player.unit_inventory}
+    if problem := battle_restrictions.restriction_problem(
+            c.game.gamedata, room_rule(c.game.gamedata, int(c.st["difficulty"]), r), [owned[u] for u in req.units]):
+        raise RpcError(pb.BAD_REQUEST, f"battle room: {problem}")
     battle_id = _rng("battle", c.club_id, c.st["season"], floor, r.index, battle, c.now, player.id).getrandbits(52)
     bs, boss_hp = bootstrap(c.game, c.st, floor, r, battle, units, spells, req.leader_unit, int(player.level), battle_id)
     remote_id = await remote_pve.begin(session, "club_expedition_battle_start", bs)  # before the energy is spent
@@ -1715,7 +1921,7 @@ async def club_expedition_battle_end(session: Session, req: pb.ClubExpeditionBat
     remote_pve.settle(session, b.get("remote", ""), req, lambda: None)
     del c.ps["battle"]
     floor, index, battle = int(b["floor"]), int(b["index"]), int(b["battle"])
-    r = floor_board(floor).rooms[index]
+    r = floor_board(c.st, floor).rooms[index]
     rs = room_state(c.st, floor, index)
     res = pb.ClubExpeditionBattleEndResponse()
     delta = Delta()
@@ -1749,7 +1955,7 @@ async def club_expedition_battle_end(session: Session, req: pb.ClubExpeditionBat
             won.append(battle)
             rs.setdefault("by", {})[str(battle)] = player.id
         _add_xp(c, player, BATTLE_XP, delta)
-        if len(won) >= BATTLES_PER_ROOM and not rs.get("done"):
+        if len(won) >= r.battles and not rs.get("done"):
             rs["done"] = True
             res.room_completed = True
     if req.win and not req.quit:
@@ -1802,7 +2008,7 @@ def claim(session: Session, table_id: int, reward_id: int) -> pb.ClaimEventMiles
     assert c is not None
     if table_id != milestone_table_id(int(c.st["season"])):
         raise RpcError(pb.BAD_REQUEST, "that expedition has ended")
-    table = club_milestones(c.game, int(c.st["difficulty"]))
+    table = club_milestones(c.game, c.st)
     if not 0 <= reward_id < len(table):
         raise RpcError(pb.NOT_FOUND, f"expedition milestone {reward_id}")
     if reward_id in c.ps["milestones"]:
@@ -1837,12 +2043,12 @@ def resolve_expired(session: Session, now: int) -> list[tuple[int, pb.InventoryD
     _, _, end = season_of(game, now - season_length(game))
     advance(game, m.club_id, st, end)
     have = club_xp(game, m.club_id, st, end)
-    due = [i for i, (need, _, _) in enumerate(club_milestones(game, int(st["difficulty"])))
+    due = [i for i, (need, _, _) in enumerate(club_milestones(game, st))
            if i not in ps["milestones"] and need <= have]
     out = []
     if due:
         delta = Delta()
-        table = club_milestones(game, int(st["difficulty"]))
+        table = club_milestones(game, st)
         for i in due:
             grant_rewards(game.gamedata, player, table[i][1], delta, now)
         ps["milestones"] = sorted(set(ps["milestones"]) | set(due))
