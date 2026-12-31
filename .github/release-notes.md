@@ -1,13 +1,10 @@
-## What's new in 0.16.31
+## What's new in 0.16.32
 
-- New in Arcane Play: play with friends without typing commands. Open `http://localhost:18082/` while Arcane Play runs (on
-  a Mac: the **Play with friends** button) and switch on **Let friends join**. The page shows the address and a QR code
-  for the Multiplayer app on their phones.
-- New guide for beginners: [Play with your friends](https://github.com/phstudy/arcane-server/blob/main/docs/hosting.md),
-  four steps from download to playing together. A second page covers renting a server, router settings, a name instead
-  of numbers, and backups.
+- Fixed: Summoner Showdown battles are fought in the mode's own arena, a ring of dark stone with blue torches under a
+  purple sky. They used the normal PvP background. The other PvP modes keep theirs. (#29)
 
-The offline and multiplayer apps need no rebuild. Nothing in the game itself changes.
+Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.32.
 
 ## Arcane Play: download and play
 
