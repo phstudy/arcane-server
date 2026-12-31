@@ -1,15 +1,13 @@
-## What's new in 0.16.30
+## What's new in 0.16.31
 
-- Fixed: tower event club milestones. A reward you collected keeps its green tick when you leave the page and come
-  back. The CLAIM button used to return (pressing it gave nothing twice).
-- Fixed: the raid health bar. With a stage defeated it now ends exactly on its divider, and the percentage follows (75%
-  with the first of Ursula's four stages down). Display only: boss health, damage and rewards are unchanged.
-- Fixed: in some accounts (imported ones, for example) an ability stayed locked although the character had the gear and
-  level for it, and there was no way to open it. Such abilities now open at level 1 when the account loads. Levels you
-  bought are unchanged, and abilities you haven't reached yet stay locked.
+- New in Arcane Play: play with friends without typing commands. Open `http://localhost:18082/` while Arcane Play runs (on
+  a Mac: the **Play with friends** button) and switch on **Let friends join**. The page shows the address and a QR code
+  for the Multiplayer app on their phones.
+- New guide for beginners: [Play with your friends](https://github.com/phstudy/arcane-server/blob/main/docs/hosting.md),
+  four steps from download to playing together. A second page covers renting a server, router settings, a name instead
+  of numbers, and backups.
 
-Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.30.
+The offline and multiplayer apps need no rebuild. Nothing in the game itself changes.
 
 ## Arcane Play: download and play
 
