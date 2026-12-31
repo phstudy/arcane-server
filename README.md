@@ -28,7 +28,8 @@ Questions and help: [the community Discord](https://discord.gg/KCTzcPcZcz).
 Two ways to use it:
 
 - **Players**: [Arcane Play](#arcane-play-download-and-play), one download that runs everything on your computer.
-- **Hosts**: [Arcane Server](#arcane-server-host-it), the server itself, from a checkout or Docker.
+- **Hosts**: [Arcane Server](#arcane-server-host-it), the server itself, from a checkout or Docker. Never ran a server
+  before? [Play with your friends](docs/hosting.md) needs no commands to install anything.
 
 ## Arcane Play: download and play
 
@@ -69,7 +70,11 @@ while it already runs just opens the game. A newer Arcane Play keeps your accoun
 Everything it keeps (your account and progress, the battle engine library, the imported content set, a log) is in
 your user's app data folder: `%LOCALAPPDATA%\arcane-play` on Windows, `~/Library/Application Support/arcane-play`
 on macOS, `~/.local/share/arcane-play` on Linux (`ARCANE_HOME` moves it). Delete the folder to start over. It uses
-ports 18080 and 18081 on this computer only; `--port N` moves them to N and N + 1, `--no-browser` opens nothing.
+ports 18080 to 18082 on this computer only; `--port N` moves them to N and the next two, `--no-browser` opens nothing.
+
+**With friends**: open `http://localhost:18082/` while Arcane Play runs (on macOS: the **Play with friends** button) and
+switch on **Let friends join**. The game (18080) and its battle server (18081) then listen for other devices, and the
+page shows the address and QR code for the Multiplayer app. Step by step: [Play with your friends](docs/hosting.md).
 
 ## Arcane Server: host it
 
@@ -137,7 +142,12 @@ can be deleted from `var/` after setup. With your own cas_jit build (the image h
 
 ### Players on other devices
 
-Other devices need HTTPS (browsers keep the storage the client uses for secure pages, and an HTTPS page cannot open a
+**Phones with the Multiplayer app** need no HTTPS: they use plain `http://<your address>:18080`, and both ports (the
+game server's and the battle server's, 18080 and 18081) must reach the server. Start with `ARCANE_HOST=0.0.0.0`;
+[docs/hosting.md](docs/hosting.md) is the easy way, [docs/hosting-more.md](docs/hosting-more.md) has port forwarding,
+rented servers and domains.
+
+**The browser client** on other devices needs HTTPS (browsers keep the storage the client uses for secure pages, and an HTTPS page cannot open a
 plain `ws://` connection). Put the game server's port and the battle server's port (the next one) behind any of these:
 
 - A mesh VPN that issues HTTPS certificates for its machine names, with its serve / share feature.
@@ -176,6 +186,17 @@ The import replaces the set in `data/` (`ARCANE_DATA_DIR`) only when every file 
 `var/arcane.sqlite3` (`ARCANE_DB`).
 
 ### Hosting a server for the multiplayer app
+
+The easy way, with Arcane Play: **[docs/hosting.md](docs/hosting.md)**. Rented servers, port forwarding and domains:
+[docs/hosting-more.md](docs/hosting-more.md). From a checkout, after the setup in [From a checkout](#from-a-checkout):
+
+```sh
+ARCANE_HOST=0.0.0.0 uv run python -m arcane_server.local
+```
+
+This runs the game server (18080) and its battle server (18081) with the `multiplayer` profile, makes the secret between
+them, and hands every player the battle server at the address they came in on; open both ports. To run the two
+servers separately (two computers, other ports, your own supervisor):
 
 ```sh
 ARCANE_PROFILE=multiplayer ARCANE_PUBLIC_BASE_URL=http://your-host:18080 \
@@ -263,7 +284,7 @@ address and the page answers loopback host names only.
 | `ARCANE_ENGINE_CMD` | `var/battle_host/` | the battle engine helper's command (shell words), or `native:<path to libcas-battle.so>` where the engine library runs as is (an arm64 Android device) |
 | `ARCANE_BATTLE_CHILD` | off | `1`: the game server runs the battle server itself on `ARCANE_BATTLE_SERVER`'s port, restarts it when it exits and stops it on exit (the offline app) |
 | `ARCANE_WEB_CLIENT_DIR` | | the built browser client served at `/play/` |
-| `ARCANE_LOCAL_WEB_CONTENT` | off (`1` from `arcane_server.local` and Arcane Play on a loopback host) | `1`: the browser client on this computer reads the imported content set from the server (`GET /web/content`), so it needs no import of its own; loopback `ARCANE_HOST` only, and only for this computer's own browser (no proxy or tunnel, no other site's name) |
+| `ARCANE_LOCAL_WEB_CONTENT` | off (`1` from `arcane_server.local` and Arcane Play on a loopback host) | `1`: the browser client on this computer reads the imported content set from the server (`GET /web/content`), so it needs no import of its own; only for this computer's own browser (no proxy or tunnel, no other site's name) |
 | `ARCANE_GAME_EPOCH` | | the start of the game calendar |
 | `ARCANE_GAME_FROZEN` | off | `1`: the game calendar stands still at `ARCANE_GAME_EPOCH` (which must be a date): for pinned test runs |
 | `ARCANE_SEED_PLAYER` | | a saved player (a `PlayerResponse` or response-envelope `.bin` file) every new account starts from |
