@@ -170,3 +170,24 @@ def test_members_progress_is_a_function_of_the_attempt_and_time():
     assert a == sorted(a) and a[0] == 0.0
     b = raids.members_progress(info, 4, "b", 48 * HOUR)
     assert a[-1] == pytest.approx(b) == pytest.approx((raids.FULL_CLUB - 1) / info.spec(4).members)
+
+
+@pytest.mark.parametrize(("raid_id", "tier"), CASES, ids=IDS)
+async def test_the_health_bar_stands_on_a_divider_when_a_stage_falls(member, server, raid_id, tier):  # noqa: F811
+    """The client fills the raid's health bar to RaidStatus.current_health and cuts it into equal parts, one per
+    stage. With k of n stages down the bar ends at (n - k) / n, however much of the raid's health each stage holds
+    (Ursula: 20 / 27 / 14 / 40 %), and a half-beaten stage fills half its part."""
+    game, info = _game(server), raids.RAIDS[raid_id]
+    now = raids.now_s()
+    raids.start_in_progress(game, CLUB, info, tier, now, 1.0, 0)
+    st = raids.load_state(game, CLUB, info.id)
+    leader = clubs.club_leader(game, CLUB)
+    stages = sorted({(e["bi"], int(e["enc"])) for e in st["enemies"]})
+    assert len(stages) == info.stages
+    for k, stage in enumerate(stages):
+        for hp, left in ((0.5, info.stages - k - 0.5), (0.0, info.stages - k - 1)):
+            for e in st["enemies"]:
+                if (e["bi"], int(e["enc"])) == stage:
+                    e["hp"] = hp
+            shown = raids.raid_status(game, CLUB, leader, info, st, now).current_health
+            assert shown == pytest.approx(left / info.stages, abs=1e-6), (k, hp)

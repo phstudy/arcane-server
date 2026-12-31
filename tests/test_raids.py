@@ -497,7 +497,8 @@ async def test_simulated_members_weaken_ursula_and_the_player_finishes(member, s
     status = (await member.call("get_raid_status", pb.GetRaidStatusRequest(raid_ids=[raids.URSULA]),
                                 pb.GetRaidStatusResponse)).raid_status[0]
     assert status.current_state == pb.IN_PROGRESS
-    assert status.current_health == pytest.approx(raids.AI_HEALTH_FLOOR, abs=0.002)
+    st = raids.load_state(game, CLUB_ID, raids.URSULA)
+    assert raids.overall_health(st) == pytest.approx(raids.AI_HEALTH_FLOOR, abs=0.002)
     for _ in range(4):  # the player finishes it (Ursula's bosses in order)
         if status.current_state != pb.IN_PROGRESS:
             break
@@ -1003,7 +1004,9 @@ async def test_solo_club_boss_weakens_over_time(client, server):
                                 pb.GetRaidStatusResponse)).raid_status[0]
     taken = raids.members_progress(raids.RAIDS[raids.URSULA], 0, st["attempt_id"], 10 * 3600)
     assert 0.1 < taken < 0.9
-    assert status.current_health == pytest.approx(1.0 - taken, abs=0.001)
+    st = raids.load_state(game, club_id, raids.URSULA)
+    assert raids.overall_health(st) == pytest.approx(1.0 - taken, abs=0.001)
+    assert status.current_health == pytest.approx(raids.bar_health(st))
 
 
 async def test_server_played_damage_never_finishes_the_boss(client, server):
@@ -1022,7 +1025,7 @@ async def test_server_played_damage_never_finishes_the_boss(client, server):
     status = (await client.call("get_raid_status", pb.GetRaidStatusRequest(raid_ids=[raids.URSULA]),
                                 pb.GetRaidStatusResponse)).raid_status[0]
     assert status.current_state == pb.IN_PROGRESS
-    assert status.current_health == pytest.approx(raids.AI_HEALTH_FLOOR, abs=0.002)
+    assert raids.overall_health(raids.load_state(game, club_id, raids.URSULA)) == pytest.approx(raids.AI_HEALTH_FLOOR, abs=0.002)
 
 
 async def test_members_at_start_who_meet_the_requirements_earn_the_chest_without_fighting(member, server):

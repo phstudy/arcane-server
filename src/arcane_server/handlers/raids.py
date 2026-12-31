@@ -936,6 +936,18 @@ def overall_health(st: dict[str, Any]) -> float:
     return sum(_group_health(st["enemies"], g) for g in groups) / len(groups)
 
 
+def bar_health(st: dict[str, Any]) -> float:
+    """RaidStatus.current_health, only for show: the client fills its health bar to it and cuts the bar into equal
+    parts, one per stage, so every stage counts the same here, however much of the raid's health it holds (the
+    original showed 75% with the first of Ursula's four stages down). Rules use overall_health."""
+    stages: dict[tuple[int, str], list[float]] = {}
+    for e in st["enemies"]:
+        s = stages.setdefault((e["bi"], e["enc"]), [0.0, 0.0])
+        s[0] += max(e["hp"], 0.0) * e["max"]
+        s[1] += e["max"]
+    return sum(hp / (total or 1) for hp, total in stages.values()) / len(stages) if stages else 1.0
+
+
 def health_scale(game: Game, club_id: str) -> float:
     """Boss health multiplier: a full club fights the full health, a solo club ~5% of it."""
     n = len(clubs.club_members(game, club_id))
@@ -1357,7 +1369,7 @@ def raid_status(game: Game, club_id: str, player_id: str, info: RaidInfo, st: di
         else:
             s.current_state = pb.UNSTARTED
             s.ClearField("end_time")
-    s.current_health = overall_health(st)
+    s.current_health = bar_health(st)
     if st["state"] == pb.IN_PROGRESS:
         s.currently_active_tier_index = st["tier"]
     ps = _player_state(game, player_id, info, st, now, club_id=club_id)
