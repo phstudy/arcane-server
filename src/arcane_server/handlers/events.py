@@ -2014,7 +2014,7 @@ async def get_event_milestone_rewards(
     for r in table.personal_rewards:
         r.claimed = r.id in claimed
     res = pb.GetEventMilestoneRewardsResponse(reward_table=table)
-    tower_club.fill_table(session.game, session.player.id, t, _now(), table, res)
+    tower_club.fill_table(session.game, session.player.id, t, _now(), res)
     return res
 
 

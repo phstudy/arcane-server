@@ -142,12 +142,12 @@ def fill_status(game: Game, player_id: str, table: pb.EventMilestoneRewardTable,
         st.club_rewards.add(id=r.id, required_value=r.required_value, claimed=r.id in claimed)
 
 
-def fill_table(game: Game, player_id: str, t: pb.TowerEvent, now: int, table: pb.EventMilestoneRewardTable,
+def fill_table(game: Game, player_id: str, t: pb.TowerEvent, now: int,
                res: pb.GetEventMilestoneRewardsResponse) -> None:
     """get_event_milestone_rewards' club part: claimed flags, the stamped club and its members' XP (every member of
     the player's club, zeros included, most first: as measured on the device)."""
     claimed = _claimed(game, player_id, t)
-    for r in table.club_rewards:
+    for r in res.reward_table.club_rewards:
         r.claimed = r.id in claimed
     club_id = stamped_club(game, player_id, t.begin_timestamp)
     res.stamped_public_club_id = club_id

@@ -211,6 +211,9 @@ async def test_mid_run_total_and_club_claims(server, member, run, monkeypatch):
     assert (await _claim(member, run, unreached.id)).response_code == pb.BAD_REQUEST
     st = await _status(member, run)
     assert [r.id for r in st.club_rewards if r.claimed] == [reached[0].id]
+    # the milestone page, opened again, shows the same reward collected (its CLAIM button must not come back)
+    page = (await _table(member, run)).reward_table
+    assert [r.id for r in page.club_rewards if r.claimed] == [reached[0].id]
     assert item_count(player, point) == mine  # a club claim spends no personal XP
 
 
