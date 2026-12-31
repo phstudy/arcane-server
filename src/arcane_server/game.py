@@ -127,11 +127,14 @@ def conform_to_client(gd: Gamedata, p: pb.Player) -> bool:
     rejects (drop_unknown_content), every unit's stats and power and every spell's power recomputed from it (a
     snapshot made under another client's balance, e.g. v28, or a profile view without stats), every spell at most
     its gamedata top level (UnitRules.spell_top: generated players were drawn up to level 10 before 0.16.7).
+    Every ability whose requirements a unit already meets is open, as raising it in play opens it (UnitRules.
+    unlock_abilities): the client cannot open one itself, and a snapshot can be older than the ability.
     Idempotent; returns True if anything changed. Applied to DB accounts on load (Game.player), server-played players
     (opponents, population.conformed) and imports (accounts.prepare)."""
     before = p.SerializeToString(deterministic=True)
     drop_unknown_content(gd, p)
     for u in p.unit_inventory:
+        rules_for(gd).unlock_abilities(u)
         compute_unit(gd, u)
     rules_for(gd).clamp_spells(p)
     for x in p.spell_inventory:
