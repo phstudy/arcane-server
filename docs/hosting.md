@@ -29,8 +29,11 @@ Skip this if everybody is on your Wi-Fi.
 1. Install [Tailscale](https://tailscale.com/download) on the computer and on each friend's phone. It is a free app that
    connects them wherever they are. Everybody signs in with an account of their own.
 2. On the computer, open the [list of your machines](https://login.tailscale.com/admin/machines), click **⋯** next to
-   your computer, choose **Share** and send your friends the link.
-3. The page from step 2 now shows a second address, **Friends anywhere**. Send them that one.
+   your computer, then **Share**, and open the **Copy invite link** tab. More than one friend? Switch on **Reusable
+   link** first: without it the link works for one person only. Send your friends the link privately; anybody who has
+   it can use it.
+3. Each friend opens the link on the phone and accepts it with their own Tailscale account.
+4. The page from step 2 now shows a second address, **Friends anywhere**. Send them that one.
 
 ### 4. Play
 
