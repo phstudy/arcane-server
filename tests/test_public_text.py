@@ -146,3 +146,11 @@ def test_every_word_of_the_private_list_is_caught():
     missed = [w for w in words if not public_text.check_text("x.md", f"see {w} here", private)]
     assert not missed, f"{len(missed)} words of the private list are not caught"
 
+
+def test_only_the_hosting_guides_name_the_vpn_app_and_never_a_machine_on_it():
+    private = public_text.load_private(None)
+    name = "Tail" + "scale"  # (this file is checked too)
+    assert public_text.check_text("docs/hosting.md", f"Install {name}.", private) == []
+    assert public_text.check_text("README.md", f"Install {name}.", private) == ["README.md:1: private host"]
+    for line in ("box.tail1234.ts" + ".net", "http://100." + "101.102.103:18080"):
+        assert len(public_text.check_text("docs/hosting.md", line, private)) == 1, line

@@ -200,7 +200,7 @@ def test_launcher_without_a_browser_client_says_so(tmp_path, monkeypatch, capsys
     out = launcher.Tee()
     lines = []
     out.write = lambda s: lines.append(s) or len(s)
-    rc = asyncio.run(launcher.run(args, Home(tmp_path), asyncio.Event(), out, lambda url: None))
+    rc = asyncio.run(launcher.run(args, Home(tmp_path), asyncio.Event(), out, lambda url: None, launcher.Links(18080)))
     assert rc == 1 and "no browser client" in "".join(lines)
 
 
@@ -212,7 +212,7 @@ def test_launcher_opens_the_running_game_when_its_port_is_taken(tmp_path, monkey
     out = launcher.Tee()
     out.write = lambda s: lines.append(s) or len(s)
     args = launcher.argparse.Namespace(port=18080, web_client=None, no_browser=False)
-    assert asyncio.run(launcher.run(args, Home(tmp_path), asyncio.Event(), out, opened.append)) == 0
+    assert asyncio.run(launcher.run(args, Home(tmp_path), asyncio.Event(), out, opened.append, launcher.Links(18080))) == 0
     assert opened == ["http://localhost:18080/play/?connect"] and "running already" in "".join(lines)
 
 

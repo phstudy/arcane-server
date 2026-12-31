@@ -11,8 +11,7 @@ The page (setup.html) uploads what is missing to this local server, which stores
     GET  /setup/state            what is still needed, the step running, its error
 
 Then `done` is set and the launcher starts the game servers on the same port; the page waits for /play/ and opens
-it. Only this computer's browser can use it: the server listens on the loopback address, answers only requests whose
-Host is this server (no DNS rebinding) and refuses writes whose Origin is another site.
+it. Only this computer's browser can use it (local_only.py).
 """
 
 from __future__ import annotations
@@ -27,6 +26,7 @@ from pathlib import Path, PurePosixPath
 
 from aiohttp import web
 
+from arcane_server.desktop.local_only import only_this_computer
 from arcane_server.downloads import DownloadError, ensure_free_space
 
 log = logging.getLogger(__name__)
@@ -34,7 +34,6 @@ PAGE = Path(__file__).with_name("setup.html")
 DONE_GRACE = 5.0  # seconds the setup server waits, once done, for the page to read that
 CHUNK = 1 << 20
 SPACE_FACTOR = 2.2  # a content set needs about twice its size while it is imported (upload + the imported set)
-LOOPBACK_NAMES = ("localhost", "127.0.0.1", "[::1]")
 
 
 @dataclass
@@ -80,7 +79,7 @@ class SetupServer:
         self.done = asyncio.Event()
         self.done_seen = asyncio.Event()  # the page has read the "done" state
         self._task: asyncio.Task | None = None
-        self.app = web.Application(middlewares=[self._only_this_computer], client_max_size=0)
+        self.app = web.Application(middlewares=[only_this_computer(lambda: self.port, "/setup/")], client_max_size=0)
         r = self.app.router
         r.add_get("/", self._to_setup)
         r.add_get("/play/{tail:.*}", self._to_setup)
@@ -110,16 +109,6 @@ class SetupServer:
                 await asyncio.wait_for(self.done_seen.wait(), DONE_GRACE)
         if self._runner:
             await self._runner.cleanup()
-
-    @web.middleware
-    async def _only_this_computer(self, request: web.Request, handler):
-        allowed = {f"{name}:{self.port}" for name in LOOPBACK_NAMES}
-        if request.host not in allowed:
-            raise web.HTTPForbidden(text="open this page as http://localhost:%d/setup/" % self.port)
-        origin = request.headers.get("Origin")
-        if request.method != "GET" and origin is not None and origin.removeprefix("http://") not in allowed:
-            raise web.HTTPForbidden(text="cross-site request refused")
-        return await handler(request)
 
     # --- handlers ------------------------------------------------------------------------------------------------
 

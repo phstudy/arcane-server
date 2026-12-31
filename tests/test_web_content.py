@@ -1,7 +1,7 @@
 """GET /web/content: the imported content set read by the browser client on this computer (Settings.local_web_content,
 web_content.py), so the desktop program's game opens without importing the set into the browser again. Only this
 computer's own browser gets it: a forwarded request (tunnel, reverse proxy), another site's name in Host, or a server
-without the setting answers as none is served (the index 204, a file 404); startup refuses the setting on a host other devices reach."""
+without the setting answers as none is served (the index 204, a file 404)."""
 
 from __future__ import annotations
 
@@ -80,8 +80,21 @@ async def test_off_unless_set(server):
     assert (await server.get("/web/content/asset_bundle_metadata.json", headers=LOCAL)).status == 404
 
 
-def test_startup_refuses_it_on_a_host_other_devices_reach(settings):
+def test_a_server_other_devices_reach_still_hands_it_to_this_computer_only(settings):
+    """Arcane Play with friends let in listens on every interface: its own browser goes on reading the set, a device
+    that comes in from the network gets nothing, whatever name it asks for."""
+    from aiohttp.test_utils import make_mocked_request
+
     assert not any("ARCANE_LOCAL_WEB_CONTENT" in p for p in settings_problems(
-        dataclasses.replace(settings, local_web_content=True, host="127.0.0.1")))
-    assert any("ARCANE_LOCAL_WEB_CONTENT" in p for p in settings_problems(
         dataclasses.replace(settings, local_web_content=True, host="0.0.0.0")))
+
+    def asks(peer: str) -> bool:
+        class Transport:
+            def get_extra_info(self, name, default=None):
+                return (peer, 50000) if name == "peername" else default
+
+        return web_content.from_this_computer(make_mocked_request("GET", "/web/content", headers=LOCAL,
+                                                                  transport=Transport()))
+
+    assert asks("127.0.0.1") and asks("::1")
+    assert not asks("192.168.1.30") and not asks("203.0.113.9") and not asks("fe80::1")

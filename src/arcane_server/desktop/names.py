@@ -9,3 +9,9 @@ APP_NAME = "arcane-play"  # the program, its download files and its data folder
 # display name itself; its executable inside keeps the name without a space
 MACOS_APP = f"{DISPLAY_NAME}.app"
 BUNDLE_ID = "io.github.phstudy.arcane-play"
+
+
+def play_url(port: int) -> str:
+    """The game's page: the browser client, told to connect at once (?connect) once it has the content set, which it
+    reads from this computer's game server (web_content.py), so the game opens without a step of the player's."""
+    return f"http://localhost:{port}/play/?connect"

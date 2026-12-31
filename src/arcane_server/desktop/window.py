@@ -1,4 +1,4 @@
-"""The macOS app's window: the servers' log, Open game, Quit (a double-clicked app has no terminal to stop it from).
+"""The macOS app's window: the servers' log, Play with friends, Open game, Quit (a double-clicked app has no terminal to stop it from).
 
 The launcher's run() goes on in a background thread with its own event loop; Tk keeps the main thread, as macOS
 requires. Quit, closing the window, and the app menu's Quit all stop the servers first, then close the window.
@@ -12,10 +12,13 @@ import queue
 import threading
 import webbrowser
 from collections.abc import Awaitable, Callable
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 
 from arcane_server.desktop.names import DISPLAY_NAME
 from arcane_server.desktop.paths import Home
+
+if TYPE_CHECKING:
+    from arcane_server.desktop.launcher import Links
 
 POLL_MS = 100
 MAX_LINES = 5000
@@ -30,7 +33,7 @@ class _QueueOut(io.TextIOBase):
         return len(s)
 
 
-def run_window(start: Callable[[asyncio.Event, TextIO], Awaitable[int]], play_url: str, home: Home) -> int:
+def run_window(start: Callable[[asyncio.Event, TextIO], Awaitable[int]], links: Links, home: Home) -> int:
     import tkinter as tk
     from tkinter import ttk
 
@@ -54,7 +57,7 @@ def run_window(start: Callable[[asyncio.Event, TextIO], Awaitable[int]], play_ur
     root.geometry("820x480")
     top = ttk.Frame(root, padding=8)
     top.pack(fill="x")
-    status = ttk.Label(top, text=f"The game: {play_url}    Your data: {home.root}")
+    status = ttk.Label(top, text=f"The game: {links.play}    Your data: {home.root}")
     status.pack(side="left", fill="x", expand=True)
     quitting = {"asked": False, "ended": False}
 
@@ -67,7 +70,9 @@ def run_window(start: Callable[[asyncio.Event, TextIO], Awaitable[int]], play_ur
             loop.call_soon_threadsafe(stop.set)
 
     ttk.Button(top, text="Quit", command=quit_app).pack(side="right")
-    ttk.Button(top, text="Open game", command=lambda: webbrowser.open(play_url)).pack(side="right", padx=6)
+    ttk.Button(top, text="Open game", command=lambda: webbrowser.open(links.play)).pack(side="right", padx=6)
+    friends = ttk.Button(top, text="Play with friends", command=lambda: webbrowser.open(links.friends), state="disabled")
+    friends.pack(side="right")
     text = tk.Text(root, wrap="none", height=20, font=("Menlo", 11))
     text.pack(fill="both", expand=True, padx=8, pady=(0, 8))
     text.configure(state="disabled")
@@ -75,6 +80,8 @@ def run_window(start: Callable[[asyncio.Event, TextIO], Awaitable[int]], play_ur
     root.createcommand("tk::mac::Quit", quit_app)
 
     def poll() -> None:
+        if links.friends:  # the page is up once the setup is done
+            friends.configure(state="normal")
         ended = False
         chunks = []
         while True:
@@ -96,6 +103,7 @@ def run_window(start: Callable[[asyncio.Event, TextIO], Awaitable[int]], play_ur
             text.configure(state="disabled")
         if ended:
             quitting["ended"] = True
+            friends.configure(state="disabled")
             if quitting["asked"]:
                 root.destroy()
             else:  # stopped by itself: keep the log on screen

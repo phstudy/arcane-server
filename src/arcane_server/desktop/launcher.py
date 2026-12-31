@@ -8,7 +8,8 @@
 The first run, while the battle host or the content set is missing, serves the setup page (setup_page.py) on the
 game's port and opens it in the browser; once the player's files are in, and on every later run, it starts the game
 server and the battle server (local.py) and opens http://localhost:<port>/play/. Everything lives in the user's app
-data folder (paths.py). Ctrl-C, closing the console window, or Quit in the macOS window stops both servers; they
+data folder (paths.py). The friends page (friends_page.py, on the port after the servers') lets other devices in; with
+that on, the app opens it instead of the game. Ctrl-C, closing the console window, or Quit in the macOS window stops both servers; they
 also stop on their own if the app goes away (parent_watch.py).
 
 Nothing here imports the server's settings before the app data folder is in the environment (config.py reads it at
@@ -25,10 +26,11 @@ import socket
 import sys
 import webbrowser
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
-from arcane_server.desktop.names import APP_NAME, DISPLAY_NAME
+from arcane_server.desktop.names import APP_NAME, DISPLAY_NAME, play_url
 from arcane_server.desktop.paths import Home, default_home
 
 DEFAULT_PORT = 18080
@@ -82,25 +84,45 @@ class Tee(io.TextIOBase):
         return len(s)
 
 
+@dataclass
+class Links:
+    """The pages the app offers, for the window's buttons."""
 
-def play_url(port: int) -> str:
-    """The game's page: the browser client, told to connect at once (?connect) once it has the content set, which it
-    reads from this computer's game server (web_content.py), so the game opens without a step of the player's."""
-    return f"http://localhost:{port}/play/?connect"
+    port: int
+    friends: str = ""  # the friends page, once it is up
+
+    @property
+    def play(self) -> str:
+        return play_url(self.port)
+
+
+def content_dir(home: Home) -> Path:
+    from arcane_server.config import DEFAULT_CLIENT
+
+    return home.data_dir / "content" / DEFAULT_CLIENT
+
+
+def needs_setup(home: Home) -> tuple[bool, bool]:
+    """Whether the player's APK and content set are still missing."""
+    from arcane_server import client_import
+    from arcane_server.battle_host import host as bh
+
+    return (bool(bh.BattleHost(bh.DEFAULT_ROOT).missing_files()),
+            not (content_dir(home) / client_import.MARKER).is_file())
+
 
 async def run(args: argparse.Namespace, home: Home, stop: asyncio.Event, out: TextIO,
-              open_url: Callable[[str], None]) -> int:
+              open_url: Callable[[str], None], links: Links) -> int:
     """Set up when needed, then run both servers until `stop` is set or one exits."""
     from arcane_server import client_import, local
     from arcane_server.battle_host import host as bh
-    from arcane_server.config import DEFAULT_CLIENT
+    from arcane_server.desktop.friends_page import Friends, FriendsServer
     from arcane_server.desktop.setup_page import Jobs, Needs, SetupServer
 
     def say(text: str) -> None:
         out.write(f"{'app':>6} | {text}\n")
 
-    port = args.port
-    play = play_url(port)
+    port, play = args.port, links.play
     if not ports_free(port):
         say(f"port {port} or {port + 1} is in use: {DISPLAY_NAME} is probably running already; opening {play}")
         open_url(play)
@@ -109,9 +131,7 @@ async def run(args: argparse.Namespace, home: Home, stop: asyncio.Event, out: Te
     if web_client is None:
         say("no browser client: give --web-client <its build folder>")
         return 1
-    content_dir = home.data_dir / "content" / DEFAULT_CLIENT
-    battle_host = bh.BattleHost(bh.DEFAULT_ROOT)
-    needs = Needs(apk=bool(battle_host.missing_files()), content=not (content_dir / client_import.MARKER).is_file())
+    needs = Needs(*needs_setup(home))
     from_setup = False
     if needs.apk or needs.content:
         def install_engine(apk: Path) -> list[str]:
@@ -140,20 +160,50 @@ async def run(args: argparse.Namespace, home: Home, stop: asyncio.Event, out: Te
         if not setup.done.is_set():
             return 0
         from_setup = True  # the setup page moves on to the game by itself
-    found = local.checks(web_client=web_client, content_dir=content_dir, var_dir=home.var_dir,
+    found = local.checks(web_client=web_client, content_dir=content_dir(home), var_dir=home.var_dir,
                          run=sys.argv[0] if FROZEN else "uv run")
     if not all(c.ok for c in found):
         out.write(local.report(found) + "\n")
         return 1
-    env = local.server_env(os.environ, port=port, web_client=web_client, secret=local.battle_secret())
-    announce = local.url_announcer(port, out)
+    friends = Friends(home.settings_file, os.environ)
+    page = FriendsServer(friends, port)
+    links.friends = await page.start(port + 2)
+    say(f"play with friends: {links.friends}")
+    opened = from_setup or args.no_browser
+    stopping = asyncio.create_task(stop.wait())
+    try:
+        while True:  # once more each time the player lets friends in or closes the game to them
+            friends.changed.clear()
+            env = local.server_env({**os.environ, **friends.server_settings()}, port=port, web_client=web_client,
+                                   secret=local.battle_secret())
+            announce = local.url_announcer(port, out)
+            up: set[str] = set()
 
-    def on_line(name: str, line: str) -> None:
-        announce(name, line)
-        if name == "game" and local.READY_MARK in line and not from_setup and not args.no_browser:
-            open_url(play)
+            def on_line(name: str, line: str) -> None:
+                nonlocal opened
+                announce(name, line)
+                if local.READY_MARK not in line:
+                    return
+                up.add(name)
+                if name == "game" and not opened:
+                    opened = True
+                    open_url(links.friends if friends.on else play)
+                friends.ready = up == {"game", "battle"} and not friends.changed.is_set()
 
-    return await local.supervise(local.servers(), env, stop, out=out, on_line=on_line)
+            end = asyncio.Event()
+            servers = asyncio.create_task(local.supervise(local.servers(), env, end, out=out, on_line=on_line))
+            changed = asyncio.create_task(friends.changed.wait())
+            await asyncio.wait([servers, stopping, changed], return_when=asyncio.FIRST_COMPLETED)
+            changed.cancel()
+            end.set()
+            again = friends.changed.is_set() and not stop.is_set() and not servers.done()
+            code = await servers
+            if not again:
+                return code
+            say("restarting the servers: " + ("friends can join" if friends.on else "this computer only"))
+    finally:
+        stopping.cancel()
+        await page.close()
 
 
 def _console(args: argparse.Namespace, home: Home, out: TextIO) -> int:
@@ -169,7 +219,7 @@ def _console(args: argparse.Namespace, home: Home, out: TextIO) -> int:
                 signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
             else:
                 loop.add_signal_handler(sig, stop.set)
-        return await run(args, home, stop, out, _opener(args))
+        return await run(args, home, stop, out, _opener(args), Links(args.port))
 
     return asyncio.run(main())
 
@@ -245,20 +295,21 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog=APP_NAME, description="Play in your browser: runs the game server, its "
                                  "battle server and the browser client on this computer.")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT,
-                    help=f"the game's port; the battle server takes the next one (default {DEFAULT_PORT})")
+                    help=f"the game's port; the battle server and the friends page take the next two (default {DEFAULT_PORT})")
     ap.add_argument("--no-browser", action="store_true", help="do not open the browser")
     ap.add_argument("--web-client", type=Path, help="the browser client's build folder (default: the bundled one)")
     ap.add_argument("--console", action="store_true", help="macOS: run in the terminal instead of a window")
     args = ap.parse_args(argv)
-    if not 1 <= args.port <= 65534:
-        ap.error("--port must be 1..65534 (the battle server takes --port + 1)")
+    if not 1 <= args.port <= 65533:
+        ap.error("--port must be 1..65533 (the battle server and the friends page take the next two)")
     home.var_dir.mkdir(parents=True, exist_ok=True)
     with home.log_file.open("a", encoding="utf-8") as log_file:
         if sys.platform == "darwin" and FROZEN and not args.console:
             from arcane_server.desktop.window import run_window
 
-            return run_window(lambda stop, out: run(args, home, stop, Tee(out, log_file), _opener(args)),
-                              play_url(args.port), home)
+            links = Links(args.port)
+            return run_window(lambda stop, out: run(args, home, stop, Tee(out, log_file), _opener(args), links),
+                              links, home)
         return _console(args, home, Tee(sys.stdout, log_file))
 
 

@@ -35,6 +35,7 @@ class Rule:
     reason: str
     pattern: re.Pattern[str]
     key_ok: bool = False  # allowed in client-key files (content/ JSON, proto/)
+    ok_in: tuple[str, ...] = ()  # files that may say it (a product a guide has to name)
 
 
 RULES: list[Rule] = [
@@ -47,8 +48,13 @@ RULES: list[Rule] = [
                                       _W)),
     Rule("private source path", re.compile(r"(?<![\w.])ref/")),
     Rule("private source", re.compile(r"youtube|youtu\.be|docs\.google\.com/spreadsheets", _W)),
-    Rule("private host", re.compile(r"tailscale|bitwarden|\bbw (get|unlock)", _W)),
-    Rule("private address", re.compile(r"\b100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b")),
+    # the hosting guides and Arcane Play's friends page tell beginners which VPN app to install; a machine's name or
+    # address on it stays private (reach.py holds only the VPN's published range and its name server)
+    Rule("private host", re.compile(r"tailscale", _W), ok_in=("docs/hosting.md", "docs/hosting-more.md",
+                                                               "src/arcane_server/desktop/friends.html")),
+    Rule("private host", re.compile(r"\.ts\.net\b|bitwarden|\bbw (get|unlock)", _W)),
+    Rule("private address", re.compile(r"\b100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b"),
+         ok_in=("src/arcane_server/desktop/reach.py",)),
     Rule("home folder", re.compile(r"(?<![\w.])/(Users|home)/[a-z]", _W)),
 ]
 
@@ -102,7 +108,7 @@ def check_text(rel: str, text: str, private: Private, client_keys: bool = False,
         if OTHER_DISCORD.search(line):
             out.append(f"{rel}:{n}: private source (a Discord server other than the community's)")
         for rule in rules:
-            if not (client_keys and rule.key_ok) and rule.pattern.search(line):
+            if rel not in rule.ok_in and not (client_keys and rule.key_ok) and rule.pattern.search(line):
                 out.append(f"{rel}:{n}: {rule.reason}")
         if private.words is not None and private.words.search(line):
             out.append(f"{rel}:{n}: private name")

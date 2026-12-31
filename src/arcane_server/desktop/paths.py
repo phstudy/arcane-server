@@ -5,7 +5,8 @@
     Linux    $XDG_DATA_HOME/arcane-play (default ~/.local/share/arcane-play)
 
 ARCANE_HOME overrides it. Inside: var/ (the database, the battle host, the battle secret, logs) and data/ (the
-imported content set), the same two folders a checkout uses, plus upload/ while the setup page receives files.
+imported content set), the same two folders a checkout uses, settings.json (the app's own choices), plus upload/ while
+the setup page receives files.
 """
 
 from __future__ import annotations
@@ -47,6 +48,11 @@ class Home:
     @property
     def upload_dir(self) -> Path:
         return self.root / "upload"
+
+    @property
+    def settings_file(self) -> Path:
+        """What the player chose in the app (friends_page.py)."""
+        return self.root / "settings.json"
 
     @property
     def log_file(self) -> Path:

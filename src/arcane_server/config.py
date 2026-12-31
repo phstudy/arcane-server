@@ -257,8 +257,8 @@ class Settings:
     # Only on a loopback host: whoever reaches it can take over any account.
     account_picker: bool = False
     # The browser client on this computer reads the imported content set from the server (web_content.py: /web/content),
-    # so the desktop program's game needs no import in the browser. Loopback ARCANE_HOST only; each request must come
-    # from this computer's own browser.
+    # so the desktop program's game needs no import in the browser. Each request must come from this computer's own
+    # browser, whatever ARCANE_HOST is.
     local_web_content: bool = False
     # --- Settings > EMAIL (email_connect.py): how a verification PIN reaches the player ---
     # "smtp": a real email through the SMTP server below; "inbox": the in-game inbox (no network needed: the offline
@@ -418,9 +418,6 @@ def settings_problems(s: Settings) -> list[str]:
     if s.account_picker and s.host not in LOOPBACK_HOSTS:
         problems.append(f"ARCANE_ACCOUNT_PICKER needs a loopback ARCANE_HOST ({', '.join(LOOPBACK_HOSTS)}), not {s.host!r}: "
                         "it lets whoever reaches it play any account")
-    if s.local_web_content and s.host not in LOOPBACK_HOSTS:
-        problems.append(f"ARCANE_LOCAL_WEB_CONTENT needs a loopback ARCANE_HOST ({', '.join(LOOPBACK_HOSTS)}), not "
-                        f"{s.host!r}: it hands the imported content set to browsers on this computer only")
     if t.club_war_clubs not in (2, 3):
         problems.append(f"ARCANE_CLUB_WAR_CLUBS must be 2 or 3, not {t.club_war_clubs}")
     if t.club_war_min_members and t.club_war_always_on:
