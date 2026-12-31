@@ -1,5 +1,5 @@
 """Every battle scene / cinematic a content event names (content/events/<name>.json "battle_environment",
-"boss_cinematic", "intro_cinematic", per event or per tier) is "<bundle>/<asset>" with that asset inside that bundle of
+"boss_cinematic", "intro_cinematic", per event or per tier), and Summoner Showdown's arena, is "<bundle>/<asset>" with that asset inside that bundle of
 the content set: the startup check (handlers/events._Checker.assets) only sees bundle names, and a wrong scene name
 inside a right bundle (env_river_styx holds env_river_sticks) leaves the battle without a battleground."""
 
@@ -13,6 +13,7 @@ import pytest
 
 from arcane_server.config import load_settings
 from arcane_server.event_rosters import CONTENT_EVENTS_DIR, content_event_docs
+from arcane_server.handlers.summoner_showdown import BATTLE_SCENE
 
 UnityPy = pytest.importorskip("UnityPy")
 KEYS = ("battle_environment", "boss_cinematic", "intro_cinematic")
@@ -25,7 +26,7 @@ def _specs() -> list[dict]:
 
 
 def _refs() -> set[str]:
-    out = set()
+    out = {BATTLE_SCENE}
     for spec in _specs():
         out |= {spec[k] for k in KEYS if spec.get(k)}
         out |= {t[k] for t in spec["tiers"] for k in KEYS if t.get(k)}

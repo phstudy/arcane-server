@@ -21,6 +21,10 @@ from arcane_server.handlers import summoner_showdown as ss
 from arcane_server.inventory import grant_item, item_count
 from arcane_server.proto import serverproto_pb2 as pb
 
+# the floating stone ring with blue torches; the normal PvP battles keep env_club_war_arena (test_pvp.py)
+SHOWDOWN_ARENA = "env_limited_battle_arena/env_limited_battle_arena"
+
+
 @pytest.fixture(autouse=True)
 def _in_a_round(monkeypatch):
     """Rounds follow the original calendar (Fridays 7:30 AM PT, four a month): run every test inside the first round
@@ -66,6 +70,13 @@ def squad(client, r: ss.Round, skip: int = 0) -> tuple[list[int], list[int]]:
     spells = [s.definition_id for s in p.spell_inventory if s.definition_id in r.season().spells][:2]
     assert len(units) == 5 and len(spells) == 2
     return units, spells
+
+
+def scenes(started) -> set[str]:
+    """Every battleground a battle start names (the client reads `environment` and `environments`)."""
+    bs = pb.BattleLib_Bootstrap.FromString(started.bootstrap_bytes)
+    assert bs.environments
+    return {scene for e in (bs.environment, *bs.environments) for scene in e.prefabs}
 
 
 def ident(r: ss.Round) -> pb.LimitedTimeArenaIdentifier:
@@ -161,6 +172,7 @@ async def test_local_battle_scores_and_puts_characters_on_cooldown(client):
     await join(client, r)
     started = await start(client, r, units, spells)
     assert started.result == pb.SUCCESS_ae72 and started.battle_server == ""
+    assert scenes(started) == {SHOWDOWN_ARENA}
     bs = pb.BattleLib_Bootstrap.FromString(started.bootstrap_bytes)
     b = ss.bolster(game(client).gamedata)  # today's maximum in every season, both sides
     assert {(u.level, u.rarity) for p in bs.players for sq in p.squads for u in sq.units} == {(b["level"], b["stars"])}
@@ -377,6 +389,7 @@ async def test_multiplayer_pairs_two_humans_and_scores_from_the_battle_server(ba
     ra, rb = await asyncio.gather(start(a, r, ua, sa), start(b, r, ub, sb))
     assert ra.battle_id == rb.battle_id and {ra.player_battle_id, rb.player_battle_id} == {0, 1}
     assert len(battle_server) == 1 and len(battle_server[0]["players"]) == 2
+    assert scenes(ra) == scenes(rb) == {SHOWDOWN_ARENA}
     g = game(a)
     winner = ra if ra.player_battle_id == 0 else rb
     assert pvp.report_battle_outcome(g, ra.battle_id, 0, report_token(g, ra.battle_id), [3, 0])
@@ -403,6 +416,13 @@ async def test_multiplayer_falls_back_to_an_archived_bot(battle_server, client, 
     assert len(battle_server[0]["players"]) == 1
     bs = pb.BattleLib_Bootstrap.FromString(started.bootstrap_bytes)
     assert bs.players[1].enable_auto
+    assert scenes(started) == {SHOWDOWN_ARENA}
+
+
+def test_the_showdown_arena_ships_with_the_client(server):
+    assert ss.asset_problems(server.app[GAME].content.bundle_sizes) == []
+    (problem,) = ss.asset_problems({})
+    assert "env_limited_battle_arena" in problem
 
 
 def test_toggles_documented():

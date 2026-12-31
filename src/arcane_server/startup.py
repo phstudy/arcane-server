@@ -143,7 +143,8 @@ def content_checks() -> tuple[Check, ...]:
         Check("ai_script", "the AI level's client battle script (config ai_level) cannot be built",
               lambda g: served_gamedata.client_script_problems(g)),
         Check("summoner_showdown", "content/summoner_showdown is inconsistent",
-              lambda g: summoner_showdown.content_problems(g.gamedata) + showdown_store.content_problems(g)),
+              lambda g: summoner_showdown.content_problems(g.gamedata)
+              + summoner_showdown.asset_problems(g.content.bundle_sizes) + showdown_store.content_problems(g)),
         Check("arena_pack", "the daily Arena Pack (handlers/arena_pack.py, content/pvp/arena_pack.json) is inconsistent",
               arena_pack.content_problems),
         Check("special_offers", "content/store/special_offers.json is inconsistent", special_offers.content_problems),

@@ -41,6 +41,7 @@ import json
 import logging
 import random
 from collections import Counter
+from collections.abc import Container
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import cache
@@ -93,6 +94,9 @@ VISUAL = "icons_scheduled_events_event_lta/lta_banner_{n}"
 EVENT_VISUAL = "icons_scheduled_events_event_lta/event_portal_lta_{n}"
 MARQUEE_VISUAL = "icons_scheduled_events_event_lta/lta_event_meta_{n}"
 SEASON_VISUAL = "icons_scheduled_events_event_lta/lta_arena_banner"
+# The mode's own battleground: a ring of dark stone with blue torches under a purple sky, rubble floating around it. Not
+# env_limited_time_arena, the lobby's stage.
+BATTLE_SCENE = "env_limited_battle_arena/env_limited_battle_arena"
 MUTATOR_DESC = "LTA_DEFAULT_EMPTY_MUTATOR_DESC"  # the tie-break rules
 MUTATOR_ICON = "icons_scheduled_events_event_lta/lta_pack"
 SHORT_NAME_KEY = "LTA_INFO_HEADER"  # the feature name
@@ -155,6 +159,12 @@ def _content() -> tuple[SeasonDef, ...]:
 def seasons() -> tuple[SeasonDef, ...]:
     """The seasons served in rotation: the 4-round ones (2022-05 onwards)."""
     return tuple(s for s in _content() if len(s.rounds) == ROUNDS_PER_SEASON)
+
+
+def asset_problems(bundles: Container[str]) -> list[str]:
+    """Startup check: the battleground ships with the client (a missing one leaves the battle without a scene)."""
+    bundle = BATTLE_SCENE.split("/", 1)[0]
+    return [] if bundle in bundles else [f"Summoner Showdown's battleground: missing bundle {bundle}"]
 
 
 def content_problems(gd: Gamedata) -> list[str]:
@@ -1058,7 +1068,10 @@ def _pick_archived(game: Game, me: str, r: Round, rng: random.Random) -> tuple[p
 
 
 def _bootstrap(gd: Gamedata, a: pb.Player, sa: pvp.Squad, b: pb.Player, sb: pvp.Squad, r: Round) -> pb.BattleLib_Bootstrap:
+    """A PvP battle on Summoner Showdown's own battleground, both players at the bolstered level."""
     bs = pvp.pvp_bootstrap(gd, a, sa, b, sb)
+    for env in (bs.environment, *bs.environments):
+        env.prefabs[:] = [BATTLE_SCENE]  # battlegrounds share one spawn-point layout (battle_bootstrap.environments)
     for p in bs.players:
         p.player_level = max(int(p.player_level), bolster(gd)["player_level"])
     return bs
