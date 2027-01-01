@@ -1,10 +1,13 @@
-## What's new in 0.16.32
+## What's new in 0.16.33
 
-- Fixed: Summoner Showdown battles are fought in the mode's own arena, a ring of dark stone with blue torches under a
-  purple sky. They used the normal PvP background. The other PvP modes keep theirs. (#29)
+- Fixed: the PvP Arena's weekly and season-end League reward mails name your League rank, such as SILVER I, in your own
+  language. They showed an internal name instead. Mail already waiting in the inbox is corrected too. (#30)
+- Fixed: FIND no longer lists a campaign battle for an item that only its first win gives once you have won it, such as
+  Grand Campaign 2-D for Fire Mote. Battles you have not won yet, and battles that can drop the item again, stay
+  listed. (#31)
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.32.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.33.
 
 ## Arcane Play: download and play
 
