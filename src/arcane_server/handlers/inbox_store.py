@@ -213,6 +213,24 @@ WELCOME_TTL = 30 * DAY
 
 
 _PLACEHOLDER = re.compile(r"\{(\d+)\}")
+_TEXT_KEY = re.compile(r"[A-Z0-9]+(_[A-Za-z0-9]+)+")
+# The PvP league reward mails' bodies with a {0} for the league -> the same body written out for one league.
+LEAGUE_BODIES = {"PVP_PAYOUT_WEEKLY_INBOX_MSG": "PVPRANK_INBOXMESSAGE_{league}_BODY",
+                 "PVP_PAYOUT_SEASON_INBOX_MSG": "PVPRANK_SEASONREWARDS_INBOXMESSAGE_{league}_BODY"}
+
+
+def league_body(shared_body: str, rank_name_key: str) -> str:
+    """The body key of a league reward mail for the league `rank_name_key` names (gamedata pvpRank.rankNameKey). The
+    client fills a {0} with the parameter as it is, never localized, so the shared body would show the key itself;
+    each league has its own body with its name written out, in every language."""
+    return LEAGUE_BODIES[shared_body].format(league=rank_name_key.removeprefix("PVPRANK_").removesuffix("_NAME"))
+
+
+def _name_league(m: pb.InboxMessage) -> None:
+    """A league reward mail stored with the shared body and the league's name key gets its league's own body."""
+    if m.body_key in LEAGUE_BODIES and len(m.additional_parameters) == 1:
+        m.body_key = league_body(m.body_key, m.additional_parameters[0])
+        del m.additional_parameters[:]
 
 
 # body key -> the line the client appends for each group of its parameters (instead of string.Format of the body):
@@ -220,9 +238,10 @@ _PLACEHOLDER = re.compile(r"\{(\d+)\}")
 LIST_BODIES = {"CLUB_INBOX_MESSAGE_BODY_ITEM_REQUEST_FULFILLED": "CLUB_INBOX_MESSAGE_BODY2_ITEM_REQUEST_FULFILLED"}
 
 
-def check_parameters(game: Game, subject_key: str, body_key: str, params: list[str]) -> None:
+def check_parameters(game: Game, subject_key: str, body_key: str, params: list[str], player_names: bool = False) -> None:
     """RuntimeError unless the English subject and body use exactly {0}..{len(params) - 1} (a LIST_BODIES body: its
-    line's placeholders, repeated for each group of parameters)."""
+    line's placeholders, repeated for each group of parameters), and no parameter is itself a text key, which the
+    client would show raw (`player_names`: the parameters are names players chose, which may look like one)."""
     from arcane_server.handlers import events
 
     loc = events.catalog(game).loc
@@ -235,6 +254,9 @@ def check_parameters(game: Game, subject_key: str, body_key: str, params: list[s
     if used != set(range(len(params))):
         raise RuntimeError(f"inbox message {subject_key} / {body_key}: its text uses {sorted(used)}, "
                            f"given {len(params)} parameter(s)")
+    if not player_names and (keys := [p for p in params if _TEXT_KEY.fullmatch(p) and p in loc]):
+        raise RuntimeError(f"inbox message {subject_key} / {body_key}: parameter(s) {keys} are text keys, and the client "
+                           "shows a parameter as it is: use a body that has the text written out (league_body)")
 
 
 def send_inbox_message(
@@ -250,6 +272,7 @@ def send_inbox_message(
     template_id: int = 0,
     message_id: str | None = None,
     additional_parameters: Iterable[str] = (),
+    player_names: bool = False,
 ) -> str:
     """Deliver an inbox message (keys are localization keys). Returns its id. A message_id that
     already exists for this player is left untouched (idempotent one-off messages).
@@ -259,7 +282,7 @@ def send_inbox_message(
     `expires_at` (game time) sets the expiry itself instead of `ttl_s` (at least a second from now): pass it for a
     message that ends with something else, never `ttl_s=<end> - now` (the clock may tick between the two reads)."""
     params = list(additional_parameters)
-    check_parameters(game, subject_key, body_key, params)
+    check_parameters(game, subject_key, body_key, params, player_names)
     now = _now()
     mid = message_id or str(uuid.uuid4())
     msg = pb.InboxMessage(
@@ -335,6 +358,7 @@ def _visible_messages(game: Game, public_id: str) -> list[pb.InboxMessage]:
     out = []
     for status, blob in rows:
         m = pb.InboxMessage.FromString(blob)
+        _name_league(m)
         if reward_only and not _has_reward(game, status, m) and not m.id.startswith(tuple(ALWAYS_SHOWN)):
             continue
         m.status = status

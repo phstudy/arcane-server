@@ -56,7 +56,7 @@ from arcane_server.config import battle_address
 from arcane_server.game import next_koth_payout, shown_avatar
 from arcane_server.gamedata import Gamedata
 from arcane_server.handlers import arena_pack, club_quests, clubs, leaderboards
-from arcane_server.handlers.inbox_store import record_activity
+from arcane_server.handlers.inbox_store import league_body, record_activity
 from arcane_server.inventory import consume_item
 from arcane_server.pending_battles import PendingBattles
 from arcane_server.proto import serverproto_pb2 as pb
@@ -658,13 +658,12 @@ def _season_id_index(gd: Gamedata, season_id: int, fallback: int) -> int:
     return fallback
 
 
-def _mail(session: Session, subject: str, body: str, items: list[tuple[int, int]], param: str = "") -> None:
+def _mail(session: Session, subject: str, body: str, items: list[tuple[int, int]]) -> None:
     if not items:
         return
     from arcane_server.handlers.inbox_store import send_inbox_message  # another area; looked up at call time
 
-    send_inbox_message(session.game, session.public_id, subject_key=subject, body_key=body, attachments=items,
-                       additional_parameters=[param] if param else ())
+    send_inbox_message(session.game, session.public_id, subject_key=subject, body_key=body, attachments=items)
 
 
 def roll_pvp(session: Session, state: dict, now: int) -> pb.PvpScore:
@@ -679,8 +678,9 @@ def roll_pvp(session: Session, state: dict, now: int) -> pb.PvpScore:
     elif ps.current_season_id != sid:
         old = league(gd, int(ps.current_season_score))
         old_row = season_row(gd, _season_id_index(gd, ps.current_season_id, idx - 1))
-        _mail(session, "PVPRANK_SEASONREWARDS_INBOXMESSAGE_SHARED_SUBJECT", "PVP_PAYOUT_SEASON_INBOX_MSG",
-              _rank_rewards(old_row, int(old.get("id", 0)), "sesasonalRewards"), old.get("rankNameKey", ""))
+        _mail(session, "PVPRANK_SEASONREWARDS_INBOXMESSAGE_SHARED_SUBJECT",
+              league_body("PVP_PAYOUT_SEASON_INBOX_MSG", old["rankNameKey"]),
+              _rank_rewards(old_row, int(old.get("id", 0)), "sesasonalRewards"))
         ps.prev_season_id, ps.prev_season_score = ps.current_season_id, ps.current_season_score
         ps.current_season_id = sid
         ps.current_season_score = int(old.get("scoreAfterSeasonReset", 0))
@@ -689,8 +689,8 @@ def roll_pvp(session: Session, state: dict, now: int) -> pb.PvpScore:
     paid = state.get("pvp_week")
     if paid is not None and week > paid and state.get("pvp_played_week") == paid:
         cur = league(gd, int(ps.current_season_score))
-        _mail(session, "PVP_RANK_REWARDS_TITLE", "PVP_PAYOUT_WEEKLY_INBOX_MSG",
-              _rank_rewards(row, int(cur.get("id", 0)), "weeklyRewards"), cur.get("rankNameKey", ""))
+        _mail(session, "PVP_RANK_REWARDS_TITLE", league_body("PVP_PAYOUT_WEEKLY_INBOX_MSG", cur["rankNameKey"]),
+              _rank_rewards(row, int(cur.get("id", 0)), "weeklyRewards"))
     state["pvp_week"] = week
     if not ps.daily_battle_reset_time or ps.daily_battle_reset_time <= now:
         ps.daily_battle_count = 0

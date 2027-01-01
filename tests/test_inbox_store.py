@@ -1088,6 +1088,9 @@ def test_a_mail_must_fill_every_placeholder_of_its_texts(server):
     with pytest.raises(RuntimeError, match="given 2"):
         send_inbox_message(game, "P1", **keys, additional_parameters=["a", "b"])
     send_inbox_message(game, "P1", **keys, additional_parameters=["Player1"])
+    with pytest.raises(RuntimeError, match="are text keys"):  # the client would show the key itself
+        send_inbox_message(game, "P1", **keys, additional_parameters=["PVPRANK_202_SILVER01_NAME"])
+    send_inbox_message(game, "P1", **keys, additional_parameters=["PVPRANK_202_SILVER01_NAME"], player_names=True)
 
 
 # --- lifetime packs, Passholder XP packs ---------------------------------------------------------------------------

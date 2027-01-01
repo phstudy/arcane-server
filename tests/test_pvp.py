@@ -16,6 +16,7 @@ from arcane_server.app import GAME
 from arcane_server.handlers import pvp
 from arcane_server.inventory import item_count
 from arcane_server.proto import serverproto_pb2 as pb
+from arcane_server.rpc import Session
 
 
 @pytest.fixture(autouse=True)
@@ -387,6 +388,53 @@ async def test_pvp_season_rollover_pays_and_resets(client):
     assert ps.current_season_score == 2000  # scoreAfterSeasonReset
     inbox = await client.call("get_inbox_messages", pb.InboxMessagesRequest(), pb.InboxMessagesResponse)
     assert any(m.subject_key == "PVPRANK_SEASONREWARDS_INBOXMESSAGE_SHARED_SUBJECT" and m.attachments for m in inbox.messages)
+
+
+@pytest.mark.parametrize("due", ["week", "season"])
+async def test_a_league_reward_mail_names_the_league_in_words(client, due):
+    """Every league, weekly and season end: the client fills a mail's {0} with the parameter as it is, so a league's
+    name key given as one showed as "PVPRANK_202_SILVER01_NAME"."""
+    from arcane_server import loc_text
+
+    await client.call("pvp_lobby", pb.PvpLobbyRequest(), pb.PvpLobbyResponse)
+    g = game(client)
+    gd, p = g.gamedata, player(client)
+    old = pvp.season_row(gd, pvp.season_index(pvp._now()) - 1)
+    now_id = p.pvp_score.current_season_id
+    seen = 0
+    for rank in gd.table("pvpRank"):
+        g.db.conn.execute("DELETE FROM inbox_message WHERE public_id=?", (client.public_id,))
+        p.pvp_score.current_season_score = int(rank.get("minScore", 0))
+        week = pvp.payout_week(pvp._now())
+        p.pvp_score.current_season_id = int(old["id"]) if due == "season" else now_id
+        state = {"pvp_week": week} if due == "season" else {"pvp_week": week - 1, "pvp_played_week": week - 1}
+        pvp.roll_pvp(Session(client.public_id, g), state, pvp._now())
+        inbox = await client.call("get_inbox_messages", pb.InboxMessagesRequest(), pb.InboxMessagesResponse)
+        mail = [m for m in inbox.messages if "League rank" in client_text(g, m.body_key, m.additional_parameters)]
+        assert len(mail) == 1, rank["rankNameKey"]
+        text = client_text(g, mail[0].body_key, mail[0].additional_parameters)
+        name = loc_text.english(g)[rank["rankNameKey"]]
+        assert f"<br>    {name}<br>" in text and "PVPRANK_" not in text and f"The {due} has concluded" in text
+        seen += 1
+    assert seen == 16
+
+
+async def test_a_league_reward_mail_already_in_the_inbox_names_the_league(client):
+    """Mail stored before with the shared body and the league's name key as its parameter."""
+    from arcane_server.handlers import inbox_store
+
+    g = game(client)
+    await client.call("get_inbox_messages", pb.InboxMessagesRequest(), pb.InboxMessagesResponse)  # makes the table
+    for shared in inbox_store.LEAGUE_BODIES:
+        m = pb.InboxMessage(id=shared, body_key=shared, additional_parameters=["PVPRANK_202_SILVER01_NAME"],
+                            subject_key="PVP_RANK_REWARDS_TITLE", expiry_timestamp=pvp._now() + 3600)
+        m.attachments.add(id=13, count=5)
+        g.db.conn.execute("INSERT INTO inbox_message(public_id, id, sent_at, expires_at, status, message) "
+                          "VALUES (?,?,?,?,?,?)", (client.public_id, m.id, pvp._now(), m.expiry_timestamp, pb.UNREAD,
+                                                   m.SerializeToString()))
+    inbox = await client.call("get_inbox_messages", pb.InboxMessagesRequest(), pb.InboxMessagesResponse)
+    texts = [client_text(g, m.body_key, m.additional_parameters) for m in inbox.messages if m.id in inbox_store.LEAGUE_BODIES]
+    assert len(texts) == 2 and all("<br>    SILVER I<br>" in t for t in texts)
 
 
 async def test_pvp_leaderboard_and_rewards_preview(client):

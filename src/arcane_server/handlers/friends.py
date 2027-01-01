@@ -570,7 +570,7 @@ def deliver_gift_pack(game: Game, sender: str, receiver: str, items: list[tuple[
     send_inbox_message(
         game, to, subject_key="FRIEND_GIFT_MESSAGE_SUBJECT", body_key="FRIEND_GIFT_MESSAGE_BODY",
         sender_key="FRIEND_GIFT_MESSAGE_SENDER", attachments=items,
-        additional_parameters=[who.username if who is not None and who.username else frm],
+        additional_parameters=[who.username if who is not None and who.username else frm], player_names=True,
     )
     return to
 

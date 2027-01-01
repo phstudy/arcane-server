@@ -1009,7 +1009,8 @@ def _fulfil_support(game: Game, s: pb.ClubSupportRequest, sdefs: dict[str, dict]
     send_inbox_message(game, s.owner.id, subject_key=f"CLUB_SUPPORT_FULFILLED_{inbox}_INBOX_SUBJECT",
                        body_key=f"CLUB_SUPPORT_FULFILLED_{inbox}_INBOX_BODY",
                        sender_key="CLUB_SUPPORT_FULFILLED_SHARED_INBOX_SENDER", attachments=attachments,
-                       message_id=f"club-support-{s.id.hex()}", additional_parameters=[helper])
+                       message_id=f"club-support-{s.id.hex()}", additional_parameters=[helper],
+                       player_names=True)
 
 
 def _is_ai(game: Game, public_id: str) -> bool:
