@@ -7,7 +7,8 @@ FIND lists exactly what this server grants (no reference answers are known). Eac
 fills the rows with the player's own view of them:
 
 - campaigns: the battle's CampaignRewardsPreview (its loot split into first-time and possible rewards); the client
-  shows the battle with its entry cost, stars and attempts and starts it (or opens the map).
+  shows the battle with its entry cost, stars and attempts and starts it (or opens the map). A battle that gives the
+  item on its first win only is listed until the player has won it.
 - campaigns_with_map_rewards: the campaigns whose map chest offers the item.
 - daily_events / scheduled_events: EventIdentifier of each event tier (the client looks the event up in the
   get_daily_events / get_scheduled_events responses); daily events of the coming days too ("available in" timer).
@@ -55,6 +56,16 @@ def campaign_preview(gd, ident: campaign_mod.Ident) -> pb.CampaignRewardsPreview
             p.possible_rewards.add(item_id=r.item_id, count=r.count_max, loot_tag=r.loot_tag,
                                    guaranteed=r.guaranteed, vip_exclusive=r.vip_exclusive)
     return p
+
+
+def _campaign_gives(session: Session, ident: campaign_mod.Ident, ids: set[int]) -> bool:
+    """Whether the player's next win of the battle can give one of `ids`: a first-time reward only counts while the
+    battle has no star (when the win still grants it)."""
+    prog = campaign_mod.find_progress(session.player, ident)
+    won = prog is not None and prog.star_level > 0
+    return any(r.item_id in ids and r.loot_tag in item_sources.CAMPAIGN_TAGS
+               and not (won and r.loot_tag == pb.FIRST_TIME_REWARD)
+               for r in campaign_mod.node_loot(session.game.gamedata, ident))
 
 
 def _slot_has(slot: pb.ShipmentItem, item_id: int) -> bool:
@@ -145,7 +156,8 @@ def find_item(session: Session, item_id: int, now: int) -> pb.ItemFindResponse:
     ids = _granting(gd, item_id)
     found = rows([g for g in item_sources.grants(session.game, now, now + AHEAD) if g.item in ids], now)
     res = pb.ItemFindResponse()
-    res.campaigns.extend(campaign_preview(gd, k) for k in found.get("campaigns", ()))
+    res.campaigns.extend(campaign_preview(gd, k) for k in found.get("campaigns", ())
+                         if _campaign_gives(session, k, ids))
     res.campaigns_with_map_rewards.extend(k[0] for k in found.get("campaigns_with_map_rewards", ()))
     for field in ("daily_events", "scheduled_events"):
         getattr(res, field).extend(pb.EventIdentifier(event_content_id=cid, tier_index=tier)

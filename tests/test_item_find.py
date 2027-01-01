@@ -43,6 +43,49 @@ async def test_campaign_sources_drop_the_item(client):
         assert len(p.possible_rewards) == len(p.possible_reward_ranges)
 
 
+def _campaign_rows(game) -> tuple[set[tuple], set[tuple]]:
+    """(item, battle) of every campaign battle: those only its first win gives, and those every win can give."""
+    first, every = set(), set()
+    for ident, ranges in item_sources._campaign_battles(game.gamedata):
+        for r in ranges:
+            if r.loot_tag in item_sources.CAMPAIGN_TAGS:
+                (first if r.loot_tag == pb.FIRST_TIME_REWARD else every).add((r.item_id, ident))
+    return first - every, every
+
+
+async def _found_battles(client, items) -> set[tuple]:
+    return {(i, campaign.ident_of(p.campaign_identifier)) for i in items for p in (await find(client, i)).campaigns}
+
+
+async def test_a_collected_first_time_reward_is_no_source(client):
+    """A battle that gives the item on its first win only is listed until the player has won it (a battle that is open
+    but has no star yet counts as not won); battles that can drop it again stay listed."""
+    game = game_of(client)
+    player = game.player(client.public_id)
+    once, every = _campaign_rows(game)
+    items = {i for i, _ in once}
+    assert once
+    again = {(i, k) for i, k in every if i in items}
+    assert again
+
+    for _, ident in once:
+        campaign.get_progress(player, ident).star_level = 0
+    assert await _found_battles(client, items) == once | again
+
+    for _, ident in once | again:
+        campaign.get_progress(player, ident).star_level = 1
+    assert await _found_battles(client, items) == again
+
+
+async def test_winning_one_battle_takes_only_that_battle_off_the_list(client):
+    game = game_of(client)
+    once, _ = _campaign_rows(game)
+    item, won = min(once)
+    before = await _found_battles(client, [item])
+    campaign.record_completion(game.gamedata, game.player(client.public_id), won, 1, 1, events._now())
+    assert await _found_battles(client, [item]) == before - {(item, won)}
+
+
 async def test_gold_is_everywhere(client):
     res = await find(client, GOLD)
     assert res.campaigns and res.raids and res.club_war and res.expeditions
