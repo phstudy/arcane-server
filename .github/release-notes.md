@@ -1,13 +1,10 @@
-## What's new in 0.16.33
+## What's new in 0.16.34
 
-- Fixed: the PvP Arena's weekly and season-end League reward mails name your League rank, such as SILVER I, in your own
-  language. They showed an internal name instead. Mail already waiting in the inbox is corrected too. (#30)
-- Fixed: FIND no longer lists a campaign battle for an item that only its first win gives once you have won it, such as
-  Grand Campaign 2-D for Fire Mote. Battles you have not won yet, and battles that can drop the item again, stay
-  listed. (#31)
+- Fixed: a raid's BATTLE button shows the red mark with your attempts left only while the raid is in progress. Raids on
+  cooldown, and raids nobody has started, kept showing "3+" although there was nothing to play.
 
 Offline app built with arcane-patcher 0.7.0 or later: it updates its server by itself the next time its setup screen
-opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.33.
+opens. The multiplayer app needs no rebuild. Hosts: update to 0.16.34.
 
 ## Arcane Play: download and play
 
