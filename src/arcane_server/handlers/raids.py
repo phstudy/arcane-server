@@ -1352,9 +1352,8 @@ def chosen_battles(game: Game, club_id: str, player_id: str, info: RaidInfo, st:
 def raid_status(game: Game, club_id: str, player_id: str, info: RaidInfo, st: dict[str, Any], now: int) -> pb.RaidStatus:
     s = pb.RaidStatus(raid_id=info.id, highest_unlocked_tier=unlocked_tiers(info, st), current_state=st["state"],
                       current_tier_stages=info.stages, last_active_tier_index=st.get("last_tier", -1),
-                      current_health=1.0, currently_active_tier_index=-1, max_attempts=max_attempts(info, st["tier"]))
+                      current_health=1.0, currently_active_tier_index=-1)
     if st["state"] == pb.UNSTARTED or not st["attempt_id"]:
-        s.remaining_attempts = s.max_attempts
         s.next_attempts_refresh_time = next_refresh(game, now, club_id)
         return s
     s.attempt_id, s.start_time, s.end_time = st["attempt_id"], st["start"], st["end"]
@@ -1373,7 +1372,11 @@ def raid_status(game: Game, club_id: str, player_id: str, info: RaidInfo, st: di
     if st["state"] == pb.IN_PROGRESS:
         s.currently_active_tier_index = st["tier"]
     ps = _player_state(game, player_id, info, st, now, club_id=club_id)
-    s.remaining_attempts, s.next_attempts_refresh_time = ps["remaining"], ps["refresh"]
+    s.next_attempts_refresh_time = ps["refresh"]
+    if st["state"] == pb.IN_PROGRESS:
+        # Only now: the client's red mark on a raid adds up the attempts of raids in any state, and one on cooldown or
+        # not started has none to play (the original sent 0 of 0 for them).
+        s.max_attempts, s.remaining_attempts = max_attempts(info, st["tier"]), ps["remaining"]
     s.next_unit_spell_refresh_time = ps["refresh"]
     s.used_spell_ids.extend(ps["spells"])
     for d, (alive, hp) in sorted(ps["units"].items()):

@@ -339,6 +339,36 @@ async def test_clubless_player_gets_the_raids_without_statuses(client):
     assert not res.raid_status
 
 
+def _counted_attempts(statuses) -> int:
+    """The number of the client's red mark on a raid: attempts left, whatever the raid's state (matches the client)."""
+    return sum(s.remaining_attempts for s in statuses if s.max_attempts > 0)
+
+
+async def test_only_a_raid_in_progress_counts_attempts(member, server):
+    """A raid on cooldown or not started cannot be fought: no "3+" on its BATTLE button, in the home answer neither."""
+    async def counted() -> tuple[int, int]:
+        ids = [raids.URSULA, raids.TITANS, raids.JAFAR]
+        one = await member.call("get_raid_status", pb.GetRaidStatusRequest(raid_ids=ids), pb.GetRaidStatusResponse)
+        home = await member.call("home", pb.HomeRequest(home_raid_statuses_request=pb.HomeRaidStatusesRequest()),
+                                 pb.HomeResponse)
+        return _counted_attempts(one.raid_status), _counted_attempts(home.home_raid_statuses_response.raid_statuses)
+
+    game = _game(server)
+    assert await counted() == (0, 0)  # nothing started
+    _fund(game, CLUB_ID, raids.TITANS, 0)
+    started = await _start(member, raids.TITANS, 0)
+    assert await counted() == (started.max_attempts,) * 2 and started.max_attempts > 0
+    st = raids.load_state(game, CLUB_ID, raids.TITANS)
+    st.update(state=pb.FINISHED, won=True, cooldown_end=raids.now_s() + 3600)
+    raids.save_state(game, CLUB_ID, raids.TITANS, st)
+    (s,) = (await member.call("get_raid_status", pb.GetRaidStatusRequest(raid_ids=[raids.TITANS]),
+                              pb.GetRaidStatusResponse)).raid_status
+    assert s.current_state == pb.FINISHED  # on cooldown
+    assert await counted() == (0, 0)
+    _expire_cooldown(game, CLUB_ID, raids.TITANS)
+    assert await counted() == (0, 0)  # may be started again
+
+
 async def test_titans_solo_leader_start_play_finish_claim(member, server):
     game = _game(server)
     _train_squad(member, game, rarity=6, gear_tier=6)  # tier 1 requires 6 stars
